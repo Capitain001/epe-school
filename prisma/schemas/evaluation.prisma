@@ -1,0 +1,65 @@
+// ─── Évaluations & notes ─────────────────────────────────────────────────────
+// Moyennes et rangs : calculés à la volée, jamais stockés (décision validée).
+// Bulletins figés (snapshot PDF à la publication) : modèle ReportCard différé.
+// isLocked = notes verrouillées après validation — l'applicatif refuse
+// toute écriture sur une évaluation verrouillée.
+
+model Evaluation {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId String @db.Uuid // tenant dénormalisé + garanti par FK composites
+  classroomId String         @db.Uuid
+  subjectId   String         @db.Uuid
+  termId      String         @db.Uuid
+  type        EvaluationType
+  title       String?
+  coefficient Float          @default(1) // pondération de l'évaluation dans la matière
+  maxScore    Float          @default(20) // barème : /10, /20…
+  heldAt      DateTime?
+  isLocked    Boolean        @default(false)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  deletedAt   DateTime?
+
+  school School @relation(fields: [schoolId], references: [id])
+  classroom Classroom @relation(fields: [classroomId, schoolId], references: [id, schoolId])
+  subject   Subject   @relation(fields: [subjectId, schoolId], references: [id, schoolId])
+  term      Term      @relation(fields: [termId, schoolId], references: [id, schoolId])
+  grades    Grade[]
+
+  @@index([classroomId, termId])
+  @@index([subjectId])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@index([schoolId])
+  @@schema("public")
+}
+
+// Ancré sur Enrollment : la note appartient à l'inscription (classe × année),
+// pas à l'élève dans l'absolu — l'historique survit aux changements de classe.
+model Grade {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId String @db.Uuid // tenant dénormalisé + garanti par FK composites
+  evaluationId String   @db.Uuid
+  enrollmentId String   @db.Uuid
+  score        Float
+  remark       String? // appréciation
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id])
+  evaluation Evaluation @relation(fields: [evaluationId, schoolId], references: [id, schoolId])
+  enrollment Enrollment @relation(fields: [enrollmentId, schoolId], references: [id, schoolId])
+
+  @@unique([evaluationId, enrollmentId])
+  @@index([enrollmentId])
+  @@index([schoolId])
+  @@schema("public")
+}
+
+enum EvaluationType {
+  INTERROGATION
+  DEVOIR
+  COMPOSITION
+  EXAMEN_BLANC
+
+  @@schema("public")
+}

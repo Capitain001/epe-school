@@ -1,0 +1,446 @@
+// ─── Socle multi-tenant & gouvernance ────────────────────────────────────────
+// Organization ne connaît que ses écoles — aucune relation directe vers
+// Subscription. L'abonnement (billing.Subscription) est toujours ancré sur
+// School ; un achat groupé multi-écoles = plusieurs lignes Subscription
+// corrélées par groupId, jamais une Subscription portée par Organization.
+// Pour savoir si une École a accès, on ne regarde que sa propre ligne.
+//
+// ── Isolation multi-tenant (tenant = School) ────────────────────────────────
+// 1. schoolId PARTOUT : toute table métier porte son schoolId (dénormalisé sur
+//    les tables d'enfants : Enrollment, Attendance, Grade…) — requêtes et
+//    futures policies RLS sans jointure.
+// 2. Cohérence garantie PAR LA DB : chaque FK vers une table scopée est
+//    composite (xxxId, schoolId) → X(id, schoolId), cible @@unique([id, schoolId]).
+//    Impossible de relier une ligne de l'école A à une ligne de l'école B.
+//    Même mécanique que Attendance(enrollmentId, studentId) côté universitaire.
+//    Violation → P2003. Relations optionnelles : onDelete Restrict (SetNull
+//    mettrait schoolId à NULL).
+// 3. Exceptions assumées (globales par conception) : User, Guardian,
+//    GuardianStudent (scoping via student.schoolId), Session/Account.
+//    Acteurs (recordedBy, cashier…) : appartenance vérifiée via UserSchool
+//    à l'écriture (applicatif).
+// 4. Polymorphiques (Document, ApprovalRequest) : resourceId ∈ schoolId vérifié
+//    à l'écriture — pas de FK possible.
+
+// Opérateurs de la plateforme — hors de tout tenant.
+model SuperAdmin {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email     String   @unique
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@schema("public")
+}
+
+model Organization {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String // non unique : deux organisations peuvent porter le même nom, le slug discrimine
+  slug      String?   @unique
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  schools School[]
+
+  @@schema("public")
+}
+
+model School {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String     @db.Uuid
+  name           String
+  slug           String     @unique // requis : tout le routing en dépend
+  type           SchoolType @default(PRIVE)
+  country        String // "TG", "BJ", "CI"... — porté par School, pas Organization
+  currency       String     @default("XOF")
+  timezone       String     @default("Africa/Lome")
+  logo           String?
+  settings       Json? // barème par défaut, en-têtes de rapports, préférences…
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  deletedAt      DateTime?
+
+  organization      Organization      @relation(fields: [organizationId], references: [id])
+  subscriptions     Subscription[] // billing — SOURCE UNIQUE, jamais via Organization
+  members           UserSchool[]
+  academicYears     AcademicYear[]
+  cycles            Cycle[]
+  gradeLevels       GradeLevel[]
+  series            Series[]
+  classrooms        Classroom[]
+  subjects          Subject[]
+  rooms             Room[]
+  calendarEvents    CalendarEvent[]
+  teachers          Teacher[]
+  students          Student[]
+  documents         Document[]
+  feeStructures     FeeStructure[]
+  studentFees       StudentFee[]
+  payments          Payment[]
+  invitations       Invitation[]
+  approvalRequests  ApprovalRequest[]
+  cashSessions      CashSession[]
+  expenseCategories ExpenseCategory[]
+  expenses          Expense[]
+  usage             SchoolUsage?
+  terms             Term[]
+  classSubjects     ClassSubject[]
+  teacherSubjects   TeacherSubject[]
+  timetableSlots    TimetableSlot[]
+  enrollments       Enrollment[]
+  attendances       Attendance[]
+  evaluations       Evaluation[]
+  grades            Grade[]
+  sessions          Session[] // sessions dont l'école active est celle-ci
+  functions         Function[]
+  userFunctions     UserFunction[]
+  permissions       Permission[]
+  channels          Channel[]
+  comments          Comment[]
+  notifications     Notification[]
+  userSessions      UserSession[]
+  notes             Note[]
+  shares            Share[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@schema("public")
+}
+
+// Compteurs d'usage (1-1), maintenus par les services à l'écriture. Les LIMITES
+// se lisent sur Plan.features (billing), jamais ici. Séparé de School :
+// ligne à écriture fréquente vs identité froide.
+model SchoolUsage {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId        String   @unique @db.Uuid
+  currentUsers    Int      @default(0)
+  currentStudents Int      @default(0)
+  usedStorage     BigInt   @default(0)
+  updatedAt       DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@schema("public")
+}
+
+model User {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email       String     @unique
+  firstName     String?
+  lastName      String?
+  name          String?    // better-auth
+  phoneNumber         String?    @unique
+  phoneNumberVerified Boolean    @default(false) // better-auth
+  avatarUrl     String?
+  image         String?    // better-auth
+  emailVerified Boolean    @default(false) // better-auth
+  sex           Sex?
+  dateOfBirth   DateTime?
+  status        UserStatus @default(ACTIVE)
+  settings      Json?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  deletedAt     DateTime?
+
+  sessions                  Session[]
+  accounts                  Account[]
+
+  schools                   UserSchool[]
+  guardian                  Guardian?
+  teachers                  Teacher[]
+  students                  Student[]
+  documentsUploaded         Document[]        @relation("DocumentUploader")
+  attendancesRecorded       Attendance[]      @relation("AttendanceRecorder")
+  paymentsRecorded          Payment[]         @relation("PaymentRecorder")
+  cashSessions              CashSession[]
+  functions                 UserFunction[]    @relation("UserFunctions")
+  functionsAssigned         UserFunction[]    @relation("UserFunctionAssigner")
+  expensesRecorded          Expense[]         @relation("ExpenseRecorder")
+  expensesApproved          Expense[]         @relation("ExpenseApprover")
+  invitationsSent           Invitation[]      @relation("InvitationSender")
+  submittedApprovalRequests ApprovalRequest[] @relation("SubmittedApprovalRequests")
+  reviewedApprovalRequests  ApprovalRequest[] @relation("ReviewedApprovalRequests")
+  channelMemberships        ChannelMember[]
+  messages                  Message[]
+  comments                  Comment[]         @relation("CommentAuthor")
+  moderatedComments         Comment[]         @relation("CommentDeletedBy")
+  notifications             Notification[]
+  pushSubscriptions         PushSubscription[]
+  devices                   UserDevice[]
+  userSessions              UserSession[]
+  notes                     Note[]
+
+  @@index([email])
+  @@schema("public")
+}
+
+// Un même utilisateur peut cumuler des rôles dans une école
+// (ex. enseignant ET parent) : unicité sur le triplet.
+model UserSchool {
+  id        String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String     @db.Uuid
+  schoolId  String     @db.Uuid
+  role      UserRole
+  status    UserStatus @default(ACTIVE)
+  isMain    Boolean    @default(false)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, schoolId, role])
+  @@index([schoolId, role])
+  @@schema("public")
+}
+
+// ─── RBAC par fonctions (scopé école) ────────────────────────────────────────
+// Function = poste/profil de droits propre à UNE école ("Scolarité", "Caisse",
+// "Comptabilité", "Surveillance"…). Seedées à la création de l'école (isSystem =
+// non supprimable) puis librement modifiables. Un user peut cumuler plusieurs
+// fonctions ; les droits = union des permissions. Permission 100 % portée par la
+// fonction (pas de permission directe user) : un seul endroit à auditer.
+// FK composites (…, schoolId) : une fonction ne peut être donnée/dotée que dans
+// son école. L'assignation vérifie qu'un UserSchool ACTIF lie (userId, schoolId).
+model Function {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId    String   @db.Uuid
+  name        String
+  description String?
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  school      School         @relation(fields: [schoolId], references: [id])
+  permissions Permission[]
+  users       UserFunction[]
+
+  @@unique([schoolId, name])
+  @@unique([id, schoolId])
+  @@schema("public")
+}
+
+model UserFunction {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId     String   @db.Uuid
+  userId       String   @db.Uuid
+  functionId   String   @db.Uuid
+  assignedById String?  @db.Uuid
+  assignedAt   DateTime @default(now())
+
+  school     School   @relation(fields: [schoolId], references: [id])
+  function   Function @relation(fields: [functionId, schoolId], references: [id, schoolId], onDelete: Cascade)
+  user       User     @relation("UserFunctions", fields: [userId], references: [id], onDelete: Cascade)
+  assignedBy User?    @relation("UserFunctionAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, functionId])
+  @@index([schoolId, userId])
+  @@schema("public")
+}
+
+// Une ligne = (fonction, ressource, action) accordée. Absence de ligne = refus.
+// Droits d'instance (ses classes, ses enfants) : socle du rôle, côté code.
+model Permission {
+  id         String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId   String             @db.Uuid
+  functionId String             @db.Uuid
+  resource   PermissionResource
+  action     PermissionAction
+  createdAt  DateTime           @default(now())
+
+  school   School   @relation(fields: [schoolId], references: [id])
+  function Function @relation(fields: [functionId, schoolId], references: [id, schoolId], onDelete: Cascade)
+
+  @@unique([functionId, resource, action])
+  @@index([schoolId])
+  @@schema("public")
+}
+
+enum PermissionAction {
+  READ
+  CREATE
+  UPDATE
+  DELETE
+  APPROVE // valider dépenses, demandes d'approbation, verrouiller des notes
+  EXPORT
+
+  @@schema("public")
+}
+
+// Séparé de Resource (documents) : domaines de droits, bornés mais évolutifs.
+enum PermissionResource {
+  STUDENT
+  GUARDIAN
+  ENROLLMENT
+  TEACHER
+  CLASSROOM
+  ACADEMIC_STRUCTURE // années, trimestres, cycles, niveaux, séries, matières, salles
+  TIMETABLE
+  ATTENDANCE
+  EVALUATION
+  GRADE
+  FEE
+  PAYMENT
+  CASH_SESSION
+  EXPENSE
+  DOCUMENT
+  USER
+  INVITATION
+  APPROVAL
+  SETTINGS
+  FUNCTION
+
+  @@schema("public")
+}
+
+// Journal IMMUABLE — SANS relations FK (refactor validé 2026-07-13,
+// docs/db/schema-draft-doc-audit.md) : un log survit à la suppression de
+// l'utilisateur/école et ne retient aucune cascade.
+// resource en String : historique durable, modules futurs libres.
+// Typage applicatif : AuditResource = Resource | (string & {}).
+model AuditLog {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String      @db.Uuid
+  schoolId   String?     @db.Uuid
+  action     AuditAction
+  resource   String? // "STUDENT", "PAYMENT", "GRADE"…
+  resourceId String?
+  details    Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime    @default(now())
+
+  @@index([schoolId, createdAt])
+  @@index([resource, resourceId])
+  @@schema("public")
+}
+
+// Invitation par lien-token : le directeur invite (email + rôle), la personne
+// crée/connecte son compte puis accepte → UserSchool + write-through metadata.
+// Envoi email différé (module Communication) : le lien est copié/partagé.
+model Invitation {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  // Secret applicatif : généré par l'app (crypto.randomUUID), JAMAIS par la DB
+  // — pas de default implicite sur un secret.
+  token       String    @unique @db.Uuid
+  email       String
+  schoolId    String    @db.Uuid
+  role        UserRole  @default(TEACHER)
+  invitedById String    @db.Uuid
+  // Payload par rôle (aligné sys). PARENT :
+  // { students: [{ studentId, relationship, isPrimary }] } — liens créés à l'acceptation.
+  details     Json?
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime?
+  usedAt      DateTime?
+
+  school    School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  invitedBy User   @relation("InvitationSender", fields: [invitedById], references: [id])
+
+  @@index([schoolId, usedAt])
+  @@index([email])
+  @@schema("public")
+}
+
+// Document polymorphique (refactor validé 2026-07-13) : rattaché à une
+// ressource métier via (resourceType, resourceId) — pas de FK par modèle.
+// `path` = chemin storage relatif (schools/{schoolId}/resources/{TYPE}/{id}/…),
+// jamais d'URL signée stockée ; l'extension du path porte le type de fichier.
+// ⚠️ Intégrité applicative : toute ÉCRITURE vérifie que resourceId appartient
+// bien à schoolId (pas de contrainte référentielle sur la ressource cible).
+model Document {
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId     String       @db.Uuid
+  resourceType Resource
+  resourceId   String       @db.Uuid
+  uploadedById String?      @db.Uuid
+  name         String // nom original affiché à l'utilisateur
+  path         String // chemin du fichier dans le storage
+  type         DocumentType @default(GENERAL)
+  createdAt    DateTime     @default(now())
+  deletedAt    DateTime?
+
+  school     School @relation(fields: [schoolId], references: [id])
+  uploadedBy User?  @relation("DocumentUploader", fields: [uploadedById], references: [id])
+
+  @@index([schoolId])
+  @@index([resourceType, resourceId])
+  @@schema("public")
+}
+
+enum SchoolType {
+  PUBLIC
+  PRIVE
+  CONFESSIONNEL
+
+  @@schema("public")
+}
+
+// Type de profil dans l'école. Les droits d'accès NE vivent PAS ici : ils
+// viennent des Function (→ Permission). Le rôle fixe seulement le socle :
+//   ADMIN / DIRECTOR : accès total implicite (jamais verrouillés dehors) ;
+//   PERSONNEL            : personnel, AUCUN droit par défaut — tout vient des fonctions ;
+//   TEACHER / PARENT / STUDENT : socle de propriété (ses classes, ses enfants,
+//   ses propres données) porté par le code, fonctions en complément.
+enum UserRole {
+  ADMIN
+  DIRECTOR
+  PERSONNEL
+  TEACHER // a un profil Teacher
+  PARENT // a un profil Guardian
+  STUDENT // a un profil Student
+
+  @@schema("public")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  PENDING
+
+  @@schema("public")
+}
+
+enum Sex {
+  MALE
+  FEMALE
+
+  @@schema("public")
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  EXPORT
+
+  @@schema("public")
+}
+
+// Usage MÉTIER du document, pas son format (le format = extension du path).
+enum DocumentType {
+  GENERAL
+  PROFILE
+  PEDAGOGY
+  FINANCE
+  MEDICAL
+  DISCIPLINE
+
+  @@schema("public")
+}
+
+// Ressources métier attachables (documents) — domaine connu, borné.
+// L'audit, lui, reste en String (historique immuable, modules futurs).
+enum Resource {
+  STUDENT
+  USER
+  TEACHER
+  COURSE
+  CLASSROOM
+  PAYMENT
+  ATTENDANCE
+  EVENT
+
+  @@schema("public")
+}

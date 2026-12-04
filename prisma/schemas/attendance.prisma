@@ -1,0 +1,77 @@
+// ─── Emploi du temps & présences ─────────────────────────────────────────────
+// Modèle hebdomadaire : TimetableSlot = créneau récurrent (pas d'occurrences
+// générées en base). Le pointage référence (slot × date) directement.
+// Remplacement ponctuel = modification du créneau (audit-loggée) — un modèle
+// SlotException viendra si le besoin se confirme.
+// Différence assumée vs version université : l'enseignant fait l'appel et
+// déclare le statut directement — pas de flow PENDING → validation.
+// Détection de conflits (enseignant/salle/classe) : applicative, pas en base.
+
+model TimetableSlot {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId String @db.Uuid // tenant dénormalisé + garanti par FK composites
+  classroomId String    @db.Uuid
+  subjectId   String    @db.Uuid
+  teacherId   String    @db.Uuid
+  roomId      String?   @db.Uuid
+  dayOfWeek   Int // 1 = lundi … 7 = dimanche
+  startTime   String // "07:30"
+  endTime     String // "08:25"
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  school School @relation(fields: [schoolId], references: [id])
+  classroom   Classroom    @relation(fields: [classroomId, schoolId], references: [id, schoolId])
+  subject     Subject      @relation(fields: [subjectId, schoolId], references: [id, schoolId])
+  teacher     Teacher      @relation(fields: [teacherId, schoolId], references: [id, schoolId])
+  room        Room?        @relation(fields: [roomId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  attendances Attendance[]
+
+  @@index([classroomId, dayOfWeek])
+  @@index([teacherId])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@index([schoolId])
+  @@schema("public")
+}
+
+// Pointage par cours. Ancré sur Enrollment (pas Student) : l'historique de
+// présence suit l'inscription, il reste cohérent après un changement de classe.
+// Correction de pointage = update + trace Audit Log.
+model Attendance {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId String @db.Uuid // tenant dénormalisé + garanti par FK composites
+  enrollmentId String           @db.Uuid
+  slotId       String           @db.Uuid
+  date         DateTime         @db.Date
+  status       AttendanceStatus
+  minutesLate  Int?
+  justified    Boolean          @default(false)
+  // Pièce justificative : Document polymorphique (ATTENDANCE, attendanceId) —
+  // pas de FK ici (refactor Document 2026-07-13).
+  note         String?
+  recordedById String           @db.Uuid
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id])
+  enrollment Enrollment    @relation(fields: [enrollmentId, schoolId], references: [id, schoolId])
+  slot       TimetableSlot @relation(fields: [slotId, schoolId], references: [id, schoolId])
+  recordedBy User          @relation("AttendanceRecorder", fields: [recordedById], references: [id])
+
+  @@unique([enrollmentId, slotId, date])
+  @@index([slotId, date])
+  @@index([date])
+  @@index([schoolId, date])
+  @@schema("public")
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+
+  @@schema("public")
+}

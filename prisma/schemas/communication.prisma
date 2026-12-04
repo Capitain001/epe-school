@@ -1,0 +1,192 @@
+// ─── Communication ───────────────────────────────────────────────────────────
+// Channels SCHOOL / CLASSROOM / GROUP / DM.
+// Cascade depuis Channel : les messages meurent avec leur canal, le canal avec sa cible.
+
+// NB : les @@unique([classroomId, type]) / [groupId, type] ne bornent pas les
+// canaux SCHOOL (classroomId et groupId NULL — NULLs distincts).
+model Channel {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  type          ChannelType
+  name          String?
+  isPrivate     Boolean         @default(false)
+  schoolId      String          @db.Uuid
+  classroomId   String?         @db.Uuid
+  groupId       String?         @db.Uuid
+  createdAt     DateTime        @default(now())
+  deletedAt     DateTime?
+
+  school        School          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classroom     Classroom?      @relation(fields: [classroomId, schoolId], references: [id, schoolId], onDelete: Cascade)
+  members       ChannelMember[]
+  messages      Message[]
+  realtimeItems RealtimeItem[]
+
+  @@unique([classroomId, type])
+  @@unique([groupId, type])
+  @@index([schoolId])
+  @@schema("public")
+}
+
+// lastReadAt = curseur de lecture (badge non-lus calculé côté requête).
+model ChannelMember {
+  id         String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String          @db.Uuid
+  channelId  String          @db.Uuid
+  role       ParticipantRole @default(MEMBER)
+  joinedAt   DateTime        @default(now())
+  lastReadAt DateTime?
+  mutedAt    DateTime? // null = notifications actives
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, userId])
+  @@index([userId])
+  @@index([channelId])
+  @@schema("public")
+}
+
+// Soft delete : un message supprimé s'affiche "supprimé" sans trouer les
+// fils de réponses (parentId).
+model Message {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  content   String
+  createdAt DateTime  @default(now())
+  userId    String?   @db.Uuid
+  editedAt  DateTime?
+  deletedAt DateTime?
+  channelId String    @db.Uuid
+  parentId  String?   @db.Uuid
+  signature Bytes? // null = message en ligne ; non null = relayé hors ligne
+  updatedAt DateTime  @updatedAt
+
+  channel Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  parent  Message?  @relation("MessageReplies", fields: [parentId], references: [id])
+  replies Message[] @relation("MessageReplies")
+  user    User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([channelId, createdAt])
+  @@index([userId])
+  @@index([parentId])
+  @@schema("public")
+}
+
+// État partagé temps réel d'un canal (positions d'objets collaboratifs) —
+// upsert par (itemId, channelId), pas d'historique.
+model RealtimeItem {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  itemId    String
+  x         Float
+  y         Float
+  updatedAt DateTime @updatedAt
+  channelId String   @db.Uuid
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, channelId])
+  @@schema("public")
+}
+
+// Commentaire polymorphique (targetId + resource) — même pattern d'intégrité
+// applicative que Document : vérifier targetId ∈ schoolId à l'écriture.
+// deletedBy distinct de l'auteur = modération tracée.
+model Comment {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  content   String
+  userId    String?   @db.Uuid
+  targetId  String
+  resource  Resource
+  parentId  String?   @db.Uuid
+  deletedAt DateTime?
+  deletedBy String?   @db.Uuid
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  schoolId  String    @db.Uuid
+
+  deletedByUser User?     @relation("CommentDeletedBy", fields: [deletedBy], references: [id], onDelete: SetNull)
+  school        School    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  parent        Comment?  @relation("CommentReplies", fields: [parentId], references: [id])
+  replies       Comment[] @relation("CommentReplies")
+  user          User?     @relation("CommentAuthor", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([targetId, resource, deletedAt])
+  @@index([userId])
+  @@index([schoolId])
+  @@index([parentId])
+  @@schema("public")
+}
+
+// Notification in-app. Cycle de vie porté par read — pas de soft delete.
+// resourceType + resourceId : relation libre vers la ressource concernée
+// (même contrat que Document : pas de FK, intégrité vérifiée à l'écriture).
+// event : ce qui s'est passé. schoolId : cloisonne les vues école (User est global).
+// Tout est nullable : une notification système n'a ni ressource ni école.
+model Notification {
+  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String             @db.Uuid
+  schoolId     String?            @db.Uuid
+  message      String
+  resourceType Resource?
+  resourceId   String?            @db.Uuid
+  event        NotificationEvent?
+  read         Boolean            @default(false)
+  metadata     Json?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school School? @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([schoolId, createdAt(sort: Desc)])
+  @@index([resourceType, resourceId])
+  @@schema("public")
+}
+
+// Abonnement Web Push d'un appareil (clés VAPID côté client).
+model PushSubscription {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @db.Uuid
+  endpoint  String    @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  deviceId  String?
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([endpoint, userId])
+  @@index([userId])
+  @@schema("public")
+}
+
+enum ChannelType {
+  CLASSROOM
+  GROUP
+  SCHOOL
+  DM
+
+  @@schema("public")
+}
+
+enum ParticipantRole {
+  OWNER
+  MEMBER
+
+  @@schema("public")
+}
+
+enum NotificationEvent {
+  CREATED
+  UPDATED
+  REJECTED
+  CANCELED
+  CONFIRMED
+  ASSIGNED
+  UNASSIGNED
+
+  @@schema("public")
+}

@@ -1,0 +1,96 @@
+// ─── Appareils & sessions ────────────────────────────────────────────────────
+// Deux plans distincts :
+//   IDENTITÉ   (UserDevice)  : l'appareil physique/navigateur, persistant,
+//                              indépendant de tout login/logout.
+//   HISTORIQUE (UserSession) : chaque connexion réussie sur cet appareil,
+//                              scopée à l'école visitée le cas échéant.
+// deviceId est généré CÔTÉ CLIENT (cookie/localStorage long-lived) — jamais
+// dbgenerated, même contrat que Invitation.token : identifiant applicatif,
+// pas un UUID Postgres garanti (pas de @db.Uuid).
+// ⚠️ Note Better Auth : `auth.prisma` porte `model Session` (table de session
+// Better Auth). Ici `UserSession` porte l'historique enrichi par appareil et
+// par école (authSessionId référence l'id/token de session Better Auth).
+
+model UserDevice {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String     @db.Uuid
+  deviceId       String // valeur du cookie/localStorage, généré côté client
+  label          String? // nom convivial éditable ("PC Secrétariat", "Téléphone de Jean")
+  deviceType     DeviceType @default(UNKNOWN)
+  os             String?
+  osVersion      String?
+  browser        String?
+  browserVersion String?
+  isTrusted      Boolean    @default(false) // réservé usage futur (ex. skip 2FA)
+  firstSeenAt    DateTime   @default(now())
+  lastSeenAt     DateTime   @default(now())
+  lastIpAddress  String?
+  publicKey      String? // Ed25519, enregistrée pendant que l'appareil est en ligne
+
+  // Révocation globale de l'appareil ("déconnecter partout sur ce device") —
+  // désactivation, pas suppression : l'historique des sessions reste lisible.
+  revokedAt DateTime?
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions UserSession[]
+
+  @@unique([userId, deviceId])
+  @@index([userId])
+  @@schema("public")
+}
+
+// Une ligne par connexion réussie. Fait quasi-immuable une fois créée (seuls
+// lastActivityAt / status / revokedAt bougent) — pas de soft delete classique :
+// le cycle de vie EST le statut.
+model UserSession {
+  id             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String               @db.Uuid
+  deviceId       String               @db.Uuid // FK vers UserDevice.id (pas le deviceId brut)
+  schoolId       String?              @db.Uuid // école visitée à ce login ; null = pas encore choisie
+  status         UserSessionStatus    @default(ACTIVE)
+  ipAddress      String?
+  userAgent      String? // header brut conservé — reparsable si le parser évolue
+  // Référence vers la session Better Auth (Session.id / token) pour révocation ciblée.
+  authSessionId  String?
+  createdAt      DateTime             @default(now())
+  lastActivityAt DateTime             @default(now())
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  revokedReason  SessionRevokeReason?
+
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device UserDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  school School?    @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([deviceId])
+  @@index([schoolId])
+  @@index([authSessionId])
+  @@schema("public")
+}
+
+enum DeviceType {
+  DESKTOP
+  MOBILE
+  TABLET
+  UNKNOWN
+
+  @@schema("public")
+}
+
+enum UserSessionStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+
+  @@schema("public")
+}
+
+enum SessionRevokeReason {
+  USER_LOGOUT
+  USER_REVOKED_DEVICE
+  ADMIN_REVOKED
+  PASSWORD_CHANGE
+
+  @@schema("public")
+}

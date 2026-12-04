@@ -1,0 +1,165 @@
+// ─── Finance : encaissement, caisse et dépenses ──────────────────────────────
+// Périmètre validé : frais scolaires, remises, paiements, reçus, caisses, dépenses.
+// Annulation de paiement = canceledAt + cancelReason, JAMAIS de suppression.
+// Échéanciers et relances automatiques : différés (v2 du module).
+
+// Structure tarifaire : par niveau et/ou série (les deux nullables = frais
+// commun à toute l'école, ex. "Frais d'inscription").
+model FeeStructure {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId       String    @db.Uuid
+  academicYearId String    @db.Uuid
+  gradeLevelId   String?   @db.Uuid
+  seriesId       String?   @db.Uuid
+  name           String // "Scolarité Tle D", "Frais d'inscription"
+  amount         Decimal   @db.Decimal(12, 2)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  school       School       @relation(fields: [schoolId], references: [id])
+  academicYear AcademicYear @relation(fields: [academicYearId, schoolId], references: [id, schoolId])
+  gradeLevel   GradeLevel?  @relation(fields: [gradeLevelId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  series       Series?      @relation(fields: [seriesId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  studentFees  StudentFee[]
+
+  @@index([schoolId, academicYearId])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+// Frais dû par un élève : créé à l'inscription (attribution automatique selon
+// niveau/série de la classe). Ancré sur Enrollment — les frais suivent
+// l'inscription annuelle. Remise/bourse/exonération = discount + raison.
+model StudentFee {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId       String   @db.Uuid // tenant dénormalisé : reporting impayés sans jointure profonde
+  enrollmentId   String   @db.Uuid
+  feeStructureId String   @db.Uuid
+  amountDue      Decimal  @db.Decimal(12, 2)
+  discount       Decimal  @default(0) @db.Decimal(12, 2)
+  discountReason String? // "Bourse mérite", "Exonération enfant du personnel"…
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  school       School       @relation(fields: [schoolId], references: [id])
+  enrollment   Enrollment   @relation(fields: [enrollmentId, schoolId], references: [id, schoolId])
+  feeStructure FeeStructure @relation(fields: [feeStructureId, schoolId], references: [id, schoolId])
+  payments     Payment[]
+
+  @@unique([enrollmentId, feeStructureId])
+  @@index([schoolId])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+// Solde restant = amountDue - discount - somme des paiements non annulés :
+// calculé à la volée, jamais stocké.
+model Payment {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId      String        @db.Uuid // tenant dénormalisé : numérotation des reçus PAR ÉCOLE
+  studentFeeId  String        @db.Uuid
+  amount        Decimal       @db.Decimal(12, 2)
+  method        PaymentMethod
+  reference     String? // référence Mobile Money / carte (chariow)
+  receiptNumber String // reçu numéroté par école (+ QR de référence côté PDF)
+  paidAt        DateTime      @default(now())
+  recordedById  String?       @db.Uuid
+  cashSessionId String?       @db.Uuid
+  canceledAt    DateTime?
+  cancelReason  String?
+  createdAt     DateTime      @default(now())
+
+  school      School       @relation(fields: [schoolId], references: [id])
+  studentFee  StudentFee   @relation(fields: [studentFeeId, schoolId], references: [id, schoolId])
+  recordedBy  User?        @relation("PaymentRecorder", fields: [recordedById], references: [id])
+  cashSession CashSession? @relation(fields: [cashSessionId, schoolId], references: [id, schoolId], onDelete: Restrict)
+
+  @@unique([schoolId, receiptNumber])
+  @@index([studentFeeId])
+  @@index([schoolId])
+  @@index([cashSessionId])
+  @@schema("public")
+}
+
+model CashSession {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId                String    @db.Uuid
+  cashierId               String    @db.Uuid
+  openedAt                DateTime  @default(now())
+  closedAt                DateTime?
+  initialBalance          Decimal   @db.Decimal(12, 2)
+  finalTheoreticalBalance Decimal?  @db.Decimal(12, 2)
+  finalActualBalance      Decimal?  @db.Decimal(12, 2)
+  difference              Decimal?  @db.Decimal(12, 2)
+  notes                   String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  school   School    @relation(fields: [schoolId], references: [id])
+  cashier  User      @relation(fields: [cashierId], references: [id])
+  payments Payment[]
+
+  @@index([schoolId, cashierId])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+model ExpenseCategory {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId    String    @db.Uuid
+  name        String
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  school   School    @relation(fields: [schoolId], references: [id])
+  expenses Expense[]
+
+  @@index([schoolId])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+model Expense {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId     String        @db.Uuid
+  categoryId   String        @db.Uuid
+  amount       Decimal       @db.Decimal(12, 2)
+  description  String
+  date         DateTime      @default(now())
+  status       ExpenseStatus @default(PENDING)
+  recordedById String        @db.Uuid
+  approvedById String?       @db.Uuid
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  deletedAt    DateTime?
+
+  school     School          @relation(fields: [schoolId], references: [id])
+  category   ExpenseCategory @relation(fields: [categoryId, schoolId], references: [id, schoolId])
+  recordedBy User            @relation("ExpenseRecorder", fields: [recordedById], references: [id])
+  approvedBy User?           @relation("ExpenseApprover", fields: [approvedById], references: [id])
+
+  @@index([schoolId, status])
+  @@index([categoryId])
+  @@schema("public")
+}
+
+enum ExpenseStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PAID
+
+  @@schema("public")
+}
+
+enum PaymentMethod {
+  CASH
+  MOBILE_MONEY
+  CARD
+  BANK_TRANSFER
+
+  @@schema("public")
+}

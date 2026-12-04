@@ -1,0 +1,219 @@
+// ─── Référentiels académiques ────────────────────────────────────────────────
+// Hiérarchie : Cycle (Maternelle/Primaire/Collège/Lycée)
+//   → GradeLevel (CP1, 6e, 2nde, Tle…)
+//   → Classroom (section concrète par année : "Tle D1", "6e B")
+// Series (A4, C, D, F3…) : optionnelle, seulement pour les niveaux concernés.
+
+model AcademicYear {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId  String   @db.Uuid
+  name      String // "2026-2027"
+  startDate DateTime
+  endDate   DateTime
+  isCurrent Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school         School          @relation(fields: [schoolId], references: [id])
+  terms          Term[]
+  classrooms     Classroom[]
+  calendarEvents CalendarEvent[]
+  feeStructures  FeeStructure[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId, isCurrent])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+// Trimestre ou semestre — le découpage est libre par année (2, 3 ou plus).
+model Term {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId String @db.Uuid // tenant dénormalisé + garanti par FK composites
+  academicYearId String   @db.Uuid
+  name           String // "Trimestre 1"
+  order          Int
+  startDate      DateTime
+  endDate        DateTime
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id])
+  academicYear AcademicYear @relation(fields: [academicYearId, schoolId], references: [id, schoolId])
+  evaluations  Evaluation[]
+
+  @@unique([academicYearId, order])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@index([schoolId])
+  @@schema("public")
+}
+
+model Cycle {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId  String   @db.Uuid
+  name      String // "Maternelle", "Primaire", "Collège", "Lycée"
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school      School       @relation(fields: [schoolId], references: [id])
+  gradeLevels GradeLevel[]
+
+  @@unique([schoolId, name])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+model GradeLevel {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId  String   @db.Uuid
+  cycleId   String   @db.Uuid
+  name      String // "CP1", "6e", "2nde", "Tle"
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school        School         @relation(fields: [schoolId], references: [id])
+  cycle         Cycle          @relation(fields: [cycleId, schoolId], references: [id, schoolId])
+  classrooms    Classroom[]
+  feeStructures FeeStructure[]
+
+  @@unique([schoolId, name])
+  @@index([cycleId])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+model Series {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId    String   @db.Uuid
+  name        String // "A4", "C", "D", "F3", "G2"
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  school        School         @relation(fields: [schoolId], references: [id])
+  classrooms    Classroom[]
+  feeStructures FeeStructure[]
+
+  @@unique([schoolId, name])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+model Classroom {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId       String    @db.Uuid
+  academicYearId String    @db.Uuid
+  gradeLevelId   String    @db.Uuid
+  seriesId       String?   @db.Uuid
+  mainTeacherId  String?   @db.Uuid // professeur principal / titulaire
+  name           String // "Tle D1", "6e B"
+  maxStudents    Int?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  school         School          @relation(fields: [schoolId], references: [id])
+  academicYear   AcademicYear    @relation(fields: [academicYearId, schoolId], references: [id, schoolId])
+  gradeLevel     GradeLevel      @relation(fields: [gradeLevelId, schoolId], references: [id, schoolId])
+  series         Series?         @relation(fields: [seriesId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  mainTeacher    Teacher?        @relation("ClassroomMainTeacher", fields: [mainTeacherId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  enrollments    Enrollment[]
+  classSubjects  ClassSubject[]
+  timetableSlots TimetableSlot[]
+  evaluations    Evaluation[]
+
+  channels       Channel[]
+
+  @@unique([academicYearId, name])
+  @@index([schoolId])
+  @@index([gradeLevelId])
+  @@index([mainTeacherId])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+model Subject {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId   String   @db.Uuid
+  name       String // "Mathématiques", "Histoire-Géographie"
+  code       String?
+  isOptional Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  school          School           @relation(fields: [schoolId], references: [id])
+  classSubjects   ClassSubject[]
+  teacherSubjects TeacherSubject[]
+  timetableSlots  TimetableSlot[]
+  evaluations     Evaluation[]
+
+  @@unique([schoolId, name])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+// Matière enseignée dans une classe : porte le coefficient (par classe/série)
+// et l'enseignant affecté. C'est l'affectation enseignant × classe × matière.
+model ClassSubject {
+  id           String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId String @db.Uuid // tenant dénormalisé + garanti par FK composites
+  classroomId  String  @db.Uuid
+  subjectId    String  @db.Uuid
+  teacherId    String? @db.Uuid
+  coefficient  Float   @default(1)
+  hoursPerWeek Float?
+
+  school School @relation(fields: [schoolId], references: [id])
+  classroom Classroom @relation(fields: [classroomId, schoolId], references: [id, schoolId])
+  subject   Subject   @relation(fields: [subjectId, schoolId], references: [id, schoolId])
+  teacher   Teacher?  @relation(fields: [teacherId, schoolId], references: [id, schoolId], onDelete: Restrict)
+
+  @@unique([classroomId, subjectId])
+  @@index([teacherId])
+  @@index([schoolId])
+  @@schema("public")
+}
+
+// Référentiel unique de salles : cours, examens, labos.
+model Room {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId  String   @db.Uuid
+  name      String
+  capacity  Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school         School          @relation(fields: [schoolId], references: [id])
+  timetableSlots TimetableSlot[]
+
+  @@unique([schoolId, name])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+// Calendrier scolaire simplifié : jours fériés, vacances, événements.
+model CalendarEvent {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId       String            @db.Uuid
+  academicYearId String?           @db.Uuid
+  type           CalendarEventType
+  name           String
+  startDate      DateTime
+  endDate        DateTime
+
+  school       School        @relation(fields: [schoolId], references: [id])
+  academicYear AcademicYear? @relation(fields: [academicYearId, schoolId], references: [id, schoolId], onDelete: Restrict)
+
+  @@index([schoolId, startDate])
+  @@schema("public")
+}
+
+enum CalendarEventType {
+  HOLIDAY
+  VACATION
+  EVENT
+
+  @@schema("public")
+}

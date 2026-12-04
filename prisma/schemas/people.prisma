@@ -1,0 +1,210 @@
+// ─── Personnes : enseignants, élèves, parents, inscriptions ─────────────────
+// Student = dossier élève ancré sur une École (matricule local).
+// Guardian = profil parent GLOBAL (lié au compte User) : un parent peut avoir
+// des enfants dans plusieurs écoles, y compris d'organisations différentes.
+// Le scoping d'accès passe par student.schoolId, jamais par le guardian.
+
+model Teacher {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @db.Uuid
+  schoolId  String    @db.Uuid
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school           School           @relation(fields: [schoolId], references: [id])
+  subjects         TeacherSubject[] // habilitations matière
+  classSubjects    ClassSubject[] // affectations classe × matière
+  timetableSlots   TimetableSlot[]
+  mainOfClassrooms Classroom[]      @relation("ClassroomMainTeacher")
+
+  @@unique([userId, schoolId])
+  @@index([schoolId])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+// Habilitation : matières que l'enseignant est autorisé à enseigner.
+model TeacherSubject {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId String @db.Uuid // tenant dénormalisé + garanti par FK composites
+  teacherId String @db.Uuid
+  subjectId String @db.Uuid
+
+  school School @relation(fields: [schoolId], references: [id])
+  teacher Teacher @relation(fields: [teacherId, schoolId], references: [id, schoolId])
+  subject Subject @relation(fields: [subjectId, schoolId], references: [id, schoolId])
+
+  @@unique([teacherId, subjectId])
+  @@index([schoolId])
+  @@schema("public")
+}
+
+// userId optionnel : un élève de primaire n'a pas forcément de compte.
+model Student {
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId         String        @db.Uuid
+  userId           String?       @db.Uuid
+  matricule        String // généré à l'admission — jamais null, unique par école
+  firstName        String
+  lastName         String
+  sex              Sex           @default(MALE)
+  dateOfBirth      DateTime?
+  birthPlace       String?
+  medicalInfo      Json? // infos médicales basiques (allergies, groupe sanguin…)
+  emergencyContact Json? // contact d'urgence hors comptes parents
+  status           StudentStatus @default(ACTIVE)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  deletedAt        DateTime?
+
+  school      School            @relation(fields: [schoolId], references: [id])
+  user        User?             @relation(fields: [userId], references: [id])
+  guardians   GuardianStudent[]
+  enrollments Enrollment[]
+
+  @@unique([schoolId, matricule])
+  @@index([schoolId, status])
+  @@index([userId])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+model Guardian {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @unique @db.Uuid
+  occupation String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  children GuardianStudent[]
+
+  @@schema("public")
+}
+
+model GuardianStudent {
+  id           String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  guardianId   String               @db.Uuid
+  studentId    String               @db.Uuid
+  relationship GuardianRelationship
+  isPrimary    Boolean              @default(false) // contact principal
+  createdAt    DateTime             @default(now())
+
+  guardian Guardian @relation(fields: [guardianId], references: [id], onDelete: Cascade)
+  student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([guardianId, studentId])
+  @@index([studentId])
+  @@schema("public")
+}
+
+// Inscription annuelle : une ligne par (élève × classe). Un changement de
+// classe = clôture de la ligne (leftAt + status) + nouvelle ligne → historique.
+// Redoublement = isRepeater sur la nouvelle inscription.
+// Une seule inscription ACTIVE par élève et par année : garanti en applicatif
+// (index unique partiel Postgres possible plus tard, non exprimable en Prisma).
+model Enrollment {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId String @db.Uuid // tenant dénormalisé + garanti par FK composites
+  studentId     String           @db.Uuid
+  classroomId   String           @db.Uuid
+  status        EnrollmentStatus @default(ACTIVE)
+  isRepeater    Boolean          @default(false)
+  enrolledAt    DateTime         @default(now())
+  leftAt        DateTime?
+  finalDecision FinalDecision? // décision de fin d'année (conseil de classe)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  deletedAt     DateTime?
+
+  school School @relation(fields: [schoolId], references: [id])
+  student     Student      @relation(fields: [studentId, schoolId], references: [id, schoolId])
+  classroom   Classroom    @relation(fields: [classroomId, schoolId], references: [id, schoolId])
+  attendances Attendance[]
+  grades      Grade[]
+  fees        StudentFee[]
+
+  @@unique([studentId, classroomId])
+  @@index([classroomId, status])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@index([schoolId, status])
+  @@schema("public")
+}
+
+enum GuardianRelationship {
+  FATHER
+  MOTHER
+  TUTOR
+  OTHER
+
+  @@schema("public")
+}
+
+enum StudentStatus {
+  ACTIVE
+  TRANSFERRED // transféré vers une autre école (interne ou externe)
+  ALUMNI
+  INACTIVE
+
+  @@schema("public")
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  COMPLETED // année terminée
+  TRANSFERRED // changement de classe ou d'école en cours d'année
+  WITHDRAWN // retrait / abandon
+
+  @@schema("public")
+}
+
+enum FinalDecision {
+  PROMOTED
+  REPEAT
+  EXCLUDED
+
+  @@schema("public")
+}
+
+// Table d'approbation généraliste — demandes de modification en attente.
+// resourceType + resourceId = polymorphique : pas de FK sur resourceId (garde applicative).
+// Intégrité : l'action vérifie que resourceId ∈ school AVANT création.
+// submittedById / reviewedById = FK User (acteurs vivants, ≠ AuditLog immuable).
+model ApprovalRequest {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId      String           @db.Uuid
+  resourceType  ApprovalResource
+  resourceId    String           @db.Uuid
+  submittedById String           @db.Uuid
+  changes       Json
+  status        ApprovalStatus   @default(PENDING)
+  reviewedById  String?          @db.Uuid
+  reviewedAt    DateTime?
+  reviewNote    String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  school      School @relation(fields: [schoolId], references: [id])
+  submittedBy User   @relation("SubmittedApprovalRequests", fields: [submittedById], references: [id])
+  reviewedBy  User?  @relation("ReviewedApprovalRequests", fields: [reviewedById], references: [id])
+
+  @@index([schoolId, status])
+  @@index([resourceType, resourceId])
+  @@schema("public")
+}
+
+enum ApprovalResource {
+  STUDENT
+
+  @@schema("public")
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+
+  @@schema("public")
+}
