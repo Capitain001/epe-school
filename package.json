@@ -14,6 +14,7 @@
     "test:invitation-rules": "node --experimental-strip-types --test tests/invitationRules.test.ts",
     "test:post-auth-redirect": "node --experimental-strip-types --test tests/postAuthRedirect.test.ts",
     "test:personnel-functions": "node --experimental-strip-types --test tests/personnelFunctions.test.ts",
+    "test:academic-year": "node --experimental-strip-types --test tests/academicYear.test.ts",
     "test:auth-rules": "bun run test:attendance-rules && bun run test:invitation-rules && bun run test:post-auth-redirect && bun run test:personnel-functions",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",

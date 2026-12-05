@@ -11,3 +11,6 @@ export const invitationTokenSchema = v.pipe(v.string(), v.uuid())
 
 // L'email vient de l'invitation, jamais du formulaire.
 export const acceptInvitationAccountSchema = v.omit(accountSchema, ['email'])
+export const acceptInvitationRequestSchema = v.object({
+  account: acceptInvitationAccountSchema,
+})

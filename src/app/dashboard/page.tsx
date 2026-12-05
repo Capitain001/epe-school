@@ -27,6 +27,9 @@ async function DashboardContent() {
           <Link href="/members" className="inline-block text-sm underline underline-offset-4">
             Gérer les membres
           </Link>
+          <Link href="/academic-years" className="inline-block text-sm underline underline-offset-4">
+            Années scolaires
+          </Link>
         </div>
       )}
     </>

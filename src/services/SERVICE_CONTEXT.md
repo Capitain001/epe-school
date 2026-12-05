@@ -15,7 +15,8 @@ service dans `src/services/*`. Adapté d'attendancy-sys (référence technique).
 | `User` (+ session metadata) | User (`user`) |
 | `Organization`, `School`, `UserSchool` | School (`school`) |
 | `billing.Plan`, `billing.Subscription` | Billing (`billing`) |
-| `AcademicYear`, `Term`, `Cycle`, `GradeLevel`, `Series`, `Subject`, `Room`, `Classroom`, `ClassSubject` | Academic (`academic`) |
+| `AcademicYear` | Academic year (`academic-year`) |
+| `Term`, `Cycle`, `GradeLevel`, `Series`, `Subject`, `Room`, `Classroom`, `ClassSubject` | Academic (`academic`) |
 | `Student`, `Enrollment`, `Guardian`, `GuardianStudent` | Student (`student`) |
 | `Invitation` | Invitation (`invitation`) |
 | `Teacher`, `TeacherSubject` | Teacher (`teacher`) — profil créé par la tx d'acceptation d'invitation |

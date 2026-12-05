@@ -4,7 +4,7 @@ import { auth } from '@/lib/auth'
 import { getPendingInvitationByToken } from '@/services/invitation/server'
 import { getSchoolName } from '@/services/school/server'
 import { deleteJustCreatedUser } from '@/services/user/server'
-import { acceptInvitationAccountSchema, invitationTokenSchema } from '@/services/invitation/validation'
+import { acceptInvitationRequestSchema, invitationTokenSchema } from '@/services/invitation/validation'
 import { createAccount } from '@/modules/registration/createAccount'
 import { acceptInvitationForUser } from '@/modules/invitation/acceptInvitationForUser'
 
@@ -25,10 +25,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
     return accepted ? Response.json({ schoolId: invitation.schoolId }) : invalid()
   }
 
-  const parsed = v.safeParse(acceptInvitationAccountSchema, await request.json().catch(() => null))
+  const parsed = v.safeParse(acceptInvitationRequestSchema, await request.json().catch(() => null))
   if (!parsed.success) return Response.json({ error: parsed.issues[0].message }, { status: 400 })
 
-  const created = await createAccount({ ...parsed.output, email: invitation.email })
+  const created = await createAccount({ ...parsed.output.account, email: invitation.email })
   if (!created) return Response.json({ error: 'Compte existant : connectez-vous pour accepter' }, { status: 409 })
 
   try {
