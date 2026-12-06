@@ -1,461 +1,313 @@
+// scripts/generate/service/templates.ts
+// Gabarits d'un service, alignés sur skills/service-module-pattern/SKILL.md (epe-school) :
+// code actif (pas de mode commenté), 1 modèle = 1 service, scope `schoolId`,
+// mutations → database/ (qui invalide le cache), actions → authAccess + safeParse + buildError.
+// Style de code = celui de src/services/academic-year (sans point-virgule, quotes simples).
 import type { PrismaField, PrismaModel, PrismaSchema } from '../utils/prisma-schema'
-import { NON_DELETABLE_MODELS, toConstantCase, toKebabCase } from './config'
-import type { ServiceOptions } from './config'
+import { hasField, writableFields } from '../utils/prisma-schema'
+import { DEFAULT_ROLES } from './config'
 
-function lowerFirst(value: string) {
-  return value[0].toLowerCase() + value.slice(1)
+export interface Ctx {
+  kebab: string // academic-year
+  pascal: string // AcademicYear (modèle + suffixe des fonctions)
+  camel: string // academicYear (delegate Prisma + clé d'id : academicYearId)
+  plural: string // academicYears
+  pluralPascal: string // AcademicYears
+  cacheKey: string // ACADEMIC_YEAR (clé CACHE et préfixe d'événements)
+  scoped: boolean // le modèle porte schoolId
+  soft: boolean // soft delete (deletedAt)
+  server: boolean // génère server.ts
+  fields: PrismaField[] // champs saisissables
+  schema: PrismaSchema
+  model?: PrismaModel
+  orderBy: string
 }
 
-function plural(value: string) {
-  if (value.endsWith('y')) return `${value.slice(0, -1)}ies`
-  if (value.endsWith('s')) return `${value}es`
-  return `${value}s`
+const idKey = (c: Ctx) => `${c.camel}Id`
+const scopeArg = (c: Ctx) => (c.scoped ? 'schoolId' : '')
+const scopeParam = (c: Ctx) => (c.scoped ? 'schoolId: string' : '')
+const call = (...a: string[]) => a.filter(Boolean).join(', ')
+const inv = (c: Ctx, ev: string, id = '') =>
+  `await invalidateEvent('${c.cacheKey}_${ev}'${c.scoped ? ', schoolId' : id ? ', undefined' : ''}${id ? `, ${id}` : ''})`
+
+export function buildCtx(base: Omit<Ctx, 'fields' | 'model' | 'orderBy' | 'scoped' | 'soft'> & Partial<Pick<Ctx, 'scoped' | 'soft'>>, pascalModel: string): Ctx {
+  const model = base.schema.models.get(pascalModel)
+  const fields = model ? writableFields(model) : []
+  const scoped = base.scoped ?? (model ? hasField(model, 'schoolId') : true)
+  const soft = base.soft ?? (model ? hasField(model, 'deletedAt') : false)
+  const order = model ? ['order', 'name', 'createdAt'].find((f) => hasField(model, f)) : 'name'
+  const orderBy = order ? `{ ${order}: '${order === 'createdAt' ? 'desc' : 'asc'}' }` : `{ id: 'asc' }`
+  return { ...base, model, fields, scoped, soft, orderBy }
 }
 
-function enumLiteral(value: string) {
-  return JSON.stringify(value)
-}
-
-function createFields(model: PrismaModel) {
-  return model.fields.filter(
-    (field) =>
-      !field.isRelation &&
-      !field.list &&
-      !['id', 'schoolId', 'createdAt', 'updatedAt', 'deletedAt'].includes(field.name) &&
-      !field.attrs.includes('@updatedAt'),
-  )
-}
-
-function selectedFields(model: PrismaModel) {
-  return model.fields.filter(
-    (field) =>
-      !field.isRelation &&
-      !field.list &&
-      !['password', 'passwordHash', 'token'].includes(field.name),
-  )
-}
-
-function schemaForField(field: PrismaField, schema: PrismaSchema): string {
-  if (field.isEnum) {
-    const values = schema.enumValues.get(field.type) ?? []
-    return `v.picklist([${values.map(enumLiteral).join(', ')}] as const)`
-  }
-  switch (field.type) {
-    case 'String':
-      return field.name.endsWith('Id')
-        ? `v.pipe(v.string(), v.uuid('Identifiant invalide'))`
-        : 'v.pipe(v.string(), v.trim())'
-    case 'Int':
-      return 'v.pipe(v.number(), v.integer())'
-    case 'BigInt':
-      return 'v.bigint()'
-    case 'Float':
-    case 'Decimal':
-      return 'v.number()'
-    case 'Boolean':
-      return 'v.boolean()'
-    case 'DateTime':
-      return 'v.date()'
-    case 'Json':
-      return 'v.custom<Prisma.InputJsonValue>(() => true)'
-    case 'Bytes':
-      return 'v.instance(Uint8Array)'
-    default:
-      return 'v.unknown()'
-  }
-}
-
-function createFieldSchema(field: PrismaField, schema: PrismaSchema) {
-  const expression = schemaForField(field, schema)
-  if (field.type === 'Json') {
-    return field.optional || field.attrs.includes('@default')
-      ? `v.optional(${expression})`
-      : expression
-  }
-  return field.optional
-    ? `v.optional(v.nullable(${expression}))`
-    : field.attrs.includes('@default')
-      ? `v.optional(${expression})`
-      : expression
-}
-
-function scopeArgument(options: ServiceOptions) {
-  return options.scope === 'global' ? '' : 'schoolId: string'
-}
-
-function scopePredicate(options: ServiceOptions) {
-  if (options.scope === 'global') return null
-  if (options.scope === 'school') return 'schoolId'
-
-  let expression = 'schoolId'
-  for (const key of [...(options.scopePath ?? [])].slice(0, -1).reverse()) {
-    expression = `{ ${key}: ${expression} }`
-  }
-  return expression
-}
-
-function whereExpression(model: PrismaModel, options: ServiceOptions, id?: string) {
-  const parts: string[] = []
-  if (id) parts.push(`id: ${id}`)
-  const predicate = scopePredicate(options)
-  if (predicate) parts.push(predicate.startsWith('{') ? predicate.slice(2, -2) : `${predicate}`)
-  if (model.fields.some((field) => field.name === 'deletedAt')) parts.push('deletedAt: null')
-  return `{ ${parts.join(', ')} }`
-}
-
-function selectExpression(model: PrismaModel) {
-  const fields = selectedFields(model)
-  if (!fields.some((field) => field.name === 'id')) fields.unshift({
-    name: 'id',
-    type: 'String',
-    optional: false,
-    list: false,
-    attrs: '',
-    isRelation: false,
-    isEnum: false,
-  })
-  return `{ ${fields.map((field) => `${field.name}: true`).join(', ')} }`
-}
-
-function makeTypes(model: PrismaModel, fields: PrismaField[]) {
-  const name = model.name
-  const keys = fields.map((field) => enumLiteral(field.name)).join(' | ') || 'never'
-  return [
-    `import type { Prisma } from '@/generated/prisma/client'`,
-    '',
-    `export type Create${name}Data = Pick<Prisma.${name}UncheckedCreateInput, ${keys}>`,
-    `export type Update${name}Data = Partial<Create${name}Data>`,
-    '',
-  ].join('\n')
-}
-
-function makeValidation(model: PrismaModel, fields: PrismaField[], schema: PrismaSchema) {
-  const name = model.name
-  const imports = [
-    `import * as v from 'valibot'`,
-    ...(fields.some((field) => field.type === 'Json')
-      ? [`import type { Prisma } from '@/generated/prisma/client'`]
-      : []),
-    `import { validateWithId } from '@/utils/server/validation'`,
-    `import type { Create${name}Data, Update${name}Data } from './types'`,
-  ]
-  const fieldsObject = fields.map(
-    (field) => `  ${field.name}: ${createFieldSchema(field, schema)},`,
-  )
-  const updateObject = fields.map((field) => {
-    const schemaExpression = schemaForField(field, schema)
-    const optionalSchema =
-      field.optional && field.type !== 'Json'
-        ? `v.optional(v.nullable(${schemaExpression}))`
-        : `v.optional(${schemaExpression})`
-    return `  ${field.name}: ${optionalSchema},`
-  })
-  return [
-    ...imports,
-    '',
-    `export const create${name}Schema = v.object({`,
-    ...fieldsObject,
-    `} satisfies Record<keyof Create${name}Data, unknown>)`,
-    `export type Create${name}Input = v.InferInput<typeof create${name}Schema>`,
-    `export type Create${name}Output = v.InferOutput<typeof create${name}Schema>`,
-    '',
-    `export const update${name}DataSchema = v.object({`,
-    ...updateObject,
-    `} satisfies Record<keyof Update${name}Data, unknown>)`,
-    `export type Update${name}DataInput = v.InferInput<typeof update${name}DataSchema>`,
-    `export type Update${name}DataOutput = v.InferOutput<typeof update${name}DataSchema>`,
-    '',
-    `export const update${name}Schema = validateWithId('${lowerFirst(name)}Id', update${name}DataSchema)`,
-    `export type Update${name}Input = v.InferInput<typeof update${name}Schema>`,
-    `export type Update${name}Output = v.InferOutput<typeof update${name}Schema>`,
-    '',
-  ].join('\n')
-}
-
-function makeQueries(model: PrismaModel, options: ServiceOptions) {
-  const name = model.name
-  const variable = lowerFirst(name)
-  const constant = toConstantCase(name)
-  const args = scopeArgument(options)
-  const where = whereExpression(model, options)
-  const cacheTag = options.scope === 'global' ? `CACHE.${constant}()` : `CACHE.${constant}(schoolId)`
-  return [
-    `import { cacheLife, cacheTag } from 'next/cache'`,
-    `import { CACHE } from '@/cache/server/key'`,
-    `import { prisma } from '@/lib/prisma'`,
-    '',
-    `export async function get${plural(name)}(${args}) {`,
-    `  'use cache'`,
-    `  cacheTag(${cacheTag})`,
-    `  cacheLife(CACHE.${constant}.life)`,
-    '',
-    `  return prisma.${variable}.findMany({`,
-    `    where: ${where},`,
-    `    select: ${selectExpression(model)},`,
-    `  })`,
-    `}`,
-    '',
-  ].join('\n')
-}
-
-function makeMutation(
-  model: PrismaModel,
-  options: ServiceOptions,
-) {
-  const name = model.name
-  const variable = lowerFirst(name)
-  const constant = toConstantCase(name)
-  const idName = `${variable}Id`
-  const scoped = options.scope !== 'global'
-  const deleteName = NON_DELETABLE_MODELS.has(name)
-    ? null
-    : options.hardDelete
-      ? 'delete'
-      : model.fields.some((field) => field.name === 'deletedAt')
-        ? 'remove'
-        : null
-  const eventArgs = options.scope === 'global' ? '' : 'schoolId'
-  const where = whereExpression(model, options, idName)
-
-  const lines = options.scope === 'relation' ? [] : [
-    `import { prisma } from '@/lib/prisma'`,
-    `import { invalidateEvent } from '@/cache/server/graph'`,
-    `import { tryConstraint } from '@/utils/server/prisma'`,
-    `import type { Create${name}Output, Update${name}DataOutput } from '../validation'`,
-    '',
-  ]
-
-  if (options.scope === 'relation') {
-    lines.push(
-      `export async function create${name}(schoolId: string, data: Create${name}Output) {`,
-      `  void schoolId`,
-      `  void data`,
-      `  throw new Error('TODO: valider que chaque relation appartient à schoolId avant la création')`,
-      `}`,
-      '',
-    )
-  } else {
-    lines.push(
-      `export async function create${name}(${scoped ? `schoolId: string, ` : ''}data: Create${name}Output) {`,
-      `  const ${variable} = await tryConstraint(prisma.${variable}.create({`,
-      `    data: { ...data${options.scope === 'school' ? ', schoolId' : ''} },`,
-      `    select: ${selectExpression(model)},`,
-      `  }))`,
-      `  await invalidateEvent('${constant}_CREATED'${eventArgs ? `, ${eventArgs}` : ''})`,
-      `  return ${variable}`,
-      `}`,
-      '',
-    )
-  }
-
-  if (options.scope === 'relation') {
-    lines.push(
-      `export async function update${name}(${idName}: string, schoolId: string, data: Update${name}DataOutput) {`,
-      `  void ${idName}`,
-      `  void schoolId`,
-      `  void data`,
-      `  throw new Error('TODO: empêcher le déplacement d’une relation hors de schoolId')`,
-      `}`,
-      '',
-    )
-  } else {
-    lines.push(
-      `export async function update${name}(${idName}: string, ${scoped ? `schoolId: string, ` : ''}data: Update${name}DataOutput) {`,
-      `  const ${variable} = await tryConstraint(prisma.${variable}.update({`,
-      `    where: ${where},`,
-      `    data,`,
-      `    select: ${selectExpression(model)},`,
-      `  }))`,
-      `  await invalidateEvent('${constant}_UPDATED'${eventArgs ? `, ${eventArgs}, ${idName}` : ''})`,
-      `  return ${variable}`,
-      `}`,
-      '',
-    )
-  }
-
-  if (deleteName) {
-    lines.push(
-      `export async function ${deleteName}${name}(${idName}: string${scoped ? ', schoolId: string' : ''}) {`,
-    )
-    if (options.scope === 'relation') {
-      lines.push(
-        `  void ${idName}`,
-        `  void schoolId`,
-        `  throw new Error('TODO: valider le scope relationnel avant suppression')`,
-      )
-    } else {
-      lines.push(
-        `  const ${variable} = await tryConstraint(prisma.${variable}.${deleteName === 'remove' ? 'update' : 'delete'}({`,
-        `    where: ${where},`,
-        deleteName === 'remove' ? `    data: { deletedAt: new Date() },` : '',
-        `    select: ${selectExpression(model)},`,
-        `  }))`,
-        `  await invalidateEvent('${constant}_${deleteName === 'remove' ? 'REMOVED' : 'DELETED'}'${eventArgs ? `, ${eventArgs}, ${idName}` : ''})`,
-        `  return ${variable}`,
-      )
+// ── Validation Valibot d'un champ Prisma ──────────────────────────────────
+function fieldSchema(f: PrismaField): { expr: string; usesEnum?: string; note?: string } {
+  const opt = f.optional || f.attrs.includes('@default')
+  const wrap = (e: string) => (f.optional ? `v.optional(v.nullable(${e}))` : opt ? `v.optional(${e})` : e)
+  if (f.isEnum) return { expr: wrap(`v.enum(${f.type})`), usesEnum: f.type }
+  switch (f.type) {
+    case 'String': {
+      const uuid = f.attrs.includes('@db.Uuid') || /Id$/.test(f.name)
+      if (uuid) return { expr: wrap(`v.pipe(v.string(), v.uuid('Identifiant invalide'))`) }
+      const max = f.name === 'name' ? 100 : 255
+      const req = f.optional ? '' : `v.minLength(1, 'Requis'), `
+      return { expr: wrap(`v.pipe(v.string(), v.trim(), ${req}v.maxLength(${max}))`) }
     }
-    lines.push('}', '')
+    case 'Int': return { expr: wrap('v.pipe(v.number(), v.integer())') }
+    case 'Float': case 'Decimal': return { expr: wrap('v.pipe(v.number(), v.minValue(0))') }
+    case 'BigInt': return { expr: wrap('v.bigint()') }
+    case 'Boolean': return { expr: wrap('v.boolean()') }
+    case 'DateTime': return { expr: wrap(`v.pipe(v.string(), v.isoDate('Date invalide'), v.transform((d) => new Date(\`\${d}T00:00:00.000Z\`)))`) }
+    default: return { expr: wrap('v.unknown()'), note: `// TODO: schéma pour ${f.type}` }
   }
-
-  return lines.filter(Boolean).join('\n')
 }
 
-function actionAuth(permission: string | undefined, action: string) {
-  if (permission) {
-    const [resource] = permission.split(':')
-    return `authAccess({ permission: { resource: '${resource}', action: '${action}' } })`
-  }
-  return `authAccess({ roles: ['ADMIN', 'DIRECTOR'] })`
+const fieldLines = (c: Ctx) => {
+  if (!c.fields.length) return { lines: `  name: v.pipe(v.string(), v.trim(), v.minLength(1, 'Nom requis'), v.maxLength(100)), // TODO: champs du modèle`, enums: [] as string[], picks: `'name'` }
+  const enums: string[] = []
+  const lines = c.fields.map((f) => {
+    const s = fieldSchema(f)
+    if (s.usesEnum) enums.push(s.usesEnum)
+    return `  ${f.name}: ${s.expr},${s.note ? ` ${s.note}` : ''}`
+  })
+  return { lines: lines.join('\n'), enums: [...new Set(enums)], picks: c.fields.map((f) => `'${f.name}'`).join(' | ') }
 }
 
-function makeQueryActions(model: PrismaModel, options: ServiceOptions) {
-  const scoped = options.scope !== 'global'
-  return [
-    `import { authAccess } from '@/services/auth'`,
-    `import { buildError } from '@/utils/server/error'`,
-    `import { get${plural(model.name)} } from '../database'`,
-    '',
-    `export async function get${plural(model.name)}Action() {`,
-    `  const auth = await ${actionAuth(options.permission, 'READ')}`,
-    `  if (!auth.data) return { error: auth.error }`,
-    `  try {`,
-    `    return { data: await get${plural(model.name)}(${scoped ? 'auth.data.schoolId' : ''}) }`,
-    `  } catch (error) {`,
-    `    return buildError(error)`,
-    `  }`,
-    `}`,
-    '',
-  ].join('\n')
+// ── Fichiers ──────────────────────────────────────────────────────────────
+export function files(c: Ctx): Record<string, string> {
+  const id = idKey(c)
+  const { lines, enums, picks } = fieldLines(c)
+  const P = c.pascal
+  const out: Record<string, string> = {}
+  const roles = `{ roles: [${DEFAULT_ROLES.join(', ')}] }`
+  const selectFields = ['id', ...(c.fields.length ? c.fields.map((f) => f.name) : [])]
+  const selectConst = ['{', ...selectFields.map((f) => `  ${f}: true,`), '}'].join('\n')
+  const whereBase = (extra = '') => `{ ${[`id: ${id}`, c.scoped ? 'schoolId' : '', c.soft ? 'deletedAt: null' : '', extra].filter(Boolean).join(', ')} }`
+  const listWhere = `{ ${[c.scoped ? 'schoolId' : '', c.soft ? 'deletedAt: null' : ''].filter(Boolean).join(', ')} }`
+
+  out['CLAUDE.md'] = `# ${P} (${c.kebab})
+
+Service du modèle \`${P}\` — norme : skills/service-module-pattern/SKILL.md.
+
+## Fichiers
+
+| Fichier | Rôle |
+|---------|------|
+
+## Règles propres au service
+- TODO : invariants métier de \`${P}\` (déplacer les règles pures dans \`policy.ts\`).
+`
+
+  out['index.ts'] = `export * from './actions'\nexport * from './types'\n`
+  if (c.server) out['server.ts'] = `import 'server-only'\n\nexport * from './database'\n`
+
+  out['cache.ts'] = `import { CACHE } from '@/cache/server/key'
+
+export const ${c.cacheKey}_GRAPH = {
+  ${c.cacheKey}_CREATED: (${scopeParam(c)}) => [CACHE.${c.cacheKey}(${scopeArg(c)})],
+  ${c.cacheKey}_UPDATED: (${scopeParam(c) || '_?: string'}, ${id}?: string) => [
+    CACHE.${c.cacheKey}(${scopeArg(c)}),
+    ...(${id} ? [CACHE.${c.cacheKey}(${call(scopeArg(c) || 'undefined', id)})] : []),
+  ],
+  ${c.cacheKey}_${c.soft ? 'REMOVED' : 'DELETED'}: (${scopeParam(c) || '_?: string'}, ${id}?: string) => [
+    CACHE.${c.cacheKey}(${scopeArg(c)}),
+    ...(${id} ? [CACHE.${c.cacheKey}(${call(scopeArg(c) || 'undefined', id)})] : []),
+  ],
+}
+`.replace(/\(_\?: string, /g, '(_scope?: string, ')
+
+  out['types.ts'] = `export * from './generated.types'
+
+import type { Prisma } from '@/generated/prisma/client'
+
+export type Create${P}Data = Pick<\n  Prisma.${P}UncheckedCreateInput,\n  ${c.fields.length > 3 ? picks.split(' | ').map((x) => `| ${x}`).join('\n  ') : picks}\n>
+export type Update${P}Data = Partial<Create${P}Data>
+`
+  out['generated.types.ts'] = `// AUTO-GENERATED — ne pas éditer. Régénérer : bun run generate:types ${c.kebab}\nexport {}\n`
+
+  out['validation.ts'] = `import * as v from 'valibot'
+${enums.length ? `import { ${enums.join(', ')} } from '@/generated/prisma/browser'\n` : ''}import { validateWithId } from '@/utils/server/validation'
+import type { Create${P}Data } from './types'
+
+export const create${P}Schema = v.object({
+${lines}
+} satisfies Record<keyof Create${P}Data, unknown>)
+
+export type Create${P}Input = v.InferInput<typeof create${P}Schema>
+export type Create${P}Output = v.InferOutput<typeof create${P}Schema>
+
+export const update${P}DataSchema = v.partial(create${P}Schema)
+export const update${P}Schema = validateWithId('${id}', update${P}DataSchema)
+
+export type Update${P}Input = v.InferInput<typeof update${P}Schema>
+export type Update${P}Output = v.InferOutput<typeof update${P}Schema>
+
+export const remove${P}Schema = v.object({
+  ${id}: v.pipe(v.string(), v.uuid('Identifiant invalide')),
+})
+
+export type Remove${P}Input = v.InferInput<typeof remove${P}Schema>
+`
+
+  // ── database ──
+  out['database/index.ts'] = `export * from './${c.kebab}.queries'\nexport * from './${c.kebab}.mutations'\n`
+  out[`database/${c.kebab}.queries.ts`] = `import { cacheLife, cacheTag } from 'next/cache'
+import { CACHE } from '@/cache/server/key'
+import { prisma } from '@/lib/prisma'
+
+const ${c.camel}Select = ${selectConst} as const
+
+export async function get${c.pluralPascal}(${scopeParam(c)}) {
+  'use cache'
+  cacheTag(CACHE.${c.cacheKey}(${scopeArg(c)}))
+  cacheLife(CACHE.${c.cacheKey}.life)
+
+  return prisma.${c.camel}.findMany({
+    where: ${listWhere},
+    select: ${c.camel}Select,
+    orderBy: ${c.orderBy},
+  })
 }
 
-function makeMutationActions(model: PrismaModel, options: ServiceOptions, deleteName: string | null) {
-  const name = model.name
-  const variable = lowerFirst(name)
-  const scoped = options.scope !== 'global'
-  const lines = [
-    `import { authAccess } from '@/services/auth'`,
-    `import { buildError } from '@/utils/server/error'`,
-    `import * as v from 'valibot'`,
-    `import { create${name}, update${name}${deleteName ? `, ${deleteName}${name}` : ''} } from '../database'`,
-    `import { create${name}Schema, update${name}Schema } from '../validation'`,
-    `import type { Create${name}Input, Update${name}Input } from '../validation'`,
-  ]
-  if (deleteName) lines.push(`import { logAuditAsync } from '@/utils/server/audit'`)
-  lines.push(
-    '',
-    `export async function create${model.name}Action(input: Create${model.name}Input) {`,
-    `  const auth = await ${actionAuth(options.permission, 'CREATE')}`,
-    `  if (!auth.data) return { error: auth.error }`,
-    `  const parsed = v.safeParse(create${model.name}Schema, input)`,
-    `  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }`,
-    `  try {`,
-    `    return { data: await create${model.name}(${scoped ? 'auth.data.schoolId, ' : ''}parsed.output) }`,
-    `  } catch (error) {`,
-    `    return buildError(error)`,
-    `  }`,
-    `}`,
-    '',
-    `export async function update${model.name}Action(input: Update${model.name}Input) {`,
-    `  const auth = await ${actionAuth(options.permission, 'UPDATE')}`,
-    `  if (!auth.data) return { error: auth.error }`,
-    `  const parsed = v.safeParse(update${model.name}Schema, input)`,
-    `  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }`,
-    `  try {`,
-    `    return { data: await update${model.name}(parsed.output.${variable}Id, ${scoped ? 'auth.data.schoolId, ' : ''}parsed.output.data) }`,
-    `  } catch (error) {`,
-    `    return buildError(error)`,
-    `  }`,
-    `}`,
+export async function get${P}(${call(`${id}: string`, scopeParam(c))}) {
+  'use cache'
+  cacheTag(CACHE.${c.cacheKey}(${call(scopeArg(c) || 'undefined', id)}))
+  cacheLife(CACHE.${c.cacheKey}.life)
+
+  return prisma.${c.camel}.findFirst({
+    where: ${whereBase()},
+    select: ${c.camel}Select,
+  })
+}
+`.replace(/where: \{ \}/g, 'where: {}')
+
+  out[`database/${c.kebab}.mutations.ts`] = `import { prisma } from '@/lib/prisma'
+import { invalidateEvent } from '@/cache/server/graph'
+import { tryConstraint } from '@/utils/server/prisma'
+import type { Create${P}Output, Update${P}Output } from '../validation'
+
+const ${c.camel}Select = ${selectConst} as const
+
+export async function create${P}(data: Create${P}Output${c.scoped ? ' & { schoolId: string }' : ''}) {
+  const ${c.camel} = await tryConstraint(
+    prisma.${c.camel}.create({ data, select: ${c.camel}Select }),
   )
-  if (deleteName) {
-    lines.push(
-      '',
-      `export async function ${deleteName}${model.name}Action(${variable}Id: string) {`,
-      `  const auth = await ${actionAuth(options.permission, 'DELETE')}`,
-      `  if (!auth.data) return { error: auth.error }`,
-      `  try {`,
-      `    const data = await ${deleteName}${model.name}(${variable}Id${scoped ? ', auth.data.schoolId' : ''})`,
-      `    logAuditAsync({ userId: auth.data.user.id, schoolId: auth.data.schoolId, action: 'DELETE', resource: '${model.name}', resourceId: ${variable}Id })`,
-      `    return { data }`,
-      `  } catch (error) {`,
-      `    return buildError(error)`,
-      `  }`,
-      `}`,
-    )
-  }
-  lines.push('')
-  return lines.join('\n')
+
+  ${inv(c, 'CREATED').replace('schoolId', c.scoped ? 'data.schoolId' : 'schoolId')}
+  return ${c.camel}
 }
 
-export function makeServiceFiles(
-  model: PrismaModel,
-  schema: PrismaSchema,
-  options: ServiceOptions,
-) {
-  const name = model.name
-  const serviceName = toKebabCase(name)
-  const fields = createFields(model)
-  const deleteName = NON_DELETABLE_MODELS.has(name)
-    ? null
-    : options.hardDelete
-      ? 'delete'
-      : model.fields.some((field) => field.name === 'deletedAt')
-        ? 'remove'
-        : null
-  const cacheKey = toConstantCase(name)
-  const eventNames = [
-    `${cacheKey}_CREATED`,
-    `${cacheKey}_UPDATED`,
-    ...(deleteName ? [`${cacheKey}_${deleteName === 'remove' ? 'REMOVED' : 'DELETED'}`] : []),
-  ]
-  const eventTags = options.scope === 'global'
-    ? `() => [CACHE.${cacheKey}()]`
-    : `(schoolId: string, id?: string) => [CACHE.${cacheKey}(schoolId), ...(id ? [CACHE.${cacheKey}(schoolId, id)] : [])]`
-  const graphEntries = eventNames
-    .map((event) => `  ${event}: ${eventTags},`)
-    .join('\n')
-  const actionIndex = [
-    `export * from './${serviceName}.queries'`,
-    `export * from './${serviceName}.mutations'`,
-    '',
-  ].join('\n')
-  const mutationExports = `export { create${name}, update${name}${deleteName ? `, ${deleteName}${name}` : ''} } from './${serviceName}.mutations'`
-  const queryExports = `export { get${plural(name)} } from './${serviceName}.queries'`
-  const publicExports = [
-    `export * from './actions'`,
-    `export * from './types'`,
-    '',
-  ].join('\n')
-  const output = new Map<string, string>()
-  output.set('types.ts', makeTypes(model, fields))
-  output.set('validation.ts', makeValidation(model, fields, schema))
-  output.set('generated.types.ts', `// Généré par scripts/generate/types/types.ts — ne pas modifier.\nexport {}\n`)
-  output.set('cache.ts', [
-    `import { CACHE } from '@/cache/server/key'`,
-    '',
-    `export const ${cacheKey}_GRAPH = {`,
-    graphEntries,
-    `} as const`,
-    '',
-  ].join('\n'))
-  output.set(`database/${serviceName}.queries.ts`, makeQueries(model, options))
-  output.set(`database/${serviceName}.mutations.ts`, makeMutation(model, options))
-  output.set('database/index.ts', `${queryExports}\n${mutationExports}\n`)
-  output.set(`actions/${serviceName}.queries.ts`, makeQueryActions(model, options))
-  output.set(`actions/${serviceName}.mutations.ts`, makeMutationActions(model, options, deleteName))
-  output.set('actions/index.ts', actionIndex)
-  output.set('index.ts', publicExports)
-  output.set('server.ts', `import 'server-only'\n\nexport * from './database'\n`)
-  output.set('CLAUDE.md', [
-    `# ${name} service`,
-    '',
-    `Owns the Prisma \`${name}\` model.`,
-    '',
-    `- Scope mode: ${options.scope}.`,
-    `- Review generated validation and update fields against domain invariants.`,
-    `- TODO: document ownership, permissions, cache dependencies, and model-specific rules.`,
-    '',
-  ].join('\n'))
+export async function update${P}(${call(`${id}: string`, scopeParam(c), `data: Update${P}Output['data']`)}) {
+  const ${c.camel} = await tryConstraint(
+    prisma.${c.camel}.update({
+      where: ${whereBase()},
+      data,
+      select: ${c.camel}Select,
+    }),
+  )
 
-  return output
+  ${inv(c, 'UPDATED', id)}
+  return ${c.camel}
+}
+
+export async function ${c.soft ? 'remove' : 'delete'}${P}(${call(`${id}: string`, scopeParam(c))}) {
+  ${c.soft
+    ? `await prisma.${c.camel}.update({
+    where: ${whereBase()},
+    data: { deletedAt: new Date() },
+    select: { id: true },
+  })`
+    : `await prisma.${c.camel}.delete({ where: ${whereBase()}, select: { id: true } })`}
+
+  ${inv(c, c.soft ? 'REMOVED' : 'DELETED', id)}
+  return { id: ${id} }
+}
+`
+
+  // ── actions ──
+  const verb = c.soft ? 'remove' : 'delete'
+  out['actions/index.ts'] = `export * from './${c.kebab}.queries'\nexport * from './${c.kebab}.mutations'\n`
+  out[`actions/${c.kebab}.queries.ts`] = `'use server'
+
+import { authAccess } from '@/services/auth'
+import { buildError } from '@/utils/server/error'
+import { get${c.pluralPascal} } from '../database'
+
+export async function get${c.pluralPascal}Action() {
+  const auth = await authAccess(${roles}) // TODO: { permission: ... } si l'accès est fin
+  if (!auth.data) return { error: auth.error }
+
+  try {
+    return { data: await get${c.pluralPascal}(${c.scoped ? 'auth.data.schoolId' : ''}) }
+  } catch (error) {
+    return buildError(error)
+  }
+}
+`
+  out[`actions/${c.kebab}.mutations.ts`] = `'use server'
+
+import * as v from 'valibot'
+import { authAccess } from '@/services/auth'
+import { logAuditAsync } from '@/services/audit-log/server'
+import { buildError } from '@/utils/server/error'
+import { create${P}, ${verb}${P}, update${P} } from '../database'
+import {
+  create${P}Schema,
+  remove${P}Schema,
+  update${P}Schema,
+  type Create${P}Input,
+  type Remove${P}Input,
+  type Update${P}Input,
+} from '../validation'
+
+export async function create${P}Action(input: Create${P}Input) {
+  const auth = await authAccess(${roles})
+  if (!auth.data) return { error: auth.error }
+
+  const parsed = v.safeParse(create${P}Schema, input)
+  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+
+  try {
+    return { data: await create${P}(${c.scoped ? '{ ...parsed.output, schoolId: auth.data.schoolId }' : 'parsed.output'}) }
+  } catch (error) {
+    return buildError(error)
+  }
+}
+
+export async function update${P}Action(input: Update${P}Input) {
+  const auth = await authAccess(${roles})
+  if (!auth.data) return { error: auth.error }
+
+  const parsed = v.safeParse(update${P}Schema, input)
+  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+
+  try {
+    return { data: await update${P}(${call(`parsed.output.${id}`, c.scoped ? 'auth.data.schoolId' : '', 'parsed.output.data')}) }
+  } catch (error) {
+    return buildError(error)
+  }
+}
+
+export async function ${verb}${P}Action(input: Remove${P}Input) {
+  const auth = await authAccess(${roles})
+  if (!auth.data) return { error: auth.error }
+
+  const parsed = v.safeParse(remove${P}Schema, input)
+  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+
+  try {
+    const data = await ${verb}${P}(${call(`parsed.output.${id}`, c.scoped ? 'auth.data.schoolId' : '')})
+    logAuditAsync({
+      userId: auth.data.user.id,
+      ${c.scoped ? 'schoolId: auth.data.schoolId,\n      ' : ''}action: 'DELETE',
+      resource: '${c.cacheKey}', // TODO: la valeur doit exister dans l'enum Prisma Resource
+      resourceId: data.id,
+    })
+    return { data }
+  } catch (error) {
+    return buildError(error)
+  }
+}
+`
+  return out
 }

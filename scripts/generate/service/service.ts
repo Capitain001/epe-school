@@ -1,125 +1,87 @@
+// scripts/generate/service/service.ts
+// Scaffold d'un service conforme à skills/service-module-pattern/SKILL.md.
+//
+//   bun run service:create <nom-kebab> [options]
+//
+// Options :
+//   --model=Model       modèle Prisma (défaut : PascalCase du nom)
+//   --cache=KEY         clé CACHE / préfixe d'événements (défaut : SCREAMING_SNAKE du nom)
+//   --life=short|long|max   profil cacheLife de la nouvelle clé (défaut : medium)
+//   --soft-delete | --hard-delete   force le mode (défaut : détecté via deletedAt)
+//   --global            modèle sans schoolId (Plan, User…)
+//   --plural=Xs         pluriel PascalCase des queries de liste
+//   --server            génère aussi server.ts (database consommée par pages/layouts)
+//   --no-cache-register ne touche pas à key.ts / graph.ts
+//   --dry-run | --force
 import fs from 'node:fs'
 import path from 'node:path'
-import { ROOT, relativePath } from '../utils/root'
+import { SERVICES_DIR, bold, cyan, dim, green, relPath, yellow } from '../utils/root'
 import { loadPrismaSchema } from '../utils/prisma-schema'
-import { GLOBAL_CACHE_MODELS, RELATION_SCOPE_PATHS, toKebabCase, toPascalCase } from './config'
-import type { ServiceOptions, ServiceScope } from './config'
-import { prepareCacheRegistryPatch } from './cache'
-import { makeServiceFiles } from './templates'
+import { registerGraph, registerKey, type CacheStatus } from './cache'
+import { LIFE_MAP, type LifeOption } from './config'
+import { buildCtx, files } from './templates'
 
-function optionValue(args: string[], name: string) {
-  const prefix = `${name}=`
-  const inline = args.find((argument) => argument.startsWith(prefix))
-  if (inline) return inline.slice(prefix.length)
-  const index = args.indexOf(name)
-  return index >= 0 ? args[index + 1] : undefined
+const args = process.argv.slice(2)
+const flag = (n: string) => args.includes(`--${n}`)
+const opt = (n: string) => args.find((a) => a.startsWith(`--${n}=`))?.split('=')[1]
+const name = args.find((a) => !a.startsWith('--'))
+
+const pascalOf = (k: string) => k.split('-').map((s) => s[0].toUpperCase() + s.slice(1)).join('')
+const camelOf = (p: string) => p[0].toLowerCase() + p.slice(1)
+const pluralOf = (p: string) => (/[^aeiou]y$/.test(p) ? p.slice(0, -1) + 'ies' : /(s|x|ch|sh)$/.test(p) ? p + 'es' : p + 's')
+
+function fail(msg: string): never {
+  console.error(`✗ ${msg}`)
+  process.exit(1)
 }
 
-function parseScope(modelName: string, args: string[], hasSchoolId: boolean): ServiceScope {
-  const requested = optionValue(args, '--scope')
-  if (args.includes('--global') || requested === 'global') {
-    if (hasSchoolId) {
-      throw new Error(`${modelName} possède schoolId : le mode global est refusé pour éviter un défaut de cloisonnement`)
-    }
-    return 'global'
-  }
-  if (requested === 'school' || requested === 'relation') return requested
-  if (requested) throw new Error(`Scope inconnu : ${requested} (attendu school, relation ou global)`)
-  if (hasSchoolId) return 'school'
-  if (RELATION_SCOPE_PATHS[modelName]) return 'relation'
-  if (GLOBAL_CACHE_MODELS.has(modelName)) return 'global'
-  throw new Error(`${modelName} n'a pas de schoolId : indiquez --global ou --scope relation --scope-path=...`)
+if (!name || !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) {
+  fail('Usage : bun run service:create <nom-kebab-case> [--model=Model] [--cache=KEY] [--life=short|long|max] [--server] [--dry-run] [--force]')
+}
+const life = (opt('life') ?? 'medium') as LifeOption
+if (!(life in LIFE_MAP)) fail(`--life invalide : ${life} (short|medium|long|max)`)
+
+const dryRun = flag('dry-run')
+const schema = loadPrismaSchema()
+const pascal = opt('model') ?? pascalOf(name)
+const model = schema.models.get(pascal)
+if (!model) console.warn(yellow(`⚠ Modèle Prisma « ${pascal} » introuvable dans prisma/schemas/ — champs génériques (name) générés.`))
+
+const camel = camelOf(pascal)
+const pluralPascal = opt('plural') ?? pluralOf(pascal)
+const cacheKey = opt('cache') ?? name.toUpperCase().replace(/-/g, '_')
+const soft = flag('soft-delete') ? true : flag('hard-delete') ? false : undefined
+const scoped = flag('global') ? false : undefined
+
+const ctx = buildCtx(
+  { kebab: name, pascal, camel, plural: pluralOf(camel), pluralPascal, cacheKey, server: flag('server'), schema, scoped, soft },
+  pascal,
+)
+if (model && !ctx.scoped && !flag('global')) {
+  console.warn(yellow(`⚠ ${pascal} n'a pas de schoolId : généré sans scope (ajuste le where si le modèle est scopé par relation).`))
 }
 
-function parsePermission(args: string[], schema: ReturnType<typeof loadPrismaSchema>) {
-  const permission = optionValue(args, '--permission')
-  if (!permission) return undefined
-  const resources = schema.enumValues.get('PermissionResource') ?? []
-  if (!resources.includes(permission)) {
-    throw new Error(`PermissionResource invalide : ${permission}`)
-  }
-  return permission
+const dir = path.join(SERVICES_DIR, name)
+if (fs.existsSync(dir) && !flag('force') && !dryRun) fail(`${relPath(dir)} existe déjà (--force pour écraser).`)
+
+console.log(bold(`\nService ${cyan(name)} — modèle ${pascal} · cache ${cacheKey} · ${ctx.scoped ? 'schoolId' : 'global'} · ${ctx.soft ? 'soft delete' : 'hard delete'}\n`))
+
+for (const [rel, content] of Object.entries(files(ctx))) {
+  const abs = path.join(dir, rel)
+  console.log(`  ${dryRun ? dim('(dry) ') : green('+ ')}${relPath(abs)}`)
+  if (dryRun) continue
+  fs.mkdirSync(path.dirname(abs), { recursive: true })
+  fs.writeFileSync(abs, content)
 }
 
-function main() {
-  const args = process.argv.slice(2)
-  if (args.includes('--help') || args.includes('-h')) {
-    console.log(
-      'Usage: bun run generate:service -- <PrismaModel> [--scope=school|relation|global] [--scope-path=relation.some.schoolId] [--permission=RESOURCE] [--hard-delete] [--dry-run] [--overwrite]',
-    )
-    return
+if (!flag('no-cache-register')) {
+  const reg = { cacheKey, slug: name, graphConst: `${cacheKey}_GRAPH`, importPath: `@/services/${name}/cache`, life, dryRun }
+  const label: Record<CacheStatus, string> = {
+    added: green('ajouté'), exists: dim('déjà présent'),
+    'marker-missing': yellow('ancre introuvable → à faire à la main'), 'file-missing': yellow('fichier introuvable'),
   }
-
-  const modelArgument = args.find((argument) => !argument.startsWith('--'))
-  if (!modelArgument) throw new Error('Indiquez le nom du modèle Prisma à scaffold.')
-
-  const schema = loadPrismaSchema()
-  const modelName = toPascalCase(modelArgument)
-  const model = schema.models.get(modelName)
-  if (!model) throw new Error(`Modèle Prisma introuvable : ${modelName}`)
-
-  const hasSchoolId = model.fields.some((field) => field.name === 'schoolId')
-  const scope = parseScope(modelName, args, hasSchoolId)
-  const scopePathInput = optionValue(args, '--scope-path')
-  const scopePath = scope === 'relation'
-    ? scopePathInput?.split('.').filter(Boolean) ?? RELATION_SCOPE_PATHS[modelName]
-    : undefined
-  if (scope === 'school' && !hasSchoolId) {
-    throw new Error(`${modelName} n'a pas de champ schoolId ; utilisez un scope relationnel ou global explicite`)
-  }
-  if (scope === 'relation' && (!scopePath?.length || scopePath[scopePath.length - 1] !== 'schoolId')) {
-    throw new Error(`Le scope relationnel de ${modelName} doit finir par schoolId`)
-  }
-
-  const hardDelete = args.includes('--hard-delete')
-  if (hardDelete && ['Attendance', 'AuditLog', 'Payment'].includes(modelName)) {
-    throw new Error(`${modelName} est historique et ne peut pas être supprimé`)
-  }
-  const options: ServiceOptions = {
-    scope,
-    scopePath,
-    hardDelete,
-    permission: parsePermission(args, schema),
-  }
-  const serviceName = toKebabCase(modelName)
-  const serviceDirectory = path.join(ROOT, 'src', 'services', serviceName)
-  const overwrite = args.includes('--overwrite')
-  const dryRun = args.includes('--dry-run')
-
-  if (fs.existsSync(serviceDirectory) && !overwrite) {
-    throw new Error(`${relativePath(serviceDirectory)} existe déjà. Aucun fichier n'a été modifié; utilisez --overwrite explicitement.`)
-  }
-
-  const files = makeServiceFiles(model, schema, options)
-  const cachePatch = prepareCacheRegistryPatch(modelName)
-  const cacheUpdates = [
-    { path: cachePatch.keyPath, content: cachePatch.keyContent },
-    { path: cachePatch.graphPath, content: cachePatch.graphContent },
-  ]
-
-  if (dryRun) {
-    for (const file of files.keys()) console.log(`À créer : ${relativePath(path.join(serviceDirectory, file))}`)
-    for (const update of cacheUpdates) {
-      if (fs.readFileSync(update.path, 'utf8') !== update.content) {
-        console.log(`À mettre à jour : ${relativePath(update.path)}`)
-      }
-    }
-    return
-  }
-
-  for (const [file, content] of files) {
-    const outputPath = path.join(serviceDirectory, file)
-    fs.mkdirSync(path.dirname(outputPath), { recursive: true })
-    fs.writeFileSync(outputPath, content)
-  }
-  for (const update of cacheUpdates) fs.writeFileSync(update.path, update.content)
-  console.log(`Service ${modelName} généré (${scope}) : ${relativePath(serviceDirectory)}`)
-  console.log('Relisez les TODOs et les invariants métier avant d’exposer les actions.')
+  console.log(`\n  cache/server/key.ts   : ${label[registerKey(reg)]}`)
+  console.log(`  cache/server/graph.ts : ${label[registerGraph(reg)]}`)
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error))
-  process.exitCode = 1
-}
+console.log(`\nSuite : ${cyan(`bun run generate:types ${name}`)} puis ${cyan('bun run ts:check')} — complète les TODO (rôles/permission, enum Resource, policy.ts).\n`)

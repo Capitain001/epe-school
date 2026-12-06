@@ -1,6 +1,8 @@
+// scripts/generate/utils/prisma-schema.ts
+// Lecture minimale des fichiers prisma/schemas/*.prisma (modèles + enums) pour pré-remplir
+// un service. Pas un vrai parseur Prisma : suffisant pour des champs scalaires déclarés sur une ligne.
 import fs from 'node:fs'
 import path from 'node:path'
-import { PRISMA_SCHEMA_DIR } from './root'
 
 export interface PrismaField {
   name: string
@@ -11,150 +13,58 @@ export interface PrismaField {
   isRelation: boolean
   isEnum: boolean
 }
+export interface PrismaUnique { fields: string[]; map?: string }
+export interface PrismaModel { name: string; fields: PrismaField[]; uniques: PrismaUnique[] }
+export interface PrismaSchema { models: Map<string, PrismaModel>; enums: Set<string> }
 
-export interface PrismaModel {
-  name: string
-  fields: PrismaField[]
-  uniqueConstraints: PrismaUniqueConstraint[]
+const SCALARS = new Set(['String', 'Int', 'BigInt', 'Float', 'Decimal', 'Boolean', 'DateTime', 'Json', 'Bytes'])
+
+export function loadPrismaSchema(dir = path.join(process.cwd(), 'prisma', 'schemas')): PrismaSchema {
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.prisma')).sort() : []
+  return parsePrismaSources(files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')))
 }
 
-export interface PrismaUniqueConstraint {
-  name: string
-  modelName: string
-  fields: string[]
-}
-
-export interface PrismaSchema {
-  models: Map<string, PrismaModel>
-  enums: Set<string>
-  enumValues: Map<string, string[]>
-  uniqueConstraints: PrismaUniqueConstraint[]
-}
-
-const SCALARS = new Set([
-  'String',
-  'Int',
-  'BigInt',
-  'Float',
-  'Decimal',
-  'Boolean',
-  'DateTime',
-  'Json',
-  'Bytes',
-])
-
-function readBlocks(source: string, kind: 'model' | 'enum') {
-  const blocks: Array<{ name: string; body: string }> = []
-  const pattern = new RegExp(`^${kind}\\s+(\\w+)\\s*\\{([\\s\\S]*?)^\\}`, 'gm')
-  for (const match of source.matchAll(pattern)) {
-    blocks.push({ name: match[1], body: match[2] })
-  }
-  return blocks
-}
-
-function withoutComments(line: string) {
-  return line.replace(/\/\/.*$/, '').trim()
-}
-
-function extractUniqueConstraints(modelName: string, body: string) {
-  const constraints: PrismaUniqueConstraint[] = []
-
-  for (const rawLine of body.split('\n')) {
-    const line = withoutComments(rawLine)
-    if (!line) continue
-
-    const fieldUnique = /^(\w+)\s+\w+(?:\[\])?(?:\?)?\s+.*@unique(?:\([^)]*map:\s*"([^"]+)"[^)]*\))?/.exec(line)
-    if (fieldUnique) {
-      const [, field, mappedName] = fieldUnique
-      constraints.push({
-        name: mappedName ?? `${modelName}_${field}_key`,
-        modelName,
-        fields: [field],
-      })
-      continue
-    }
-
-    const modelUnique = /^@@unique\(\s*\[([^\]]+)\](.*)\)$/.exec(line)
-    if (!modelUnique) continue
-
-    const fields = modelUnique[1]
-      .split(',')
-      .map((field) => field.trim().replace(/\s*\([^)]*\)$/, ''))
-    const mappedName = /\bmap:\s*"([^"]+)"/.exec(modelUnique[2])?.[1]
-    constraints.push({
-      name: mappedName ?? `${modelName}_${fields.join('_')}_key`,
-      modelName,
-      fields,
-    })
-  }
-
-  return constraints
-}
-
-export function loadPrismaSchema(directory = PRISMA_SCHEMA_DIR): PrismaSchema {
-  if (!fs.existsSync(directory)) {
-    throw new Error(`Dossier Prisma introuvable : ${directory}`)
-  }
-
-  const files = fs.readdirSync(directory).filter((file) => file.endsWith('.prisma')).sort()
-  const sources = files.map((file) => fs.readFileSync(path.join(directory, file), 'utf8'))
-  const enumBlocks = sources.flatMap((source) => readBlocks(source, 'enum'))
-  const enumNames = new Set(enumBlocks.map(({ name }) => name))
-  const enumValues = new Map(
-    enumBlocks.map(({ name, body }) => [
-      name,
-      body
-        .split('\n')
-        .map(withoutComments)
-        .filter((line) => /^[A-Za-z_]\w*$/.test(line)),
-    ]),
-  )
-  const modelBlocks = sources.flatMap((source) => readBlocks(source, 'model'))
-  const modelNames = new Set(modelBlocks.map(({ name }) => name))
+export function parsePrismaSources(sources: string[]): PrismaSchema {
   const models = new Map<string, PrismaModel>()
-  const uniqueConstraints: PrismaUniqueConstraint[] = []
+  const enums = new Set<string>()
 
-  for (const { name, body } of modelBlocks) {
-    const fields: PrismaField[] = []
-    for (const rawLine of body.split('\n')) {
-      const line = withoutComments(rawLine)
-      if (!line || line.startsWith('@@')) continue
+  for (const src of sources) for (const m of src.matchAll(/^enum\s+(\w+)\s*\{/gm)) enums.add(m[1])
+  const modelNames = new Set<string>()
+  for (const src of sources) for (const m of src.matchAll(/^model\s+(\w+)\s*\{/gm)) modelNames.add(m[1])
 
-      const fieldMatch = /^(\w+)\s+(\w+)(\[\])?(\?)?\s*(.*)$/.exec(line)
-      if (!fieldMatch) continue
-      const [, fieldName, type, list, optional, attrs] = fieldMatch
-      fields.push({
-        name: fieldName,
-        type,
-        optional: Boolean(optional),
-        list: Boolean(list),
-        attrs,
-        isRelation: modelNames.has(type),
-        isEnum: enumNames.has(type),
-      })
+  for (const src of sources) {
+    for (const m of src.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)) {
+      const fields: PrismaField[] = []
+      const uniques: PrismaUnique[] = []
+      for (const raw of m[2].split('\n')) {
+        const line = raw.replace(/\/\/.*$/, '').trim()
+        if (line.startsWith('@@unique')) {
+          const list = /\[([^\]]+)\]/.exec(line)?.[1]
+          if (list) uniques.push({ fields: list.split(',').map((x) => x.trim()), map: /map:\s*"([^"]+)"/.exec(line)?.[1] })
+          continue
+        }
+        if (!line || line.startsWith('@@')) continue
+        const f = /^(\w+)\s+(\w+)(\[\])?(\?)?\s*(.*)$/.exec(line)
+        if (!f) continue
+        const [, name, type, list, opt, attrs] = f
+        fields.push({
+          name, type, optional: !!opt, list: !!list, attrs,
+          isRelation: modelNames.has(type), isEnum: enums.has(type),
+        })
+      }
+      models.set(m[1], { name: m[1], fields, uniques })
     }
-
-    const constraints = extractUniqueConstraints(name, body)
-    uniqueConstraints.push(...constraints)
-    models.set(name, { name, fields, uniqueConstraints: constraints })
   }
-
-  return { models, enums: enumNames, enumValues, uniqueConstraints }
+  return { models, enums }
 }
 
 const SYSTEM_FIELDS = new Set(['id', 'schoolId', 'createdAt', 'updatedAt', 'deletedAt'])
 
-export function writableFields(model: PrismaModel) {
+/** Champs scalaires/enum saisissables à la création (hors id, tenant, horodatages). */
+export function writableFields(model: PrismaModel): PrismaField[] {
   return model.fields.filter(
-    (field) =>
-      !field.isRelation &&
-      !field.list &&
-      !SYSTEM_FIELDS.has(field.name) &&
-      !field.attrs.includes('@updatedAt') &&
-      (SCALARS.has(field.type) || field.isEnum),
+    (f) => !f.isRelation && !f.list && !SYSTEM_FIELDS.has(f.name) && !f.attrs.includes('@updatedAt') &&
+      (SCALARS.has(f.type) || f.isEnum),
   )
 }
-
-export function hasField(model: PrismaModel, name: string) {
-  return model.fields.some((field) => field.name === name)
-}
+export const hasField = (model: PrismaModel, name: string) => model.fields.some((f) => f.name === name)

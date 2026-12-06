@@ -1,58 +1,56 @@
+// scripts/generate/service/cache.ts
+// Enregistre un service dans le cache : entrée CACHE (key.ts) + import/spread du GRAPH (graph.ts).
+// Idempotent : ne rajoute jamais une entrée déjà présente.
 import fs from 'node:fs'
-import path from 'node:path'
-import { ROOT } from '../utils/root'
-import { toConstantCase, toKebabCase } from './config'
+import { CACHE_GRAPH_FILE, CACHE_KEY_FILE, KEY_MARKER, LIFE_MAP, type LifeOption } from './config'
 
-export interface CacheRegistryPatch {
-  keyPath: string
-  keyContent: string
-  graphPath: string
-  graphContent: string
+export type CacheStatus = 'added' | 'exists' | 'marker-missing' | 'file-missing'
+
+export interface CacheRegistration {
+  cacheKey: string // ex. "TEACHER_NOTE"
+  slug: string // ex. "teacher-note"
+  graphConst: string // ex. "TEACHER_NOTE_GRAPH"
+  importPath: string // ex. "@/services/teacher-note/cache"
+  life: LifeOption
+  dryRun: boolean
 }
 
-export function prepareCacheRegistryPatch(modelName: string) {
-  const serviceName = toKebabCase(modelName)
-  const cacheKey = toConstantCase(modelName)
-  const keyPath = path.join(ROOT, 'src', 'cache', 'server', 'key.ts')
-  const graphPath = path.join(ROOT, 'src', 'cache', 'server', 'graph.ts')
+export function registerKey(r: CacheRegistration): CacheStatus {
+  if (!fs.existsSync(CACHE_KEY_FILE)) return 'file-missing'
+  const src = fs.readFileSync(CACHE_KEY_FILE, 'utf8')
+  if (new RegExp(`^\\s*${r.cacheKey}\\s*:\\s*key\\(`, 'm').test(src)) return 'exists'
+  const m = KEY_MARKER.exec(src)
+  if (!m) return 'marker-missing'
+  const life = LIFE_MAP[r.life]
+  const entry = `  ${r.cacheKey}: key("${r.slug}"${life ? `, CACHE_LIFE.${life}` : ''}),\n`
+  const lineStart = src.lastIndexOf('\n', m.index) + 1
+  if (!r.dryRun) fs.writeFileSync(CACHE_KEY_FILE, src.slice(0, lineStart) + entry + src.slice(lineStart))
+  return 'added'
+}
 
-  if (!fs.existsSync(keyPath) || !fs.existsSync(graphPath)) {
-    throw new Error('Registres de cache src/cache/server/key.ts et graph.ts introuvables')
+export function registerGraph(r: CacheRegistration): CacheStatus {
+  if (!fs.existsSync(CACHE_GRAPH_FILE)) return 'file-missing'
+  let src = fs.readFileSync(CACHE_GRAPH_FILE, 'utf8')
+  const hasImport = src.includes(`import { ${r.graphConst} }`)
+  const hasSpread = new RegExp(`\\.\\.\\.${r.graphConst}\\b`).test(src)
+  if (hasImport && hasSpread) return 'exists'
+
+  if (!hasImport) {
+    const lines = src.split('\n')
+    let last = -1
+    lines.forEach((l, i) => { if (/^import .+ from ["'][^"']+["'];?\s*$/.test(l)) last = i })
+    const sample = lines.find((l) => /^import .* from "@\/services\//.test(l)) ?? lines[last] ?? ''
+    const q = sample.includes("'") && !sample.includes('"') ? "'" : '"'
+    const semi = /;\s*$/.test(sample) ? ';' : ''
+    lines.splice(last + 1, 0, `import { ${r.graphConst} } from ${q}${r.importPath}${q}${semi}`)
+    src = lines.join('\n')
   }
-
-  let keyContent = fs.readFileSync(keyPath, 'utf8')
-  if (!new RegExp(`^\\s*${cacheKey}:\\s*key\\(`, 'm').test(keyContent)) {
-    const marker = /^(\s*)\/\/ ⚠ À ÉTENDRE.*$/m
-    if (!marker.test(keyContent)) {
-      throw new Error('Point d’extension du registre CACHE introuvable dans key.ts')
-    }
-    keyContent = keyContent.replace(
-      marker,
-      `  ${cacheKey}: key("${serviceName}", CACHE_LIFE.MEDIUM),\n$&`,
-    )
+  if (!hasSpread) {
+    const start = src.indexOf('export const CACHE_GRAPH = {')
+    const end = start === -1 ? -1 : src.indexOf('\n} as const', start)
+    if (end === -1) return 'marker-missing'
+    src = `${src.slice(0, end)}\n  ...${r.graphConst},${src.slice(end)}`
   }
-
-  let graphContent = fs.readFileSync(graphPath, 'utf8')
-  const graphName = `${cacheKey}_GRAPH`
-  if (!new RegExp(`\\b\\.\\.\\.${graphName}\\b`).test(graphContent)) {
-    const importLine = `import { ${graphName} } from "@/services/${serviceName}/cache";`
-    if (!graphContent.includes(importLine)) {
-      const serviceImports = [...graphContent.matchAll(/^import .* from ['"]@\/services\/.*['"];?$/gm)]
-      const cacheImport = [...graphContent.matchAll(/^import .* from ['"]\.\/key['"];?$/gm)]
-      const anchor = serviceImports.at(-1) ?? cacheImport.at(-1)
-      if (!anchor || anchor.index === undefined) {
-        throw new Error('Point d’extension des imports de graph.ts introuvable')
-      }
-      const insertAt = anchor.index + anchor[0].length
-      graphContent = `${graphContent.slice(0, insertAt)}\n${importLine}${graphContent.slice(insertAt)}`
-    }
-
-    const graphObject = /(export const CACHE_GRAPH = \{[\s\S]*?)(\n\} as const)/
-    if (!graphObject.test(graphContent)) {
-      throw new Error('Objet CACHE_GRAPH introuvable dans graph.ts')
-    }
-    graphContent = graphContent.replace(graphObject, `$1\n  ...${graphName},$2`)
-  }
-
-  return { keyPath, keyContent, graphPath, graphContent } satisfies CacheRegistryPatch
+  if (!r.dryRun) fs.writeFileSync(CACHE_GRAPH_FILE, src)
+  return 'added'
 }

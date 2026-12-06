@@ -1,45 +1,28 @@
-import type { PrismaUniqueConstraint } from '../utils/prisma-schema'
+// scripts/generate/db/constraints-render.ts
+// Produit le texte du module généré src/generated/db-constraints.ts (pur, testable).
+//   DATABASE_CONSTRAINTS.FOREIGN_KEYS.ACADEMIC_YEAR_SCHOOL_ID_FKEY === 'AcademicYear_schoolId_fkey'
+import { toKeyedNames } from './render.ts'
 
-const CUSTOM_MESSAGES: Record<string, string> = {
-  'School:organizationId,name': 'Une école porte déjà ce nom dans cette organisation',
-  'UserSchool:role,schoolId,userId': 'Cet utilisateur a déjà ce rôle dans cette école',
-  'AcademicYear:name,schoolId': 'Ce nom existe déjà dans cette école',
-  'Cycle:name,schoolId': 'Ce nom existe déjà dans cette école',
-  'GradeLevel:name,schoolId': 'Ce nom existe déjà dans cette école',
-  'Series:name,schoolId': 'Ce nom existe déjà dans cette école',
-  'Subject:name,schoolId': 'Ce nom existe déjà dans cette école',
-  'Room:name,schoolId': 'Ce nom existe déjà dans cette école',
-  'Classroom:academicYearId,name': 'Une classe porte déjà ce nom pour cette année',
-  'Term:academicYearId,order': 'Ce numéro de période existe déjà pour cette année',
-  'ClassSubject:classroomId,subjectId': 'Cette matière est déjà rattachée à cette classe',
-  'Student:matricule,schoolId': 'Ce matricule existe déjà dans cette école',
-  'Enrollment:classroomId,studentId': 'Cet élève est déjà inscrit dans cette classe',
-  'GuardianStudent:guardianId,studentId': 'Ce parent est déjà lié à cet élève',
-  'StudentFee:enrollmentId,feeStructureId': 'Ces frais sont déjà attribués à cette inscription',
+export type ConstraintNames = {
+  uniques: readonly string[]
+  foreignKeys: readonly string[]
 }
 
-function messageFor(constraint: PrismaUniqueConstraint) {
-  const fields = [...constraint.fields].sort()
-  const custom = CUSTOM_MESSAGES[`${constraint.modelName}:${fields.join(',')}`]
-  if (custom) return custom
-  if (fields.includes('email')) return 'Cet email est déjà utilisé'
-  if (fields.includes('schoolId')) return 'Cette valeur existe déjà dans cette école'
-  return 'Cette valeur est déjà utilisée'
-}
+const sortedUnique = (names: readonly string[]) => [...new Set(names)].sort()
 
-export function renderConstraints(constraints: PrismaUniqueConstraint[]) {
-  const entries = [...constraints]
-    .sort((left, right) => left.name.localeCompare(right.name))
-    .map(
-      (constraint) =>
-        `  ${JSON.stringify(constraint.name)}: ${JSON.stringify(messageFor(constraint))},`,
-    )
-
+export function renderConstraintsModule({ uniques, foreignKeys }: ConstraintNames, source: string): string {
+  const shape = {
+    UNIQUES: toKeyedNames(sortedUnique(uniques)),
+    FOREIGN_KEYS: toKeyedNames(sortedUnique(foreignKeys)),
+  }
   return [
-    '// Généré par scripts/generate/db/constraints.ts — ne pas modifier manuellement.',
-    'export const CONSTRAINT_ERROR = {',
-    ...entries,
-    '} as const',
+    '// ⚠️ Fichier généré par scripts/generate/db/constraints.ts — ne pas modifier à la main.',
+    `// Source : ${source}`,
+    '/* eslint-disable */',
+    '',
+    `export const DATABASE_CONSTRAINTS = ${JSON.stringify(shape, null, 2)} as const`,
+    '',
+    'export type DatabaseConstraints = typeof DATABASE_CONSTRAINTS',
     '',
   ].join('\n')
 }

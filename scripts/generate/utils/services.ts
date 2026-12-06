@@ -1,79 +1,68 @@
+// scripts/generate/utils/services.ts
+// Localisation des services : argument CLI → dossier, dossier → id canonique, découverte.
+// Un service de src/services/ s'identifie par son chemin relatif à cette racine ("academic-year").
+// Un argument commençant par "src/" est pris tel quel.
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, SERVICES_DIR, SRC_DIR, toPosix } from './root'
 
-export function resolveServiceDir(argument: string) {
-  const servicePath = toPosix(argument).replace(/\/+$/, '')
-  return servicePath.startsWith('src/')
-    ? path.resolve(ROOT, servicePath)
-    : path.resolve(SERVICES_DIR, servicePath)
+export function resolveServiceDir(arg: string): string {
+  const a = toPosix(arg).replace(/\/+$/, '')
+  return a.startsWith('src/') ? path.join(ROOT, a) : path.join(SERVICES_DIR, a)
 }
 
-export function toServiceId(serviceDirectory: string) {
-  const servicePath = toPosix(path.relative(SERVICES_DIR, serviceDirectory))
-  return servicePath.startsWith('../')
-    ? toPosix(path.relative(ROOT, serviceDirectory))
-    : servicePath
+export function toServiceId(serviceAbs: string): string {
+  const rel = toPosix(path.relative(SERVICES_DIR, serviceAbs))
+  return rel.startsWith('..') ? toPosix(path.relative(ROOT, serviceAbs)) : rel
 }
 
-export function isServiceDir(directory: string) {
-  return (
-    fs.existsSync(path.join(directory, 'database')) ||
-    fs.existsSync(path.join(directory, 'actions'))
-  )
+/** Un service = dossier contenant database/ ou actions/ (jamais database.ts / actions.ts). */
+export function isServiceDir(dir: string): boolean {
+  return fs.existsSync(path.join(dir, 'database')) || fs.existsSync(path.join(dir, 'actions'))
 }
 
 export function collectServiceDirs(root = SERVICES_DIR): string[] {
-  if (!fs.existsSync(root)) return []
-
-  const services: string[] = []
-  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') {
-      continue
-    }
-
-    const directory = path.join(root, entry.name)
-    if (isServiceDir(directory)) services.push(directory)
-    services.push(...collectServiceDirs(directory))
+  const out: string[] = []
+  let entries: string[]
+  try { entries = fs.readdirSync(root) } catch { return out }
+  for (const name of entries) {
+    if (name.startsWith('.') || name === 'node_modules') continue
+    const full = path.join(root, name)
+    if (!fs.statSync(full).isDirectory()) continue
+    if (isServiceDir(full)) out.push(full)
+    out.push(...collectServiceDirs(full))
   }
-  return services.sort((left, right) => left.localeCompare(right))
+  return out
 }
 
-export function pickServiceDirs(arguments_: string[]) {
-  const requested = arguments_.filter((argument) => !argument.startsWith('--'))
-  if (!requested.length || arguments_.includes('--all')) return collectServiceDirs()
-
-  return requested.map(resolveServiceDir).filter((directory) => {
-    if (fs.existsSync(directory)) return true
-    console.error(`Service introuvable : ${directory}`)
+/** Services demandés en argument (ou tous si aucun / --all). */
+export function pickServiceDirs(args: string[]): string[] {
+  const names = args.filter((a) => !a.startsWith('--'))
+  if (!names.length || args.includes('--all')) return collectServiceDirs()
+  return names.map(resolveServiceDir).filter((d) => {
+    if (fs.existsSync(d)) return true
+    console.warn(`⚠ Service introuvable : ${d}`)
     return false
   })
 }
 
-export function findServiceApis() {
+/** Tous les dossiers .api/ indexés sous src/. */
+export function findServiceApis(): Array<{ servicePath: string; apiDir: string; indexPath: string }> {
   const results: Array<{ servicePath: string; apiDir: string; indexPath: string }> = []
-
-  function walk(directory: string) {
-    if (!fs.existsSync(directory)) return
-
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name === 'node_modules') continue
-      const fullPath = path.join(directory, entry.name)
-      if (entry.name === '.api') {
-        const indexPath = path.join(fullPath, 'index.json')
-        if (fs.existsSync(indexPath)) {
-          results.push({
-            servicePath: toServiceId(path.dirname(fullPath)),
-            apiDir: fullPath,
-            indexPath,
-          })
-        }
-      } else {
-        walk(fullPath)
-      }
+  const walk = (dir: string) => {
+    let names: string[]
+    try { names = fs.readdirSync(dir) } catch { return }
+    for (const name of names) {
+      const full = path.join(dir, name)
+      let isDir = false
+      try { isDir = fs.statSync(full).isDirectory() } catch { continue }
+      if (!isDir || name === 'node_modules') continue
+      if (name === '.api') {
+        const indexPath = path.join(full, 'index.json')
+        if (fs.existsSync(indexPath)) results.push({ servicePath: toServiceId(dir), apiDir: full, indexPath })
+      } else walk(full)
     }
   }
-
   walk(SRC_DIR)
-  return results.sort((left, right) => left.servicePath.localeCompare(right.servicePath))
+  return results
 }
