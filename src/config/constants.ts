@@ -1,5 +1,6 @@
 // src/config/constants.ts
 import { UI } from "./ui";
+import { CONSTRAINT_ERROR } from "@/generated/db-constraints";
 
 export type ApiResponse<T = unknown> = { data: T } | { error: string };
 
@@ -116,26 +117,7 @@ export const DB_CONSTRAINTS = {
   GROUP_OVERLAP: "no_group_overlap",
 } as const;
 
-export const CONSTRAINT_ERROR: Record<string, string> = {
-  // tenant / gouvernance
-  email: ERRORS.UNIQUE.EMAIL,
-  "name,organizationId": "Une école porte déjà ce nom dans cette organisation",
-  "role,schoolId,userId": "Cet utilisateur a déjà ce rôle dans cette école",
-
-  // référentiels académiques
-  "name,schoolId": "Ce nom existe déjà dans cette école",
-  "academicYearId,name": "Une classe porte déjà ce nom pour cette année",
-  "academicYearId,order": "Ce numéro de période existe déjà pour cette année",
-  "classroomId,subjectId": "Cette matière est déjà rattachée à cette classe",
-
-  // élèves
-  "matricule,schoolId": "Ce matricule existe déjà dans cette école",
-  "classroomId,studentId": "Cet élève est déjà inscrit dans cette classe",
-  "guardianId,studentId": "Ce parent est déjà lié à cet élève",
-
-  // finance
-  "enrollmentId,feeStructureId": "Ces frais sont déjà attribués à cette inscription",
-};
+export { CONSTRAINT_ERROR };
 
 export const ERROR_CODES = {
   UNAUTHORIZED: "UNAUTHORIZED",

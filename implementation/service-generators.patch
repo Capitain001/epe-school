@@ -1,0 +1,2902 @@
+diff --git a/docs/cmd/generators.md b/docs/cmd/generators.md
+new file mode 100644
+index 0000000..0eb0245
+--- /dev/null
++++ b/docs/cmd/generators.md
+@@ -0,0 +1,60 @@
++# Générateurs (`scripts/generate/`)
++
++Outillage du skill [`service-module-pattern`](../../skills/service-module-pattern/SKILL.md), repris
++de la version universitaire (attendancy) et adapté à epe-school : scope `schoolId`, Prisma 7 +
++schémas multi-fichiers (`prisma/schemas/`), cache `'use cache'`, Valibot + `validateWithId`.
++
++Tous les scripts se lancent **depuis la racine du projet** (`process.cwd()` sert de racine).
++
++| Commande | Rôle |
++|---|---|
++| `bun run service:create <nom>` | Scaffold d'un service + enregistrement dans `key.ts` / `graph.ts` |
++| `bun run generate:types <service…>` / `--all` | Écrit `generated.types.ts` (`<Fn>Dto`) depuis `database/` |
++| `bun run generate:types-check` | Vérifie qu'aucun `Awaited<ReturnType<…>>` n'est défini hors `generated.types.ts` |
++| `bun run generate:naming [service…]` | Rappel des conventions : `get*` (jamais `list*`), `remove*`/`*_REMOVED` (soft), `delete*`/`*_DELETED` (hard) |
++| `bun run generate:db` | Écrit `src/generated/db-constraints.ts` (`DATABASE_CONSTRAINTS`) |
++| `bun run generate:api <service…>` / `generate:api:sync` | Écrit `.api/` (signatures, cache, graphe d'appels) ; `--check` valide le graphe |
++| `bun run generate:context` / `generate:context-check` | Synchronise le tableau « Fichiers » des `CLAUDE.md` de service |
++| `bun run test:generators` | Tests unitaires (rendu des contraintes, lecture du schéma Prisma) |
++
++## `service:create`
++
++```bash
++bun run service:create teacher-note --model=Note --cache=TEACHER_NOTE --life=short
++```
++
++Options : `--model=` (défaut : PascalCase du nom) · `--cache=` (défaut : SCREAMING_SNAKE) ·
++`--life=short|long|max` · `--soft-delete` / `--hard-delete` (défaut : détecté via `deletedAt`) ·
++`--global` (modèle sans `schoolId`) · `--plural=` · `--server` (génère `server.ts`) ·
++`--no-cache-register` · `--dry-run` · `--force`.
++
++Le générateur lit `prisma/schemas/*.prisma` : champs saisissables, enums, présence de `schoolId` /
++`deletedAt`. Il produit du **code actif** (pas de mode commenté) : `database/`, `actions/`,
++`validation.ts`, `types.ts`, `cache.ts`, `CLAUDE.md`, et ajoute `CACHE.<KEY>` dans
++`src/cache/server/key.ts` (avant le marqueur `⚠ À ÉTENDRE`) + l'import et le spread du `*_GRAPH`
++dans `graph.ts`. Rejouable : une entrée déjà présente n'est jamais dupliquée.
++
++À compléter à la main après le scaffold : rôles ou `{ permission }` d'`authAccess`, valeur
++`resource` de l'audit (doit exister dans l'enum Prisma `Resource`), règles métier (`policy.ts`),
++`PermissionResource` si la ressource est protégée par des fonctions, ligne dans `SERVICE_CONTEXT.md`.
++
++Ensuite : `bun run generate:types <service>` → `bun run ts:check` → `bun run generate:api <service>`.
++
++## `generate:db`
++
++Dérive les noms de contraintes `…_key` / `…_fkey` depuis le schéma Prisma (conventions de nommage
++Prisma, sans base de données) et les expose en `DATABASE_CONSTRAINTS.UNIQUES.<NOM>` /
++`.FOREIGN_KEYS.<NOM>`. Avec Prisma 7 + `@prisma/adapter-pg`, `tryConstraint` reçoit le **nom** de la
++contrainte (ex. `AcademicYear_schoolId_name_key`) : ces constantes permettent d'indexer les messages
++de `CONSTRAINT_ERROR` par ce nom, avec vérification à la compilation.
++
++- `--from-db` : lit le catalogue Postgres (`DATABASE_URL`, base migrée) au lieu du schéma — à
++  préférer si un nom dépasse 63 caractères (Postgres tronque ; le script avertit).
++- `--check` : échoue si le fichier est obsolète (CI).
++
++## Limites connues
++
++- Le parseur Prisma est volontairement minimal : un modèle par bloc `model X { … }` multi-lignes,
++  champs sur une ligne.
++- `generate:api` signale en « nested » les modèles scopés par relation (`Guardian`, `GuardianStudent`,
++  `Message`, `ChannelMember`…) : ajuster `SCHOOL_ID_CHECK` dans `scripts/generate/api/config.ts`.
+diff --git a/package.json b/package.json
+index b1b62ae..f2c3ccd 100644
+--- a/package.json
++++ b/package.json
+@@ -8,6 +8,16 @@
+     "start": "next start",
+     "lint": "eslint",
+     "ts:check": "tsc --noEmit",
++    "service:create": "tsx scripts/generate/service/service.ts",
++    "generate:types": "tsx scripts/generate/types/types.ts",
++    "generate:types-check": "tsx scripts/generate/types/check.ts",
++    "generate:naming": "tsx scripts/generate/naming/check.ts",
++    "generate:db": "tsx scripts/generate/db/constraints.ts",
++    "generate:api": "tsx scripts/generate/api/api.ts",
++    "generate:api:sync": "tsx scripts/generate/api/sync.ts",
++    "generate:context": "tsx scripts/generate/context/context.ts",
++    "generate:context-check": "tsx scripts/generate/context/check.ts",
++    "test:generators": "node --experimental-strip-types --test tests/generateDb.test.ts",
+     "prisma:generate": "prisma generate",
+     "prisma:validate": "prisma validate",
+     "test:attendance-rules": "node --experimental-strip-types --test tests/attendanceRules.test.ts",
+diff --git a/scripts/generate/api/api.ts b/scripts/generate/api/api.ts
+new file mode 100644
+index 0000000..b75c07b
+--- /dev/null
++++ b/scripts/generate/api/api.ts
+@@ -0,0 +1,831 @@
++// scripts/generate/api/api.ts
++/**
++ * //scripts/generate/api/api.ts
++ * api.ts — Régime B du skill service-api-index.
++ *
++ * Usage : bun run generate:api <service-path> [<service-path2> ...]
++ * Exemple: bun run generate:api users/profile
++ *          bun run generate:api entity
++ *
++ * Le chemin de service est relatif à src/services/.
++ * Génère src/services/<service>/.api/index.json + une fiche par fn exportée.
++ * Préserve les champs manuels (rules, why_ref, auth) s'ils existent déjà.
++ */
++
++import * as ts from "typescript";
++import * as fs from "node:fs";
++import * as path from "node:path";
++import { execSync } from "node:child_process";
++import { SCHOOL_ID_CHECK, PROJECT_LAYOUT } from "./config";
++import { resolveServiceDir, toServiceId, findServiceApis } from "../utils/services";
++
++// ── Chemins ───────────────────────────────────────────────────────────────────
++
++// Les scripts se lancent depuis la racine du projet.
++const ROOT = process.cwd();
++
++// ── Types internes ────────────────────────────────────────────────────────────
++
++interface CacheMeta {
++  strategy: "use cache";
++  tags: string[];
++  life: string;
++}
++
++interface SchoolIdIssue {
++  fn: string;
++  kind: "error" | "warn";
++  message: string;
++}
++
++interface ExtractedFn {
++  name: string;
++  fileRel: string;
++  sig: string;
++  layer: "db" | "action";
++  kind: "query" | "mutation" | "server-action";
++  composes: string[];
++  calls: string[];
++  // depsMap : fn cross-service → service propriétaire (relatif à src/services/)
++  depsMap: Record<string, string>;
++  cache?: CacheMeta;
++  schoolIdIssues: SchoolIdIssue[];
++}
++
++// ── Utilitaires ───────────────────────────────────────────────────────────────
++
++function relPath(abs: string): string {
++  return path.relative(ROOT, abs).replace(/\\/g, "/");
++}
++
++function normalizeSpace(s: string): string {
++  return (
++    s
++      .replace(/\s+/g, " ")
++      // trailing commas before } or ) : `{ a, b, }` → `{ a, b }`
++      .replace(/,(\s*[})])/g, "$1")
++      // trailing semicolons before } in type literals : `string; }` → `string }`
++      .replace(/;(\s*})/g, "$1")
++      .trim()
++  );
++}
++
++function getGitSha(): string {
++  try {
++    return execSync("git rev-parse --short HEAD", { cwd: ROOT })
++      .toString()
++      .trim();
++  } catch {
++    return "manual";
++  }
++}
++
++function readJsonIfExists<T>(p: string): T | null {
++  try {
++    let content = fs.readFileSync(p, "utf8");
++    // Strip UTF-8 BOM (PowerShell 5.1 Set-Content -Encoding UTF8 writes BOM)
++    if (content.charCodeAt(0) === 0xfeff) content = content.slice(1);
++    return JSON.parse(content) as T;
++  } catch {
++    return null;
++  }
++}
++
++function writeJson(p: string, data: unknown): void {
++  fs.mkdirSync(path.dirname(p), { recursive: true });
++  fs.writeFileSync(p, JSON.stringify(data, null, 2) + "\n", "utf8");
++}
++
++function isExemptFn(fnName: string, fileRel: string): boolean {
++  if ((SCHOOL_ID_CHECK.exemptFns as readonly string[]).includes(fnName)) return true;
++  if (SCHOOL_ID_CHECK.exemptDirs.some((d) => fileRel.startsWith(d))) return true;
++  return false;
++}
++
++// Dérivés de PROJECT_LAYOUT — seul config.ts connaît les noms réels des dossiers.
++const DB_DIR = PROJECT_LAYOUT.dirNames.db;
++const ACTIONS_DIR = PROJECT_LAYOUT.dirNames.actions;
++const SERVICES_ROOT = PROJECT_LAYOUT.servicesRoot;
++const SCHOOL_ID_FIELD = SCHOOL_ID_CHECK.fieldName;
++
++const dbDirRe = new RegExp(`/${DB_DIR}/`);
++const dbFileRe = new RegExp(`/${DB_DIR}\\.ts$`);
++const actionsDirRe = new RegExp(`/${ACTIONS_DIR}/`);
++const servicePathRe = new RegExp(
++  `/${SERVICES_ROOT.replace(/\//g, "\\/")}\\/(.+?)\\/(${DB_DIR}\\/|${DB_DIR}\\.ts|${ACTIONS_DIR}\\/|${ACTIONS_DIR}\\.ts)`,
++);
++
++/** Extrait le chemin de service (relatif à src/services/) depuis le fichier déclaré d'une fn. */
++function declFileToServicePath(declFile: string): string | null {
++  const n = declFile.replace(/\\/g, "/");
++  const m = n.match(servicePathRe);
++  return m ? m[1] : null;
++}
++
++// Fichier d'une fn d'un service = fichier dans database/ ou database.ts = couche db
++function isDbFile(absOrRel: string): boolean {
++  const n = absOrRel.replace(/\\/g, "/");
++  return dbDirRe.test(n) || dbFileRe.test(n);
++}
++
++// Fichier d'action = actions.ts (fichier unique) OU dossier actions/ (barrel)
++function isActionsFile(absOrRel: string): boolean {
++  const n = absOrRel.replace(/\\/g, "/");
++  return actionsDirRe.test(n) || n.endsWith(`/${ACTIONS_DIR}.ts`);
++}
++
++// ── Création du programme TypeScript ─────────────────────────────────────────
++
++function makeProgram(rootFiles: string[]): ts.Program {
++  const opts: ts.CompilerOptions = {
++    target: ts.ScriptTarget.ES2017,
++    module: ts.ModuleKind.CommonJS,
++    // Node10 = résolution classique Node — compatible standalone, gère baseUrl+paths
++    moduleResolution: ts.ModuleResolutionKind.Node10,
++    strict: true,
++    esModuleInterop: true,
++    resolveJsonModule: true,
++    baseUrl: path.resolve(ROOT, PROJECT_LAYOUT.pathAlias.baseUrl),
++    // PROJECT_LAYOUT est `as const` (tuples readonly) — ts.CompilerOptions.paths
++    // attend des string[] mutables, d'où la recopie explicite par alias.
++    paths: Object.fromEntries(
++      Object.entries(PROJECT_LAYOUT.pathAlias.paths).map(([alias, targets]) => [
++        alias,
++        [...targets],
++      ]),
++    ) as Record<string, string[]>,
++    skipLibCheck: true,
++    noEmit: true,
++    allowJs: true,
++    jsx: ts.JsxEmit.ReactJSX,
++  };
++  return ts.createProgram(rootFiles, opts);
++}
++
++// ── Extraction de signature ───────────────────────────────────────────────────
++
++function extractSig(
++  node: ts.FunctionDeclaration,
++  sf: ts.SourceFile,
++  checker: ts.TypeChecker
++): string {
++  const params = node.parameters
++    .map((p) => normalizeSpace(p.getText(sf)))
++    .join(", ");
++
++  let ret: string;
++  if (node.type) {
++    ret = normalizeSpace(node.type.getText(sf));
++  } else {
++    // Inféré : utiliser le type checker
++    const type = checker.getTypeAtLocation(node);
++    const sigs = checker.getSignaturesOfType(type, ts.SignatureKind.Call);
++    if (sigs.length > 0) {
++      const rType = checker.getReturnTypeOfSignature(sigs[0]);
++      ret = checker.typeToString(rType);
++    } else {
++      ret = "unknown";
++    }
++  }
++
++  return `(${params}) => ${ret}`;
++}
++
++// ── Détection du cache ('use cache' + cacheTag/cacheLife) ─────────────────────
++
++function extractCache(body: ts.Block, sf: ts.SourceFile): CacheMeta | undefined {
++  const first = body.statements[0];
++  const hasDirective =
++    !!first &&
++    ts.isExpressionStatement(first) &&
++    ts.isStringLiteral(first.expression) &&
++    first.expression.text === "use cache";
++  if (!hasDirective) return undefined;
++
++  const tags: string[] = [];
++  let life = "default";
++  const visit = (node: ts.Node): void => {
++    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
++      const name = node.expression.text;
++      if (name === "cacheTag") for (const a of node.arguments) tags.push(normalizeSpace(a.getText(sf)));
++      if (name === "cacheLife" && node.arguments[0]) life = normalizeSpace(node.arguments[0].getText(sf));
++    }
++    ts.forEachChild(node, visit);
++  };
++  ts.forEachChild(body, visit);
++  return { strategy: "use cache", tags, life };
++}
++
++// ── Résolution des noms exportés d'un fichier ────────────────────────────────
++
++function exportedNames(sf: ts.SourceFile): Set<string> {
++  const names = new Set<string>();
++  ts.forEachChild(sf, (node) => {
++    const isExp = (n: ts.Node) =>
++      (n as ts.FunctionDeclaration).modifiers?.some(
++        (m) => m.kind === ts.SyntaxKind.ExportKeyword
++      );
++    if (ts.isFunctionDeclaration(node) && node.name && isExp(node)) {
++      names.add(node.name.text);
++    } else if (ts.isVariableStatement(node) && isExp(node)) {
++      for (const d of node.declarationList.declarations) {
++        if (ts.isIdentifier(d.name)) names.add(d.name.text);
++      }
++    }
++  });
++  return names;
++}
++
++// ── Collecte des appels sortants ──────────────────────────────────────────────
++
++interface OutgoingRef {
++  name: string;
++  ownerService: string | null; // null = même service ou inconnu
++}
++
++function collectOutgoing(
++  fn: ts.FunctionDeclaration,
++  layer: "db" | "action",
++  sf: ts.SourceFile,
++  checker: ts.TypeChecker,
++  localExported: Set<string>,
++  currentServicePath: string
++): OutgoingRef[] {
++  const calls = new Map<string, OutgoingRef>(); // dédoublonnage par name
++  const currentFile = sf.fileName.replace(/\\/g, "/");
++
++  function resolveCall(expr: ts.Expression): OutgoingRef | null {
++    let sym = checker.getSymbolAtLocation(expr);
++    if (!sym) return null;
++    if (sym.flags & ts.SymbolFlags.Alias) {
++      try { sym = checker.getAliasedSymbol(sym); } catch { return null; }
++    }
++
++    const decl = sym.valueDeclaration ?? sym.declarations?.[0];
++    if (!decl) return null;
++
++    const declFile = decl.getSourceFile().fileName.replace(/\\/g, "/");
++
++    if (declFile.includes("/node_modules/")) return null;
++    if (!declFile.includes(`/${SERVICES_ROOT}/`)) return null;
++
++    // Helper local non exporté → exclure (§6)
++    if (declFile === currentFile && !localExported.has(sym.getName())) return null;
++
++    if (layer === "db") {
++      if (!isDbFile(declFile)) return null;
++    } else {
++      if (!isDbFile(declFile) && !isActionsFile(declFile)) return null;
++    }
++
++    const name = sym.getName();
++    const ownerService = declFileToServicePath(declFile);
++    // Null si même service ou non déductible
++    const isSameService = ownerService === currentServicePath;
++    return { name, ownerService: isSameService ? null : ownerService };
++  }
++
++  function visit(node: ts.Node): void {
++    if (ts.isCallExpression(node)) {
++      const expr = node.expression;
++
++      if (ts.isIdentifier(expr)) {
++        const ref = resolveCall(expr);
++        if (ref && !calls.has(ref.name)) calls.set(ref.name, ref);
++      } else if (ts.isPropertyAccessExpression(expr)) {
++        const obj = expr.expression;
++        if (
++          ts.isPropertyAccessExpression(obj) &&
++          ts.isIdentifier(obj.expression) &&
++          obj.expression.text === "prisma"
++        ) {
++          // prisma call — skip
++        } else {
++          const ref = resolveCall(expr.name);
++          if (ref && !calls.has(ref.name)) calls.set(ref.name, ref);
++        }
++      }
++    }
++    ts.forEachChild(node, visit);
++  }
++
++  if (fn.body) ts.forEachChild(fn.body, visit);
++  return [...calls.values()];
++}
++
++// ── Assertion schoolId ───────────────────────────────────────────────────────────
++
++const PRISMA_READ_METHODS = new Set([
++  "findMany",
++  "findFirst",
++  "findUnique",
++  "findFirstOrThrow",
++  "findUniqueOrThrow",
++  "aggregate",
++  "count",
++  "groupBy",
++]);
++
++function findSchoolIdAnywhere(node: ts.Node): boolean {
++  // Chercher un identifiant ou une propriété nommée d'après SCHOOL_ID_FIELD
++  if (ts.isIdentifier(node) && node.text === SCHOOL_ID_FIELD) return true;
++  let found = false;
++  ts.forEachChild(node, (c) => { if (!found) found = findSchoolIdAnywhere(c); });
++  return found;
++}
++
++function whereSchoolIdStatus(
++  callExpr: ts.CallExpression
++): "present" | "nested" | "absent" {
++  if (!callExpr.arguments.length) return "absent";
++  const opts = callExpr.arguments[0];
++  if (!ts.isObjectLiteralExpression(opts)) return "absent";
++
++  const whereProp = opts.properties.find(
++    (p) =>
++      ts.isPropertyAssignment(p) &&
++      ts.isIdentifier(p.name) &&
++      p.name.text === "where"
++  ) as ts.PropertyAssignment | undefined;
++
++  if (!whereProp) return "absent";
++  const whereVal = whereProp.initializer;
++  if (!ts.isObjectLiteralExpression(whereVal)) return "absent";
++
++  // Champ de scope en racine ? — gérer les deux formes : `schoolId: x`
++  // (PropertyAssignment) et `{ schoolId }` shorthand (ShorthandPropertyAssignment)
++  const atRoot = whereVal.properties.some(
++    (p) =>
++      (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === SCHOOL_ID_FIELD) ||
++      (ts.isShorthandPropertyAssignment(p) && p.name.text === SCHOOL_ID_FIELD)
++  );
++  if (atRoot) return "present";
++
++  // Champ de scope quelque part dans toute la structure de l'appel (select/include/relations)
++  return findSchoolIdAnywhere(opts) ? "nested" : "absent";
++}
++
++function checkSchoolId(
++  fn: ts.FunctionDeclaration,
++  fnName: string,
++  fileRel: string
++): SchoolIdIssue[] {
++  if (!SCHOOL_ID_CHECK.enabled) return [];
++  if (isExemptFn(fnName, fileRel) || !fn.body) return [];
++  const field = SCHOOL_ID_FIELD;
++  const issues: SchoolIdIssue[] = [];
++
++  function visit(node: ts.Node): void {
++    if (
++      ts.isCallExpression(node) &&
++      ts.isPropertyAccessExpression(node.expression)
++    ) {
++      const method = node.expression.name.text;
++      if (
++        PRISMA_READ_METHODS.has(method) &&
++        ts.isPropertyAccessExpression(node.expression.expression)
++      ) {
++        const modelAccess = node.expression.expression;
++        if (
++          ts.isIdentifier(modelAccess.expression) &&
++          modelAccess.expression.text === "prisma"
++        ) {
++          const model = modelAccess.name.text;
++
++          // Exempter les modèles globaux (User, etc.)
++          if ((SCHOOL_ID_CHECK.globalModels as readonly string[]).includes(model)) {
++            ts.forEachChild(node, visit);
++            return;
++          }
++
++          const isProfileModel = (SCHOOL_ID_CHECK.profileModels as readonly string[]).includes(model);
++          const status = whereSchoolIdStatus(node);
++
++          if (status === "absent") {
++            issues.push({
++              fn: fnName,
++              kind: "warn",
++              message: isProfileModel
++                ? SCHOOL_ID_CHECK.messages.absentProfile(model, method, field)
++                : SCHOOL_ID_CHECK.messages.absent(model, method, field),
++            });
++          } else if (status === "nested") {
++            issues.push({
++              fn: fnName,
++              kind: "warn",
++              message: isProfileModel
++                ? SCHOOL_ID_CHECK.messages.nestedProfile(model, method, field)
++                : SCHOOL_ID_CHECK.messages.nested(model, method, field),
++            });
++          }
++        }
++      }
++    }
++    ts.forEachChild(node, visit);
++  }
++
++  ts.forEachChild(fn.body, visit);
++  return issues;
++}
++
++// ── Extraction des fns d'un fichier ──────────────────────────────────────────
++
++function extractFile(
++  sf: ts.SourceFile,
++  checker: ts.TypeChecker,
++  layer: "db" | "action",
++  currentServicePath: string
++): ExtractedFn[] {
++  const results: ExtractedFn[] = [];
++  const fileRel = relPath(sf.fileName);
++  const localExp = exportedNames(sf);
++
++  ts.forEachChild(sf, (node) => {
++    if (!ts.isFunctionDeclaration(node) || !node.name) return;
++    const isExp = node.modifiers?.some(
++      (m) => m.kind === ts.SyntaxKind.ExportKeyword
++    );
++    if (!isExp) return;
++
++    const name = node.name.text;
++    const sig = extractSig(node, sf, checker);
++    const outgoing = collectOutgoing(node, layer, sf, checker, localExp, currentServicePath);
++    const cache = layer === "db" && node.body ? extractCache(node.body, sf) : undefined;
++    const schoolIdIssues = checkSchoolId(node, name, fileRel);
++
++    const kind: "query" | "mutation" | "server-action" =
++      layer === "action"
++        ? "server-action"
++        : fileRel.includes(".mutations.")
++        ? "mutation"
++        : "query";
++
++    // Noms seuls pour les champs JSON
++    const outgoingNames = outgoing.map((r) => r.name);
++    // depsMap : fn cross-service → service propriétaire (ownerService non null)
++    const depsMap: Record<string, string> = {};
++    for (const ref of outgoing) {
++      if (ref.ownerService) depsMap[ref.name] = ref.ownerService;
++    }
++
++    results.push({
++      name,
++      fileRel,
++      sig,
++      layer,
++      kind,
++      composes: layer === "db" ? outgoingNames : [],
++      calls: layer === "action" ? outgoingNames : [],
++      depsMap,
++      cache,
++      schoolIdIssues,
++    });
++  });
++
++  return results;
++}
++
++// ── Collecte des fichiers d'un service ───────────────────────────────────────
++
++interface ServiceFiles {
++  serviceAbs: string;
++  apiDir: string;
++  rootFiles: string[];
++  actionFileSet: Set<string>;
++}
++
++/** Collecte les fichiers db/actions d'un service (sans créer de programme TS). */
++function collectServiceFiles(servicePath: string): ServiceFiles | null {
++  const serviceAbs = resolveServiceDir(servicePath);
++  const apiDir = path.join(serviceAbs, ".api");
++
++  if (!fs.existsSync(serviceAbs)) {
++    console.error(`  ✗ Service introuvable : ${serviceAbs}`);
++    return null;
++  }
++
++  const isSourceFile = (f: string) =>
++    f.endsWith(".ts") &&
++    !f.endsWith(".test.ts") &&
++    !f.endsWith(".spec.ts") &&
++    f !== "index.ts";
++
++  const rootFiles: string[] = [];
++  const dbDir = path.join(serviceAbs, DB_DIR);
++  if (fs.existsSync(dbDir)) {
++    fs
++      .readdirSync(dbDir)
++      .filter(isSourceFile)
++      .forEach((f) => rootFiles.push(path.join(dbDir, f)));
++  }
++  // Fallback : <DB_DIR>.ts directement dans le répertoire service
++  const dbTs = path.join(serviceAbs, `${DB_DIR}.ts`);
++  if (!rootFiles.length && fs.existsSync(dbTs)) rootFiles.push(dbTs);
++
++  // Couche action : dossier actions/ (barrel, symétrique à database/) OU actions.ts.
++  const actionFileSet = new Set<string>();
++  const actionsDir = path.join(serviceAbs, ACTIONS_DIR);
++  if (fs.existsSync(actionsDir) && fs.statSync(actionsDir).isDirectory()) {
++    fs
++      .readdirSync(actionsDir)
++      .filter(isSourceFile)
++      .forEach((f) => {
++        const abs = path.join(actionsDir, f);
++        rootFiles.push(abs);
++        actionFileSet.add(abs);
++      });
++  }
++  const actionsTs = path.join(serviceAbs, `${ACTIONS_DIR}.ts`);
++  if (fs.existsSync(actionsTs)) {
++    rootFiles.push(actionsTs);
++    actionFileSet.add(actionsTs);
++  }
++
++  return { serviceAbs, apiDir, rootFiles, actionFileSet };
++}
++
++// ── Génération d'un service (programme TS PARTAGÉ) ────────────────────────────
++
++/**
++ * Génère les index .api/ d'un service à partir d'un `ts.Program` **partagé** par
++ * tous les services touchés. Crucial pour la perf : les libs (lib.es*.d.ts) et
++ * `@prisma/client` ne sont parsées/type-checkées qu'une seule fois, au lieu d'un
++ * Program (et donc d'un re-parse complet) par service.
++ */
++function generateServiceFromProgram(
++  servicePath: string,
++  files: ServiceFiles,
++  program: ts.Program,
++  checker: ts.TypeChecker,
++  sha: string,
++): boolean {
++  const { apiDir, rootFiles, actionFileSet } = files;
++
++  console.log(`\n── ${servicePath} ──────────────────────────`);
++  console.log(`  Fichiers : ${rootFiles.map(relPath).join(", ")}`);
++
++  // Extraire toutes les fns
++  const allFns: ExtractedFn[] = [];
++  const errors: SchoolIdIssue[] = [];
++  const warns: SchoolIdIssue[] = [];
++
++  for (const f of rootFiles) {
++    const sf = program.getSourceFile(f);
++    if (!sf) { console.warn(`  ⚠ Impossible de lire : ${relPath(f)}`); continue; }
++    const layer: "db" | "action" = actionFileSet.has(f) ? "action" : "db";
++    const fns = extractFile(sf, checker, layer, servicePath);
++    allFns.push(...fns);
++    for (const fn of fns) {
++      for (const issue of fn.schoolIdIssues) {
++        (issue.kind === "error" ? errors : warns).push(issue);
++      }
++    }
++  }
++
++  // Afficher tous les avertissements schoolId (non bloquants)
++  const allIssues = [...warns, ...errors];
++  for (const w of allIssues) {
++    console.warn(`  ⚠ WARN [${w.fn}] ${w.message}`);
++  }
++
++  // Construire edges par inversion des arêtes sortantes
++  const edges: Record<string, string[]> = {};
++  for (const fn of allFns) edges[fn.name] = [];
++  for (const fn of allFns) {
++    const outgoing = [...fn.composes, ...fn.calls];
++    for (const target of outgoing) {
++      if (!edges[target]) edges[target] = [];
++      if (!edges[target].includes(fn.name)) edges[target].push(fn.name);
++    }
++  }
++
++  // Agréger deps cross-service (fn → service propriétaire)
++  const deps: Record<string, string> = {};
++  for (const fn of allFns) {
++    Object.assign(deps, fn.depsMap);
++  }
++
++  // Écrire index.json
++  const fns: Record<string, { f: string; layer: string; kind: string }> = {};
++  for (const fn of allFns) {
++    fns[fn.name] = { f: `.api/${fn.name}.json`, layer: fn.layer, kind: fn.kind };
++  }
++
++  writeJson(path.join(apiDir, "index.json"), {
++    service: servicePath,
++    path: `${relPath(files.serviceAbs)}/`,
++    claude_md: "./CLAUDE.md",
++    derived_at: sha,
++    utils_dir: null,
++    fns,
++    edges,
++    deps, // fn cross-service → service propriétaire, pour --check
++  });
++  console.log(`  ✓ index.json  (${allFns.length} fns)`);
++
++  // Écrire les fiches individuelles
++  for (const fn of allFns) {
++    const fichePath = path.join(apiDir, `${fn.name}.json`);
++    const existing = readJsonIfExists<Record<string, unknown>>(fichePath);
++
++    // Champs dérivés
++    const derived: Record<string, unknown> = {
++      name: fn.name,
++      file: fn.fileRel,
++      sig: fn.sig,
++    };
++    if (fn.layer === "db") {
++      if (fn.cache) derived.cache = fn.cache;
++      derived.composes = fn.composes;
++    } else {
++      derived.calls = fn.calls;
++    }
++
++    // Champs manuels : préserver si existants, initialiser vides sinon
++    const manual: Record<string, unknown> =
++      fn.layer === "db"
++        ? {
++            rules: existing?.rules ?? [],
++            why_ref: existing?.why_ref ?? "",
++          }
++        : {
++            auth: existing?.auth ?? {},
++            rules: existing?.rules ?? [],
++            why_ref: existing?.why_ref ?? "",
++          };
++
++    writeJson(fichePath, { ...derived, ...manual });
++    console.log(`  ✓ ${fn.name}.json`);
++  }
++
++  return true;
++}
++
++// ── Check cross-service ───────────────────────────────────────────────────────
++
++interface IndexJson {
++  service: string;
++  fns: Record<string, { f: string; layer: string; kind: string }>;
++  edges: Record<string, string[]>;
++  deps?: Record<string, string>; // fn cross-service → service propriétaire
++}
++
++interface FicheJson {
++  name: string;
++  composes?: string[];
++  calls?: string[];
++}
++
++/** Trouve tous les index.json des services indexés (src/services/ ou ailleurs sous src/). */
++function findAllIndexFiles(): Array<{ servicePath: string; indexPath: string; index: IndexJson }> {
++  return findServiceApis().flatMap(({ servicePath, indexPath }) => {
++    const index = readJsonIfExists<IndexJson>(indexPath);
++    return index ? [{ servicePath, indexPath, index }] : [];
++  });
++}
++
++type EdgeState =
++  | { status: "validated"; service: string; fn: string; ownerService: string }
++  | { status: "unverified"; service: string; fn: string; ownerService: string }
++  | { status: "dead_reference"; service: string; context: string; fn: string; ownerService: string };
++
++export async function checkCrossService(): Promise<boolean> {
++  const all = findAllIndexFiles();
++
++  if (!all.length) {
++    console.log("  Aucun index .api/ trouvé.");
++    return true;
++  }
++
++  // Table : servicePath → Set<fnName> (uniquement services indexés)
++  const indexedServices = new Map<string, Set<string>>();
++  for (const { servicePath, index } of all) {
++    indexedServices.set(servicePath, new Set(Object.keys(index.fns)));
++  }
++
++  const validated: EdgeState[] = [];
++  const unverified: EdgeState[] = [];
++  const dead: EdgeState[] = [];
++
++  for (const { servicePath, indexPath, index } of all) {
++    const apiDir = path.dirname(indexPath);
++    const deps = index.deps ?? {};
++
++    for (const [fnName, ownerService] of Object.entries(deps)) {
++      const ownerFns = indexedServices.get(ownerService);
++
++      if (!ownerFns) {
++        // Owner non indexé → unverified, non bloquant
++        unverified.push({ status: "unverified", service: servicePath, fn: fnName, ownerService });
++        continue;
++      }
++
++      if (ownerFns.has(fnName)) {
++        // Owner indexé + fn présente → validated
++        validated.push({ status: "validated", service: servicePath, fn: fnName, ownerService });
++      } else {
++        // Owner indexé + fn absente → dead_reference, bloquant
++        let context = "deps";
++        for (const [caller, entry] of Object.entries(index.fns)) {
++          const fichePath = path.join(apiDir, path.basename(entry.f));
++          const fiche = readJsonIfExists<FicheJson>(fichePath);
++          if (!fiche) continue;
++          if (fiche.composes?.includes(fnName) || fiche.calls?.includes(fnName)) {
++            context = caller;
++            break;
++          }
++        }
++        dead.push({ status: "dead_reference", service: servicePath, context, fn: fnName, ownerService });
++      }
++    }
++  }
++
++  // Afficher unverified (non bloquant)
++  if (unverified.length) {
++    console.log(`\n  ⚠ ${unverified.length} arête(s) non vérifiable(s) (service cible non indexé) :`);
++    for (const u of unverified) {
++      console.log(`    [${u.service}] "${u.fn}" → ${u.ownerService} (unverified — skip)`);
++    }
++  }
++
++  if (dead.length) {
++    console.error(`\n✗ ${dead.length} référence(s) cross-service morte(s) :\n`);
++    for (const d of dead) {
++      if (d.status !== "dead_reference") continue;
++      console.error(`  [${d.service}] ${d.context} → "${d.fn}" (service: ${d.ownerService})`);
++      console.error(`    → "${d.fn}" introuvable dans ${d.ownerService}/.api/index.json`);
++      console.error(`    → Régénérer: bun run generate:api ${d.service}`);
++    }
++    return false;
++  }
++
++  const totalFns = [...indexedServices.values()].reduce((s, v) => s + v.size, 0);
++  console.log(
++    `\n✓ check cross-service : graphe cohérent` +
++    ` (${totalFns} fns, ${all.length} services indexés` +
++    ` | ${validated.length} validated, ${unverified.length} unverified)`
++  );
++  return true;
++}
++
++// ── Point d'entrée ────────────────────────────────────────────────────────────
++
++async function main(): Promise<void> {
++  const args = process.argv.slice(2);
++
++  // Mode --check : valide la cohérence cross-service, ne génère rien
++  if (args[0] === "--check") {
++    console.log("\napi --check");
++    const ok = await checkCrossService();
++    process.exit(ok ? 0 : 1);
++  }
++
++  if (!args.length) {
++    console.error("Usage:");
++    console.error("  bun run generate:api <service-path> [...]   # générer");
++    console.error("  bun run generate:api --check                 # valider le graphe");
++    process.exit(1);
++  }
++
++  const sha = getGitSha();
++  console.log(`\napi  derived_at=${sha}`);
++
++  // Collecter les fichiers de TOUS les services AVANT de créer le programme :
++  // on ne crée qu'UN SEUL ts.Program partagé → libs + @prisma/client parsées une
++  // seule fois (le re-parse par service était le gros coût).
++  const planned: Array<{ svc: string; files: ServiceFiles }> = [];
++  const allRootFiles = new Set<string>();
++
++  for (const arg of args) {
++    const svc = toServiceId(resolveServiceDir(arg)); // id canonique, quelle que soit la saisie
++    const files = collectServiceFiles(svc);
++    if (!files) process.exit(1);
++    if (!files.rootFiles.length) {
++      console.warn(`\n── ${svc} ──────────────────────────`);
++      console.warn(`  ⚠ Aucun fichier trouvé pour ${svc}`);
++      continue;
++    }
++    planned.push({ svc, files });
++    for (const f of files.rootFiles) allRootFiles.add(f);
++  }
++
++  if (!planned.length) {
++    console.log("\n✓ Génération terminée (rien à indexer)");
++    return;
++  }
++
++  const program = makeProgram([...allRootFiles]);
++  const checker = program.getTypeChecker();
++
++  for (const { svc, files } of planned) {
++    const ok = generateServiceFromProgram(svc, files, program, checker, sha);
++    if (!ok) process.exit(1);
++  }
++
++  console.log("\n✓ Génération terminée");
++}
++
++main().catch((err) => {
++  console.error(err);
++  process.exit(1);
++});
+\ No newline at end of file
+diff --git a/scripts/generate/api/config.ts b/scripts/generate/api/config.ts
+new file mode 100644
+index 0000000..9766ed7
+--- /dev/null
++++ b/scripts/generate/api/config.ts
+@@ -0,0 +1,58 @@
++// scripts/generate/api/config.ts
++/**
++ * Configuration du générateur d'API — tout ce qui est propre au projet vit ici.
++ *
++ * SCHOOL_ID_CHECK — assertion de scope tenant (skill service-module-pattern : « schoolId oublié
++ * dans un where, y compris sur une table enfant » = anti-pattern). Non bloquant : avertit quand
++ * un appel prisma.<Model>.<méthode> n'a pas `schoolId` dans son `where` racine.
++ *
++ *   exemptFns     : fonctions exemptées (lookup par clé globale, scope vérifié autrement).
++ *   exemptDirs    : répertoires entiers exemptés (préfixe de chemin relatif à la racine).
++ *   globalModels  : modèles sans scope tenant (id global-unique).
++ *   profileModels : modèles scopés par tenant où un lookup sans schoolId est ambigu.
++ *
++ * Modèles scopés PAR RELATION (pas de colonne schoolId directe — Guardian, GuardianStudent,
++ * Message, ChannelMember…) : le scope passe par un join (`where: { channel: { schoolId } }`) →
++ * le check les signale en « nested ». Ajouter ici ceux dont le scope est vérifié autrement.
++ */
++export const SCHOOL_ID_CHECK = {
++  enabled: true,
++  fieldName: "schoolId",
++
++  exemptFns: [] as string[],
++
++  exemptDirs: ["src/services/auth/"],
++
++  // Tables Better Auth + référentiel plateforme : pas de tenant.
++  globalModels: ["User", "Session", "Account", "Verification", "Plan", "Permission"],
++
++  profileModels: ["Teacher", "Student"],
++
++  messages: {
++    absent: (model: string, method: string, fieldName: string) =>
++      `prisma.${model}.${method} : where racine sans ${fieldName} — scope non vérifié`,
++    nested: (model: string, method: string, fieldName: string) =>
++      `prisma.${model}.${method} : ${fieldName} possiblement imbriqué dans where/select — relecture requise`,
++    absentProfile: (model: string, method: string, fieldName: string) =>
++      `prisma.${model}.${method} : modèle profil — ${fieldName} absent du where racine (lookup ambigu si l'utilisateur appartient à plusieurs écoles).`,
++    nestedProfile: (model: string, method: string, fieldName: string) =>
++      `prisma.${model}.${method} : modèle profil — ${fieldName} imbriqué dans where/select. Vérifier que le filtre couvre bien le bon profil.`,
++  },
++} as const;
++
++export type SchoolIdCheckConfig = typeof SCHOOL_ID_CHECK;
++
++/** Conventions de fichiers/imports (doivent correspondre au tsconfig.json). */
++export const PROJECT_LAYOUT = {
++  pathAlias: {
++    baseUrl: ".",
++    paths: { "@/*": ["./src/*"] },
++  },
++  servicesRoot: "src/services",
++  dirNames: {
++    db: "database",
++    actions: "actions",
++  },
++} as const;
++
++export type ProjectLayoutConfig = typeof PROJECT_LAYOUT;
+diff --git a/scripts/generate/api/sync.ts b/scripts/generate/api/sync.ts
+new file mode 100644
+index 0000000..dca51e2
+--- /dev/null
++++ b/scripts/generate/api/sync.ts
+@@ -0,0 +1,15 @@
++// scripts/generate/api/sync.ts
++// Régénère .api/ pour TOUS les services (database/ ou actions/). Équivaut à `generate:api <tous les services>`.
++import { execSync } from "node:child_process";
++import { ROOT } from "../utils/root";
++import { collectServiceDirs, toServiceId } from "../utils/services";
++
++const services = collectServiceDirs().map(toServiceId);
++if (!services.length) {
++  console.error("Aucun service éligible trouvé.");
++  process.exit(1);
++}
++console.log(`\n sync-api — ${services.length} services détectés\n`);
++services.forEach((s) => console.log(`  · ${s}`));
++console.log();
++execSync(`npx tsx scripts/generate/api/api.ts ${services.join(" ")}`, { stdio: "inherit", cwd: ROOT });
+diff --git a/scripts/generate/context/check.ts b/scripts/generate/context/check.ts
+new file mode 100644
+index 0000000..25f7f56
+--- /dev/null
++++ b/scripts/generate/context/check.ts
+@@ -0,0 +1,60 @@
++// scripts/generate/context/check.ts
++import fs from 'node:fs'
++import path from 'node:path'
++import { SERVICES_DIR } from '../utils/root'
++
++const servicesDir = SERVICES_DIR
++
++function checkClaudeMdFiles() {
++  const services = fs.readdirSync(servicesDir).filter(dir => {
++    const p = path.join(servicesDir, dir)
++    return fs.statSync(p).isDirectory() && fs.existsSync(path.join(p, 'CLAUDE.md'))
++  })
++  
++  let issues = 0
++
++  for (const service of services) {
++    const claudePath = path.join(servicesDir, service, 'CLAUDE.md')
++    const content = fs.readFileSync(claudePath, 'utf-8')
++    
++    // Find files in service
++    const actualFiles: string[] = []
++    function walk(dir: string, base: string = '') {
++      if (!fs.existsSync(dir)) return
++      for (const item of fs.readdirSync(dir)) {
++        if (item === '.api' || item === '__tests__' || item === 'CLAUDE.md') continue
++        
++        const fullPath = path.join(dir, item)
++        const relPath = path.join(base, item).replace(/\\/g, '/')
++        if (fs.statSync(fullPath).isDirectory()) {
++          walk(fullPath, relPath)
++        } else {
++          if (item.endsWith('.ts')) actualFiles.push(relPath)
++        }
++      }
++    }
++    walk(path.join(servicesDir, service))
++
++    const missingInClaude: string[] = []
++    for (const file of actualFiles) {
++      if (!content.includes(file)) {
++        missingInClaude.push(file)
++      }
++    }
++    
++    if (missingInClaude.length > 0) {
++      console.log(`❌ [${service}] Fichiers non documentés dans CLAUDE.md :`)
++      missingInClaude.forEach(f => console.log(`  - ${f}`))
++      issues++
++    }
++  }
++  
++  if (issues > 0) {
++    console.log(`\n❌ ${issues} fichier(s) CLAUDE.md obsolète(s). Lancez bun run generate:context pour les mettre à jour.`)
++    process.exit(0)
++  } else {
++    console.log('✅ Tous les CLAUDE.md sont à jour.')
++  }
++}
++
++checkClaudeMdFiles()
+diff --git a/scripts/generate/context/context.ts b/scripts/generate/context/context.ts
+new file mode 100644
+index 0000000..e68d606
+--- /dev/null
++++ b/scripts/generate/context/context.ts
+@@ -0,0 +1,115 @@
++// scripts/generate/context/context.ts
++import fs from 'node:fs'
++import path from 'node:path'
++import { SERVICES_DIR } from '../utils/root'
++
++const servicesDir = SERVICES_DIR
++
++// Generic roles mapping
++function getGenericRole(filePath: string): string {
++  if (filePath === 'actions/index.ts') return 'Barrel exports des actions'
++  if (filePath === 'database/index.ts') return 'Barrel interne (non exporté)'
++  if (filePath === 'index.ts') return 'Point d\'entrée du service (export actions + types)'
++  if (filePath === 'cache.ts') return '<SERVICE>_GRAPH : événement → tags à invalider'
++  if (filePath === 'constants.ts') return 'Constantes du domaine'
++  if (filePath === 'types.ts') return 'DTOs et types du domaine'
++  if (filePath === 'generated.types.ts') return 'Types générés automatiquement (DTOs de lecture)'
++  if (filePath === 'validation.ts') return 'Schémas Valibot'
++  if (filePath.endsWith('.queries.ts')) {
++    if (filePath.startsWith('actions/')) return 'Lectures serveur exposées au frontend'
++    if (filePath.startsWith('database/')) return 'Requêtes Prisma (lectures avec cache)'
++  }
++  if (filePath.endsWith('.mutations.ts')) {
++    if (filePath.startsWith('actions/')) return 'Écritures serveur (Validation + AuthGuard)'
++    if (filePath.startsWith('database/')) return 'Requêtes Prisma (tryConstraint + invalidateEvent)'
++  }
++  if (filePath.endsWith('.analytics.ts')) return 'Fonctions liées aux statistiques'
++  if (filePath === 'policy.ts') return 'Règles d\'autorisation métier'
++  if (filePath === 'utils.ts') return 'Utilitaires internes'
++  
++  return 'Fichier interne'
++}
++
++function updateClaudeMd() {
++  const services = fs.readdirSync(servicesDir).filter(dir => {
++    const p = path.join(servicesDir, dir)
++    return fs.statSync(p).isDirectory() && fs.existsSync(path.join(p, 'CLAUDE.md'))
++  })
++  
++  let updatedCount = 0
++
++  for (const service of services) {
++    const claudePath = path.join(servicesDir, service, 'CLAUDE.md')
++    const content = fs.readFileSync(claudePath, 'utf-8')
++    
++    // Find files in service
++    const actualFiles: string[] = []
++    function walk(dir: string, base: string = '') {
++      if (!fs.existsSync(dir)) return
++      for (const item of fs.readdirSync(dir)) {
++        if (item === '.api' || item === '__tests__' || item === 'CLAUDE.md') continue
++        
++        const fullPath = path.join(dir, item)
++        const relPath = path.join(base, item).replace(/\\/g, '/')
++        if (fs.statSync(fullPath).isDirectory()) {
++          walk(fullPath, relPath)
++        } else {
++          if (item.endsWith('.ts')) actualFiles.push(relPath)
++        }
++      }
++    }
++    walk(path.join(servicesDir, service))
++    actualFiles.sort() // Sort alphabetically
++
++    // Parse old table
++    const fileRoleMap = new Map<string, string>()
++    const tableRegex = /\|\s*Fichier\s*\|\s*Rôle\s*\|\n\|\s*[-]+\s*\|\s*[-]+\s*\|\n([\s\S]*?)(?=\n##|\n$)/
++    
++    const match = content.match(tableRegex)
++    if (match) {
++      const rows = match[1].split('\n').filter(r => r.trim().startsWith('|'))
++      for (const row of rows) {
++        const parts = row.split('|')
++        if (parts.length >= 3) {
++          const fileRaw = parts[1].trim()
++          const roleRaw = parts[2].trim()
++          // fileRaw is often wrapped in backticks
++          const fileClean = fileRaw.replace(/`/g, '')
++          fileRoleMap.set(fileClean, roleRaw)
++        }
++      }
++    }
++    
++    // Build new table
++    let newTable = '| Fichier | Rôle |\n|---------|------|\n'
++    for (const file of actualFiles) {
++      const existingRole = fileRoleMap.get(file)
++      const role = existingRole ? existingRole : getGenericRole(file)
++      newTable += `| \`${file}\` | ${role} |\n`
++    }
++    
++    // Replace in content
++    let newContent = content
++    if (match) {
++       newContent = content.replace(match[0], newTable.trim())
++    } else {
++      // Find the ## Fichiers header to append
++      const sectionHeader = '## Fichiers\n'
++      if (content.includes(sectionHeader)) {
++         newContent = content.replace(sectionHeader, sectionHeader + '\n' + newTable.trim() + '\n')
++      } else {
++         newContent += '\n## Fichiers\n\n' + newTable.trim() + '\n'
++      }
++    }
++    
++    if (newContent !== content) {
++      fs.writeFileSync(claudePath, newContent)
++      updatedCount++
++      console.log(`✅ Mis à jour : ${service}/CLAUDE.md`)
++    }
++  }
++  
++  console.log(`\nTerminé ! ${updatedCount} fichiers CLAUDE.md mis à jour.`)
++}
++
++updateClaudeMd()
+diff --git a/scripts/generate/db/constraints-render.ts b/scripts/generate/db/constraints-render.ts
+new file mode 100644
+index 0000000..12347b4
+--- /dev/null
++++ b/scripts/generate/db/constraints-render.ts
+@@ -0,0 +1,28 @@
++// scripts/generate/db/constraints-render.ts
++// Produit le texte du module généré src/generated/db-constraints.ts (pur, testable).
++//   DATABASE_CONSTRAINTS.FOREIGN_KEYS.ACADEMIC_YEAR_SCHOOL_ID_FKEY === 'AcademicYear_schoolId_fkey'
++import { toKeyedNames } from './render.ts'
++
++export type ConstraintNames = {
++  uniques: readonly string[]
++  foreignKeys: readonly string[]
++}
++
++const sortedUnique = (names: readonly string[]) => [...new Set(names)].sort()
++
++export function renderConstraintsModule({ uniques, foreignKeys }: ConstraintNames, source: string): string {
++  const shape = {
++    UNIQUES: toKeyedNames(sortedUnique(uniques)),
++    FOREIGN_KEYS: toKeyedNames(sortedUnique(foreignKeys)),
++  }
++  return [
++    '// ⚠️ Fichier généré par scripts/generate/db/constraints.ts — ne pas modifier à la main.',
++    `// Source : ${source}`,
++    '/* eslint-disable */',
++    '',
++    `export const DATABASE_CONSTRAINTS = ${JSON.stringify(shape, null, 2)} as const`,
++    '',
++    'export type DatabaseConstraints = typeof DATABASE_CONSTRAINTS',
++    '',
++  ].join('\n')
++}
+diff --git a/scripts/generate/db/constraints-schema.ts b/scripts/generate/db/constraints-schema.ts
+new file mode 100644
+index 0000000..c7eede1
+--- /dev/null
++++ b/scripts/generate/db/constraints-schema.ts
+@@ -0,0 +1,27 @@
++// scripts/generate/db/constraints-schema.ts
++// Dérive les noms de contraintes depuis prisma/schemas/*.prisma, sans base de données.
++// Conventions Prisma (PostgreSQL) :
++//   @unique / @@unique([a, b])  →  <Model>_<a>_<b>_key     (ou map: "…")
++//   @relation(fields: [a, b])   →  <Model>_<a>_<b>_fkey    (ou map: "…")
++// Les clés primaires et les index non uniques sont ignorés.
++import type { PrismaSchema } from '../utils/prisma-schema.ts'
++
++export function deriveConstraintNames(schema: PrismaSchema): { uniques: string[]; foreignKeys: string[] } {
++  const uniques: string[] = []
++  const foreignKeys: string[] = []
++  for (const model of schema.models.values()) {
++    for (const f of model.fields) {
++      if (f.attrs.includes('@unique') && !f.isRelation) uniques.push(`${model.name}_${f.name}_key`)
++      if (f.isRelation) {
++        const rel = /@relation\(([^)]*)\)/.exec(f.attrs)?.[1]
++        const cols = rel && /fields:\s*\[([^\]]+)\]/.exec(rel)?.[1]
++        if (cols) {
++          const map = /map:\s*"([^"]+)"/.exec(rel)?.[1]
++          foreignKeys.push(map ?? `${model.name}_${cols.split(',').map((c) => c.trim()).join('_')}_fkey`)
++        }
++      }
++    }
++    for (const u of model.uniques) uniques.push(u.map ?? `${model.name}_${u.fields.join('_')}_key`)
++  }
++  return { uniques, foreignKeys }
++}
+diff --git a/scripts/generate/db/constraints.ts b/scripts/generate/db/constraints.ts
+new file mode 100644
+index 0000000..888ebe7
+--- /dev/null
++++ b/scripts/generate/db/constraints.ts
+@@ -0,0 +1,74 @@
++// scripts/generate/db/constraints.ts
++// Génère src/generated/db-constraints.ts (DATABASE_CONSTRAINTS) : noms réels des contraintes
++// uniques et clés étrangères, utilisables comme clés de messages pour tryConstraint.
++//
++//   bun run generate:db                  → depuis prisma/schemas/*.prisma (sans base, déterministe)
++//   bun run generate:db --from-db        → depuis le catalogue Postgres (DATABASE_URL, base migrée)
++//   bun run generate:db --check          → échoue si le fichier est obsolète (CI)
++import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
++import path from 'node:path'
++import { ROOT, relPath } from '../utils/root'
++import { loadPrismaSchema } from '../utils/prisma-schema'
++import { renderConstraintsModule, type ConstraintNames } from './constraints-render'
++import { deriveConstraintNames } from './constraints-schema'
++
++const OUT = path.join(ROOT, 'src', 'generated', 'db-constraints.ts')
++const args = process.argv.slice(2)
++
++async function fromDatabase(): Promise<ConstraintNames> {
++  const { PrismaPg } = await import('@prisma/adapter-pg')
++  const { PrismaClient } = await import('../../../src/generated/prisma/client')
++  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL manquante (lancer avec --env-file=.env).')
++  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) })
++  try {
++    const uniques = await prisma.$queryRaw<{ name: string }[]>`
++      SELECT i.relname AS name
++      FROM pg_index x
++      JOIN pg_class i ON i.oid = x.indexrelid
++      JOIN pg_class t ON t.oid = x.indrelid
++      JOIN pg_namespace n ON n.oid = t.relnamespace
++      WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_%'
++        AND x.indisunique AND NOT x.indisprimary AND x.indpred IS NULL`
++    const foreignKeys = await prisma.$queryRaw<{ name: string }[]>`
++      SELECT c.conname AS name
++      FROM pg_constraint c
++      JOIN pg_class t ON t.oid = c.conrelid
++      JOIN pg_namespace n ON n.oid = t.relnamespace
++      WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_%' AND c.contype = 'f'`
++    if (uniques.length + foreignKeys.length === 0) throw new Error('Aucune contrainte trouvée : base vide ou non migrée.')
++    return { uniques: uniques.map((r: { name: string }) => r.name), foreignKeys: foreignKeys.map((r: { name: string }) => r.name) }
++  } finally {
++    await prisma.$disconnect()
++  }
++}
++
++async function main() {
++  const useDb = args.includes('--from-db')
++  const names = useDb ? await fromDatabase() : deriveConstraintNames(loadPrismaSchema())
++  const tooLong = [...names.uniques, ...names.foreignKeys].filter((n) => n.length > 63)
++  if (!useDb && tooLong.length) {
++    console.warn(`⚠ ${tooLong.length} nom(s) > 63 caractères (Postgres tronque) — utiliser --from-db :\n  ${tooLong.join('\n  ')}`)
++  }
++  const rendered = renderConstraintsModule(
++    names,
++    useDb ? 'catalogue Postgres (index uniques non partiels + clés étrangères)' : 'prisma/schemas/*.prisma (conventions de nommage Prisma)',
++  )
++
++  if (args.includes('--check')) {
++    const current = existsSync(OUT) ? readFileSync(OUT, 'utf8') : ''
++    if (current !== rendered) {
++      console.error(`${relPath(OUT)} est obsolète : lancer \`bun run generate:db\`.`)
++      process.exit(1)
++    }
++    console.log(`${relPath(OUT)} est à jour.`)
++    return
++  }
++  mkdirSync(path.dirname(OUT), { recursive: true })
++  writeFileSync(OUT, rendered, 'utf8')
++  console.log(`Généré : ${relPath(OUT)} (${new Set(names.uniques).size} uniques, ${new Set(names.foreignKeys).size} clés étrangères)`)
++}
++
++main().catch((e) => {
++  console.error(e)
++  process.exit(1)
++})
+diff --git a/scripts/generate/db/render.ts b/scripts/generate/db/render.ts
+new file mode 100644
+index 0000000..d9ad793
+--- /dev/null
++++ b/scripts/generate/db/render.ts
+@@ -0,0 +1,22 @@
++// scripts/generate/db/render.ts
++// Helpers purs : noms de contraintes → objet clé CONSTANT_CASE → nom (référençable).
++//   AcademicYear_schoolId_name_key → ACADEMIC_YEAR_SCHOOL_ID_NAME_KEY
++export function toConstantCase(name: string): string {
++  return name
++    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
++    .replace(/[^A-Za-z0-9]+/g, '_')
++    .replace(/^_+|_+$/g, '')
++    .toUpperCase()
++}
++
++export function toKeyedNames(names: readonly string[]): Record<string, string> {
++  const keyed: Record<string, string> = {}
++  for (const name of names) {
++    const key = toConstantCase(name)
++    if (key in keyed && keyed[key] !== name) {
++      throw new Error(`Collision de clé « ${key} » entre « ${keyed[key]} » et « ${name} ».`)
++    }
++    keyed[key] = name
++  }
++  return keyed
++}
+diff --git a/scripts/generate/naming/check.ts b/scripts/generate/naming/check.ts
+new file mode 100644
+index 0000000..9587f4d
+--- /dev/null
++++ b/scripts/generate/naming/check.ts
+@@ -0,0 +1,326 @@
++// scripts/generate/naming/check.ts
++/**
++ * scripts/generate/naming/check.ts
++ *
++ * Rappeleur de conventions de nommage — NON BLOQUANT (exit 0 toujours).
++ * Lister les violations potentielles après avoir travaillé sur un service.
++ *
++ * Usage :
++ *   bun run generate:naming                   # tous les services
++ *   bun run generate:naming users             # 1 service
++ *   bun run generate:naming users group class # plusieurs services
++ *
++ * Conventions vérifiées (SKILL.md §database/<model>.mutations.ts) :
++ *   • get*  — jamais list* (queries + actions)
++ *   • remove* + *_REMOVED — soft delete (deletedAt)
++ *   • delete* + *_DELETED — hard delete (prisma.X.delete)
++ */
++
++import * as fs from "node:fs";
++import * as path from "node:path";
++import { resolveServiceDir, toServiceId } from "../utils/services";
++
++const ROOT = process.cwd();
++const SERVICES_ROOT = path.join(ROOT, "src", "services");
++
++// ── Couleurs ANSI ─────────────────────────────────────────────────────────────
++
++const C = {
++  yellow: "\x1b[33m",
++  cyan:   "\x1b[36m",
++  dim:    "\x1b[2m",
++  bold:   "\x1b[1m",
++  reset:  "\x1b[0m",
++};
++
++function yellow(s: string)  { return C.yellow + s + C.reset; }
++function cyan(s: string)    { return C.cyan   + s + C.reset; }
++function dim(s: string)     { return C.dim    + s + C.reset; }
++function bold(s: string)    { return C.bold   + s + C.reset; }
++
++// ── Types ─────────────────────────────────────────────────────────────────────
++
++interface FnInfo {
++  name: string;
++  body: string;
++  line: number;
++}
++
++interface Warning {
++  service: string;
++  file: string;
++  fn: string;
++  line: number;
++  rule: string;
++  message: string;
++}
++
++// ── Utilitaires ───────────────────────────────────────────────────────────────
++
++function relPath(abs: string): string {
++  return path.relative(ROOT, abs).replace(/\\/g, "/");
++}
++
++/**
++ * Extrait les fonctions exportées d'un fichier TS (source brut, pas d'AST).
++ * Gère : `export [async] function name(...)` et `export const name = [async] (...) =>`
++ */
++function extractExportedFunctions(content: string): FnInfo[] {
++  const fns: FnInfo[] = [];
++  const lines = content.split("\n");
++
++  // Index ligne pour une position char
++  function lineAt(pos: number): number {
++    return content.slice(0, pos).split("\n").length;
++  }
++
++  // Extrait le corps d'une fonction à partir de la première `{` trouvée après startPos.
++  // Retourne le texte entre `{` et `}` appariée (braces counting).
++  function extractBody(startPos: number): string {
++    const braceStart = content.indexOf("{", startPos);
++    if (braceStart === -1) return "";
++    let depth = 0;
++    for (let i = braceStart; i < content.length; i++) {
++      if (content[i] === "{") depth++;
++      else if (content[i] === "}") {
++        depth--;
++        if (depth === 0) return content.slice(braceStart, i + 1);
++      }
++    }
++    return "";
++  }
++
++  // 1. export [async] function name(
++  const fnRe = /\bexport\s+(?:async\s+)?function\s+(\w+)/g;
++  let m: RegExpExecArray | null;
++  while ((m = fnRe.exec(content)) !== null) {
++    const name = m[1];
++    const body = extractBody(m.index);
++    fns.push({ name, body, line: lineAt(m.index) });
++  }
++
++  // 2. export const name = [async] (...) => {
++  const constRe = /\bexport\s+const\s+(\w+)\s*=\s*(?:async\s*)?\(/g;
++  while ((m = constRe.exec(content)) !== null) {
++    const name = m[1];
++    // Corps peut être après `=>` ou directement `{`
++    const afterEq = content.indexOf("=>", m.index);
++    const startSearch = afterEq !== -1 ? afterEq : m.index;
++    const body = extractBody(startSearch);
++    if (body) fns.push({ name, body, line: lineAt(m.index) });
++  }
++
++  return fns;
++}
++
++// ── Règles de nommage ─────────────────────────────────────────────────────────
++
++const SOFT_DELETE_BODY = /deletedAt/;
++const HARD_DELETE_BODY = /prisma\.\w+\.delete\s*\(/;
++const EVENT_RE = /invalidateEvent\(\s*['"](\w+)['"]/g;
++
++function checkFunctions(
++  fns: FnInfo[],
++  fileRel: string,
++  service: string,
++  isMutations: boolean,
++): Warning[] {
++  const warns: Warning[] = [];
++
++  function warn(fn: FnInfo, rule: string, message: string) {
++    warns.push({ service, file: fileRel, fn: fn.name, line: fn.line, rule, message });
++  }
++
++  for (const fn of fns) {
++    // ── Règle 1 : list* → get* ──────────────────────────────────────────────
++    if (fn.name.startsWith("list")) {
++      const suggested = "get" + fn.name.slice(4);
++      warn(fn, "list*→get*", `"${fn.name}" → renommer "${suggested}" (convention: get* jamais list*)`);
++    }
++
++    if (!isMutations) continue; // Règles 2-4 uniquement sur .mutations.ts
++
++    const hasSoftDelete = SOFT_DELETE_BODY.test(fn.body);
++    const hasHardDelete = HARD_DELETE_BODY.test(fn.body);
++
++    // ── Règle 2 : delete* avec deletedAt → devrait être remove* ─────────────
++    if (fn.name.startsWith("delete") && hasSoftDelete && !hasHardDelete) {
++      const suffix = fn.name.slice(6); // "delete" = 6 chars
++      const suggested = "remove" + suffix;
++      warn(fn, "delete*/soft",
++        `"${fn.name}" fait un soft delete (deletedAt) → renommer "${suggested}" + event *_REMOVED`);
++    }
++
++    // ── Règle 3 : remove* avec prisma.X.delete → devrait être delete* ───────
++    if (fn.name.startsWith("remove") && hasHardDelete && !hasSoftDelete) {
++      const suffix = fn.name.slice(6); // "remove" = 6 chars
++      const suggested = "delete" + suffix;
++      warn(fn, "remove*/hard",
++        `"${fn.name}" fait un hard delete (prisma.X.delete) → renommer "${suggested}" + event *_DELETED`);
++    }
++
++    // ── Règle 4 : event name incohérent avec l'opération ────────────────────
++    let evM: RegExpExecArray | null;
++    const evRe = new RegExp(EVENT_RE.source, "g");
++    while ((evM = evRe.exec(fn.body)) !== null) {
++      const ev = evM[1];
++      if (ev.endsWith("_DELETED") && hasSoftDelete && !hasHardDelete) {
++        warn(fn, "event/soft",
++          `event "${ev}" émis dans un soft delete → utiliser *_REMOVED à la place de *_DELETED`);
++      }
++      if (ev.endsWith("_REMOVED") && hasHardDelete && !hasSoftDelete) {
++        warn(fn, "event/hard",
++          `event "${ev}" émis dans un hard delete → utiliser *_DELETED à la place de *_REMOVED`);
++      }
++    }
++  }
++
++  return warns;
++}
++
++// ── Parcours des fichiers d'un service ───────────────────────────────────────
++
++function collectServiceWarnings(serviceAbs: string): Warning[] {
++  const service = toServiceId(serviceAbs);
++  const warnings: Warning[] = [];
++
++  function processFile(absPath: string) {
++    if (!fs.existsSync(absPath)) return;
++    const content = fs.readFileSync(absPath, "utf8");
++    const fileRel = relPath(absPath);
++    const isMutations = absPath.replace(/\\/g, "/").includes(".mutations.");
++    const fns = extractExportedFunctions(content);
++    warnings.push(...checkFunctions(fns, fileRel, service, isMutations));
++  }
++
++  // database/ ou database.ts
++  const dbDir = path.join(serviceAbs, "database");
++  if (fs.existsSync(dbDir) && fs.statSync(dbDir).isDirectory()) {
++    for (const f of fs.readdirSync(dbDir)) {
++      if (f.endsWith(".ts") && !f.endsWith(".test.ts") && f !== "index.ts") {
++        processFile(path.join(dbDir, f));
++      }
++    }
++  }
++  const dbTs = path.join(serviceAbs, "database.ts");
++  if (fs.existsSync(dbTs)) processFile(dbTs);
++
++  // actions/ ou actions.ts
++  const actDir = path.join(serviceAbs, "actions");
++  if (fs.existsSync(actDir) && fs.statSync(actDir).isDirectory()) {
++    for (const f of fs.readdirSync(actDir)) {
++      if (f.endsWith(".ts") && !f.endsWith(".test.ts") && f !== "index.ts") {
++        processFile(path.join(actDir, f));
++      }
++    }
++  }
++  const actTs = path.join(serviceAbs, "actions.ts");
++  if (fs.existsSync(actTs)) processFile(actTs);
++
++  return warnings;
++}
++
++// ── Collecte récursive des services ──────────────────────────────────────────
++
++function isServiceDir(dir: string): boolean {
++  return (
++    fs.existsSync(path.join(dir, "database")) ||
++    fs.existsSync(path.join(dir, "database.ts")) ||
++    fs.existsSync(path.join(dir, "actions")) ||
++    fs.existsSync(path.join(dir, "actions.ts"))
++  );
++}
++
++function walkServices(dir: string): string[] {
++  const services: string[] = [];
++  let entries: string[];
++  try { entries = fs.readdirSync(dir); } catch { return []; }
++
++  for (const name of entries) {
++    if (name.startsWith(".") || name === "node_modules") continue;
++    const full = path.join(dir, name);
++    try {
++      if (!fs.statSync(full).isDirectory()) continue;
++    } catch { continue; }
++
++    if (isServiceDir(full)) services.push(full);
++    services.push(...walkServices(full));
++  }
++  return services;
++}
++
++// ── Affichage ─────────────────────────────────────────────────────────────────
++
++const RULE_LABELS: Record<string, string> = {
++  "list*→get*":  "list*→get*",
++  "delete*/soft":"delete→remove",
++  "remove*/hard":"remove→delete",
++  "event/soft":  "event *_REMOVED",
++  "event/hard":  "event *_DELETED",
++};
++
++function printWarnings(all: Warning[]) {
++  if (!all.length) {
++    console.log(`\n${bold("✓")} Aucune violation de naming détectée.\n`);
++    return;
++  }
++
++  // Grouper par service
++  const byService = new Map<string, Warning[]>();
++  for (const w of all) {
++    if (!byService.has(w.service)) byService.set(w.service, []);
++    byService.get(w.service)!.push(w);
++  }
++
++  console.log(`\n${bold("── Naming Convention Check ─────────────────────────────────────")}`);
++  console.log(`   ${yellow(String(all.length) + " avertissement(s)")} — non bloquant\n`);
++
++  for (const [service, warns] of byService) {
++    console.log(cyan(`[${service}]`));
++    for (const w of warns) {
++      const label = RULE_LABELS[w.rule] ?? w.rule;
++      console.log(`  ${yellow("⚠")}  ${bold(w.fn)}  ${dim(`[${label}]`)}`);
++      console.log(`     ${dim(w.file + ":" + w.line)}`);
++      console.log(`     ${w.message}`);
++    }
++    console.log();
++  }
++
++  console.log(
++    dim(
++      "Légende : soft delete = remove* / *_REMOVED  " +
++      "· hard delete = delete* / *_DELETED  " +
++      "· reads/actions = get* jamais list*"
++    )
++  );
++  console.log();
++}
++
++// ── Point d'entrée ────────────────────────────────────────────────────────────
++
++function main() {
++  const args = process.argv.slice(2).filter((a) => a !== "--all");
++
++  let serviceDirs: string[];
++  if (!args.length) {
++    serviceDirs = walkServices(SERVICES_ROOT);
++  } else {
++    serviceDirs = args.map((a) => resolveServiceDir(a));
++    for (const d of serviceDirs) {
++      if (!fs.existsSync(d)) {
++        console.warn(`⚠  Service introuvable : ${relPath(d)}`);
++      }
++    }
++    serviceDirs = serviceDirs.filter(fs.existsSync);
++  }
++
++  const allWarnings: Warning[] = [];
++  for (const dir of serviceDirs) {
++    allWarnings.push(...collectServiceWarnings(dir));
++  }
++
++  printWarnings(allWarnings);
++  process.exit(0); // jamais bloquant
++}
++
++main();
+diff --git a/scripts/generate/service/cache.ts b/scripts/generate/service/cache.ts
+new file mode 100644
+index 0000000..bcb4064
+--- /dev/null
++++ b/scripts/generate/service/cache.ts
+@@ -0,0 +1,56 @@
++// scripts/generate/service/cache.ts
++// Enregistre un service dans le cache : entrée CACHE (key.ts) + import/spread du GRAPH (graph.ts).
++// Idempotent : ne rajoute jamais une entrée déjà présente.
++import fs from 'node:fs'
++import { CACHE_GRAPH_FILE, CACHE_KEY_FILE, KEY_MARKER, LIFE_MAP, type LifeOption } from './config'
++
++export type CacheStatus = 'added' | 'exists' | 'marker-missing' | 'file-missing'
++
++export interface CacheRegistration {
++  cacheKey: string // ex. "TEACHER_NOTE"
++  slug: string // ex. "teacher-note"
++  graphConst: string // ex. "TEACHER_NOTE_GRAPH"
++  importPath: string // ex. "@/services/teacher-note/cache"
++  life: LifeOption
++  dryRun: boolean
++}
++
++export function registerKey(r: CacheRegistration): CacheStatus {
++  if (!fs.existsSync(CACHE_KEY_FILE)) return 'file-missing'
++  const src = fs.readFileSync(CACHE_KEY_FILE, 'utf8')
++  if (new RegExp(`^\\s*${r.cacheKey}\\s*:\\s*key\\(`, 'm').test(src)) return 'exists'
++  const m = KEY_MARKER.exec(src)
++  if (!m) return 'marker-missing'
++  const life = LIFE_MAP[r.life]
++  const entry = `  ${r.cacheKey}: key("${r.slug}"${life ? `, CACHE_LIFE.${life}` : ''}),\n`
++  const lineStart = src.lastIndexOf('\n', m.index) + 1
++  if (!r.dryRun) fs.writeFileSync(CACHE_KEY_FILE, src.slice(0, lineStart) + entry + src.slice(lineStart))
++  return 'added'
++}
++
++export function registerGraph(r: CacheRegistration): CacheStatus {
++  if (!fs.existsSync(CACHE_GRAPH_FILE)) return 'file-missing'
++  let src = fs.readFileSync(CACHE_GRAPH_FILE, 'utf8')
++  const hasImport = src.includes(`import { ${r.graphConst} }`)
++  const hasSpread = new RegExp(`\\.\\.\\.${r.graphConst}\\b`).test(src)
++  if (hasImport && hasSpread) return 'exists'
++
++  if (!hasImport) {
++    const lines = src.split('\n')
++    let last = -1
++    lines.forEach((l, i) => { if (/^import .+ from ["'][^"']+["'];?\s*$/.test(l)) last = i })
++    const sample = lines.find((l) => /^import .* from "@\/services\//.test(l)) ?? lines[last] ?? ''
++    const q = sample.includes("'") && !sample.includes('"') ? "'" : '"'
++    const semi = /;\s*$/.test(sample) ? ';' : ''
++    lines.splice(last + 1, 0, `import { ${r.graphConst} } from ${q}${r.importPath}${q}${semi}`)
++    src = lines.join('\n')
++  }
++  if (!hasSpread) {
++    const start = src.indexOf('export const CACHE_GRAPH = {')
++    const end = start === -1 ? -1 : src.indexOf('\n} as const', start)
++    if (end === -1) return 'marker-missing'
++    src = `${src.slice(0, end)}\n  ...${r.graphConst},${src.slice(end)}`
++  }
++  if (!r.dryRun) fs.writeFileSync(CACHE_GRAPH_FILE, src)
++  return 'added'
++}
+diff --git a/scripts/generate/service/config.ts b/scripts/generate/service/config.ts
+new file mode 100644
+index 0000000..33a3b60
+--- /dev/null
++++ b/scripts/generate/service/config.ts
+@@ -0,0 +1,16 @@
++// scripts/generate/service/config.ts
++// Constantes du générateur de service. Un seul endroit à adapter si les conventions changent.
++import path from 'node:path'
++import { ROOT } from '../utils/root'
++
++export const CACHE_KEY_FILE = path.join(ROOT, 'src', 'cache', 'server', 'key.ts')
++export const CACHE_GRAPH_FILE = path.join(ROOT, 'src', 'cache', 'server', 'graph.ts')
++
++/** Marqueur de key.ts : les nouvelles entrées s'insèrent juste avant. */
++export const KEY_MARKER = /^\s*\/\/ ⚠ À ÉTENDRE/m
++
++export const LIFE_MAP = { short: 'SHORT', medium: undefined, long: 'LONG', max: 'MAX' } as const
++export type LifeOption = keyof typeof LIFE_MAP
++
++/** Rôles par défaut des actions générées (à remplacer par { permission } si besoin). */
++export const DEFAULT_ROLES = ["'ADMIN'", "'DIRECTOR'"]
+diff --git a/scripts/generate/service/service.ts b/scripts/generate/service/service.ts
+new file mode 100644
+index 0000000..f78706a
+--- /dev/null
++++ b/scripts/generate/service/service.ts
+@@ -0,0 +1,87 @@
++// scripts/generate/service/service.ts
++// Scaffold d'un service conforme à skills/service-module-pattern/SKILL.md.
++//
++//   bun run service:create <nom-kebab> [options]
++//
++// Options :
++//   --model=Model       modèle Prisma (défaut : PascalCase du nom)
++//   --cache=KEY         clé CACHE / préfixe d'événements (défaut : SCREAMING_SNAKE du nom)
++//   --life=short|long|max   profil cacheLife de la nouvelle clé (défaut : medium)
++//   --soft-delete | --hard-delete   force le mode (défaut : détecté via deletedAt)
++//   --global            modèle sans schoolId (Plan, User…)
++//   --plural=Xs         pluriel PascalCase des queries de liste
++//   --server            génère aussi server.ts (database consommée par pages/layouts)
++//   --no-cache-register ne touche pas à key.ts / graph.ts
++//   --dry-run | --force
++import fs from 'node:fs'
++import path from 'node:path'
++import { SERVICES_DIR, bold, cyan, dim, green, relPath, yellow } from '../utils/root'
++import { loadPrismaSchema } from '../utils/prisma-schema'
++import { registerGraph, registerKey, type CacheStatus } from './cache'
++import { LIFE_MAP, type LifeOption } from './config'
++import { buildCtx, files } from './templates'
++
++const args = process.argv.slice(2)
++const flag = (n: string) => args.includes(`--${n}`)
++const opt = (n: string) => args.find((a) => a.startsWith(`--${n}=`))?.split('=')[1]
++const name = args.find((a) => !a.startsWith('--'))
++
++const pascalOf = (k: string) => k.split('-').map((s) => s[0].toUpperCase() + s.slice(1)).join('')
++const camelOf = (p: string) => p[0].toLowerCase() + p.slice(1)
++const pluralOf = (p: string) => (/[^aeiou]y$/.test(p) ? p.slice(0, -1) + 'ies' : /(s|x|ch|sh)$/.test(p) ? p + 'es' : p + 's')
++
++function fail(msg: string): never {
++  console.error(`✗ ${msg}`)
++  process.exit(1)
++}
++
++if (!name || !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) {
++  fail('Usage : bun run service:create <nom-kebab-case> [--model=Model] [--cache=KEY] [--life=short|long|max] [--server] [--dry-run] [--force]')
++}
++const life = (opt('life') ?? 'medium') as LifeOption
++if (!(life in LIFE_MAP)) fail(`--life invalide : ${life} (short|medium|long|max)`)
++
++const dryRun = flag('dry-run')
++const schema = loadPrismaSchema()
++const pascal = opt('model') ?? pascalOf(name)
++const model = schema.models.get(pascal)
++if (!model) console.warn(yellow(`⚠ Modèle Prisma « ${pascal} » introuvable dans prisma/schemas/ — champs génériques (name) générés.`))
++
++const camel = camelOf(pascal)
++const pluralPascal = opt('plural') ?? pluralOf(pascal)
++const cacheKey = opt('cache') ?? name.toUpperCase().replace(/-/g, '_')
++const soft = flag('soft-delete') ? true : flag('hard-delete') ? false : undefined
++const scoped = flag('global') ? false : undefined
++
++const ctx = buildCtx(
++  { kebab: name, pascal, camel, plural: pluralOf(camel), pluralPascal, cacheKey, server: flag('server'), schema, scoped, soft },
++  pascal,
++)
++if (model && !ctx.scoped && !flag('global')) {
++  console.warn(yellow(`⚠ ${pascal} n'a pas de schoolId : généré sans scope (ajuste le where si le modèle est scopé par relation).`))
++}
++
++const dir = path.join(SERVICES_DIR, name)
++if (fs.existsSync(dir) && !flag('force') && !dryRun) fail(`${relPath(dir)} existe déjà (--force pour écraser).`)
++
++console.log(bold(`\nService ${cyan(name)} — modèle ${pascal} · cache ${cacheKey} · ${ctx.scoped ? 'schoolId' : 'global'} · ${ctx.soft ? 'soft delete' : 'hard delete'}\n`))
++
++for (const [rel, content] of Object.entries(files(ctx))) {
++  const abs = path.join(dir, rel)
++  console.log(`  ${dryRun ? dim('(dry) ') : green('+ ')}${relPath(abs)}`)
++  if (dryRun) continue
++  fs.mkdirSync(path.dirname(abs), { recursive: true })
++  fs.writeFileSync(abs, content)
++}
++
++if (!flag('no-cache-register')) {
++  const reg = { cacheKey, slug: name, graphConst: `${cacheKey}_GRAPH`, importPath: `@/services/${name}/cache`, life, dryRun }
++  const label: Record<CacheStatus, string> = {
++    added: green('ajouté'), exists: dim('déjà présent'),
++    'marker-missing': yellow('ancre introuvable → à faire à la main'), 'file-missing': yellow('fichier introuvable'),
++  }
++  console.log(`\n  cache/server/key.ts   : ${label[registerKey(reg)]}`)
++  console.log(`  cache/server/graph.ts : ${label[registerGraph(reg)]}`)
++}
++
++console.log(`\nSuite : ${cyan(`bun run generate:types ${name}`)} puis ${cyan('bun run ts:check')} — complète les TODO (rôles/permission, enum Resource, policy.ts).\n`)
+diff --git a/scripts/generate/service/templates.ts b/scripts/generate/service/templates.ts
+new file mode 100644
+index 0000000..d004dba
+--- /dev/null
++++ b/scripts/generate/service/templates.ts
+@@ -0,0 +1,313 @@
++// scripts/generate/service/templates.ts
++// Gabarits d'un service, alignés sur skills/service-module-pattern/SKILL.md (epe-school) :
++// code actif (pas de mode commenté), 1 modèle = 1 service, scope `schoolId`,
++// mutations → database/ (qui invalide le cache), actions → authAccess + safeParse + buildError.
++// Style de code = celui de src/services/academic-year (sans point-virgule, quotes simples).
++import type { PrismaField, PrismaModel, PrismaSchema } from '../utils/prisma-schema'
++import { hasField, writableFields } from '../utils/prisma-schema'
++import { DEFAULT_ROLES } from './config'
++
++export interface Ctx {
++  kebab: string // academic-year
++  pascal: string // AcademicYear (modèle + suffixe des fonctions)
++  camel: string // academicYear (delegate Prisma + clé d'id : academicYearId)
++  plural: string // academicYears
++  pluralPascal: string // AcademicYears
++  cacheKey: string // ACADEMIC_YEAR (clé CACHE et préfixe d'événements)
++  scoped: boolean // le modèle porte schoolId
++  soft: boolean // soft delete (deletedAt)
++  server: boolean // génère server.ts
++  fields: PrismaField[] // champs saisissables
++  schema: PrismaSchema
++  model?: PrismaModel
++  orderBy: string
++}
++
++const idKey = (c: Ctx) => `${c.camel}Id`
++const scopeArg = (c: Ctx) => (c.scoped ? 'schoolId' : '')
++const scopeParam = (c: Ctx) => (c.scoped ? 'schoolId: string' : '')
++const call = (...a: string[]) => a.filter(Boolean).join(', ')
++const inv = (c: Ctx, ev: string, id = '') =>
++  `await invalidateEvent('${c.cacheKey}_${ev}'${c.scoped ? ', schoolId' : id ? ', undefined' : ''}${id ? `, ${id}` : ''})`
++
++export function buildCtx(base: Omit<Ctx, 'fields' | 'model' | 'orderBy' | 'scoped' | 'soft'> & Partial<Pick<Ctx, 'scoped' | 'soft'>>, pascalModel: string): Ctx {
++  const model = base.schema.models.get(pascalModel)
++  const fields = model ? writableFields(model) : []
++  const scoped = base.scoped ?? (model ? hasField(model, 'schoolId') : true)
++  const soft = base.soft ?? (model ? hasField(model, 'deletedAt') : false)
++  const order = model ? ['order', 'name', 'createdAt'].find((f) => hasField(model, f)) : 'name'
++  const orderBy = order ? `{ ${order}: '${order === 'createdAt' ? 'desc' : 'asc'}' }` : `{ id: 'asc' }`
++  return { ...base, model, fields, scoped, soft, orderBy }
++}
++
++// ── Validation Valibot d'un champ Prisma ──────────────────────────────────
++function fieldSchema(f: PrismaField): { expr: string; usesEnum?: string; note?: string } {
++  const opt = f.optional || f.attrs.includes('@default')
++  const wrap = (e: string) => (f.optional ? `v.optional(v.nullable(${e}))` : opt ? `v.optional(${e})` : e)
++  if (f.isEnum) return { expr: wrap(`v.enum(${f.type})`), usesEnum: f.type }
++  switch (f.type) {
++    case 'String': {
++      const uuid = f.attrs.includes('@db.Uuid') || /Id$/.test(f.name)
++      if (uuid) return { expr: wrap(`v.pipe(v.string(), v.uuid('Identifiant invalide'))`) }
++      const max = f.name === 'name' ? 100 : 255
++      const req = f.optional ? '' : `v.minLength(1, 'Requis'), `
++      return { expr: wrap(`v.pipe(v.string(), v.trim(), ${req}v.maxLength(${max}))`) }
++    }
++    case 'Int': return { expr: wrap('v.pipe(v.number(), v.integer())') }
++    case 'Float': case 'Decimal': return { expr: wrap('v.pipe(v.number(), v.minValue(0))') }
++    case 'BigInt': return { expr: wrap('v.bigint()') }
++    case 'Boolean': return { expr: wrap('v.boolean()') }
++    case 'DateTime': return { expr: wrap(`v.pipe(v.string(), v.isoDate('Date invalide'), v.transform((d) => new Date(\`\${d}T00:00:00.000Z\`)))`) }
++    default: return { expr: wrap('v.unknown()'), note: `// TODO: schéma pour ${f.type}` }
++  }
++}
++
++const fieldLines = (c: Ctx) => {
++  if (!c.fields.length) return { lines: `  name: v.pipe(v.string(), v.trim(), v.minLength(1, 'Nom requis'), v.maxLength(100)), // TODO: champs du modèle`, enums: [] as string[], picks: `'name'` }
++  const enums: string[] = []
++  const lines = c.fields.map((f) => {
++    const s = fieldSchema(f)
++    if (s.usesEnum) enums.push(s.usesEnum)
++    return `  ${f.name}: ${s.expr},${s.note ? ` ${s.note}` : ''}`
++  })
++  return { lines: lines.join('\n'), enums: [...new Set(enums)], picks: c.fields.map((f) => `'${f.name}'`).join(' | ') }
++}
++
++// ── Fichiers ──────────────────────────────────────────────────────────────
++export function files(c: Ctx): Record<string, string> {
++  const id = idKey(c)
++  const { lines, enums, picks } = fieldLines(c)
++  const P = c.pascal
++  const out: Record<string, string> = {}
++  const roles = `{ roles: [${DEFAULT_ROLES.join(', ')}] }`
++  const selectFields = ['id', ...(c.fields.length ? c.fields.map((f) => f.name) : [])]
++  const selectConst = ['{', ...selectFields.map((f) => `  ${f}: true,`), '}'].join('\n')
++  const whereBase = (extra = '') => `{ ${[`id: ${id}`, c.scoped ? 'schoolId' : '', c.soft ? 'deletedAt: null' : '', extra].filter(Boolean).join(', ')} }`
++  const listWhere = `{ ${[c.scoped ? 'schoolId' : '', c.soft ? 'deletedAt: null' : ''].filter(Boolean).join(', ')} }`
++
++  out['CLAUDE.md'] = `# ${P} (${c.kebab})
++
++Service du modèle \`${P}\` — norme : skills/service-module-pattern/SKILL.md.
++
++## Fichiers
++
++| Fichier | Rôle |
++|---------|------|
++
++## Règles propres au service
++- TODO : invariants métier de \`${P}\` (déplacer les règles pures dans \`policy.ts\`).
++`
++
++  out['index.ts'] = `export * from './actions'\nexport * from './types'\n`
++  if (c.server) out['server.ts'] = `import 'server-only'\n\nexport * from './database'\n`
++
++  out['cache.ts'] = `import { CACHE } from '@/cache/server/key'
++
++export const ${c.cacheKey}_GRAPH = {
++  ${c.cacheKey}_CREATED: (${scopeParam(c)}) => [CACHE.${c.cacheKey}(${scopeArg(c)})],
++  ${c.cacheKey}_UPDATED: (${scopeParam(c) || '_?: string'}, ${id}?: string) => [
++    CACHE.${c.cacheKey}(${scopeArg(c)}),
++    ...(${id} ? [CACHE.${c.cacheKey}(${call(scopeArg(c) || 'undefined', id)})] : []),
++  ],
++  ${c.cacheKey}_${c.soft ? 'REMOVED' : 'DELETED'}: (${scopeParam(c) || '_?: string'}, ${id}?: string) => [
++    CACHE.${c.cacheKey}(${scopeArg(c)}),
++    ...(${id} ? [CACHE.${c.cacheKey}(${call(scopeArg(c) || 'undefined', id)})] : []),
++  ],
++}
++`.replace(/\(_\?: string, /g, '(_scope?: string, ')
++
++  out['types.ts'] = `export * from './generated.types'
++
++import type { Prisma } from '@/generated/prisma/client'
++
++export type Create${P}Data = Pick<\n  Prisma.${P}UncheckedCreateInput,\n  ${c.fields.length > 3 ? picks.split(' | ').map((x) => `| ${x}`).join('\n  ') : picks}\n>
++export type Update${P}Data = Partial<Create${P}Data>
++`
++  out['generated.types.ts'] = `// AUTO-GENERATED — ne pas éditer. Régénérer : bun run generate:types ${c.kebab}\nexport {}\n`
++
++  out['validation.ts'] = `import * as v from 'valibot'
++${enums.length ? `import { ${enums.join(', ')} } from '@/generated/prisma/browser'\n` : ''}import { validateWithId } from '@/utils/server/validation'
++import type { Create${P}Data } from './types'
++
++export const create${P}Schema = v.object({
++${lines}
++} satisfies Record<keyof Create${P}Data, unknown>)
++
++export type Create${P}Input = v.InferInput<typeof create${P}Schema>
++export type Create${P}Output = v.InferOutput<typeof create${P}Schema>
++
++export const update${P}DataSchema = v.partial(create${P}Schema)
++export const update${P}Schema = validateWithId('${id}', update${P}DataSchema)
++
++export type Update${P}Input = v.InferInput<typeof update${P}Schema>
++export type Update${P}Output = v.InferOutput<typeof update${P}Schema>
++
++export const remove${P}Schema = v.object({
++  ${id}: v.pipe(v.string(), v.uuid('Identifiant invalide')),
++})
++
++export type Remove${P}Input = v.InferInput<typeof remove${P}Schema>
++`
++
++  // ── database ──
++  out['database/index.ts'] = `export * from './${c.kebab}.queries'\nexport * from './${c.kebab}.mutations'\n`
++  out[`database/${c.kebab}.queries.ts`] = `import { cacheLife, cacheTag } from 'next/cache'
++import { CACHE } from '@/cache/server/key'
++import { prisma } from '@/lib/prisma'
++
++const ${c.camel}Select = ${selectConst} as const
++
++export async function get${c.pluralPascal}(${scopeParam(c)}) {
++  'use cache'
++  cacheTag(CACHE.${c.cacheKey}(${scopeArg(c)}))
++  cacheLife(CACHE.${c.cacheKey}.life)
++
++  return prisma.${c.camel}.findMany({
++    where: ${listWhere},
++    select: ${c.camel}Select,
++    orderBy: ${c.orderBy},
++  })
++}
++
++export async function get${P}(${call(`${id}: string`, scopeParam(c))}) {
++  'use cache'
++  cacheTag(CACHE.${c.cacheKey}(${call(scopeArg(c) || 'undefined', id)}))
++  cacheLife(CACHE.${c.cacheKey}.life)
++
++  return prisma.${c.camel}.findFirst({
++    where: ${whereBase()},
++    select: ${c.camel}Select,
++  })
++}
++`.replace(/where: \{ \}/g, 'where: {}')
++
++  out[`database/${c.kebab}.mutations.ts`] = `import { prisma } from '@/lib/prisma'
++import { invalidateEvent } from '@/cache/server/graph'
++import { tryConstraint } from '@/utils/server/prisma'
++import type { Create${P}Output, Update${P}Output } from '../validation'
++
++const ${c.camel}Select = ${selectConst} as const
++
++export async function create${P}(data: Create${P}Output${c.scoped ? ' & { schoolId: string }' : ''}) {
++  const ${c.camel} = await tryConstraint(
++    prisma.${c.camel}.create({ data, select: ${c.camel}Select }),
++  )
++
++  ${inv(c, 'CREATED').replace('schoolId', c.scoped ? 'data.schoolId' : 'schoolId')}
++  return ${c.camel}
++}
++
++export async function update${P}(${call(`${id}: string`, scopeParam(c), `data: Update${P}Output['data']`)}) {
++  const ${c.camel} = await tryConstraint(
++    prisma.${c.camel}.update({
++      where: ${whereBase()},
++      data,
++      select: ${c.camel}Select,
++    }),
++  )
++
++  ${inv(c, 'UPDATED', id)}
++  return ${c.camel}
++}
++
++export async function ${c.soft ? 'remove' : 'delete'}${P}(${call(`${id}: string`, scopeParam(c))}) {
++  ${c.soft
++    ? `await prisma.${c.camel}.update({
++    where: ${whereBase()},
++    data: { deletedAt: new Date() },
++    select: { id: true },
++  })`
++    : `await prisma.${c.camel}.delete({ where: ${whereBase()}, select: { id: true } })`}
++
++  ${inv(c, c.soft ? 'REMOVED' : 'DELETED', id)}
++  return { id: ${id} }
++}
++`
++
++  // ── actions ──
++  const verb = c.soft ? 'remove' : 'delete'
++  out['actions/index.ts'] = `export * from './${c.kebab}.queries'\nexport * from './${c.kebab}.mutations'\n`
++  out[`actions/${c.kebab}.queries.ts`] = `'use server'
++
++import { authAccess } from '@/services/auth'
++import { buildError } from '@/utils/server/error'
++import { get${c.pluralPascal} } from '../database'
++
++export async function get${c.pluralPascal}Action() {
++  const auth = await authAccess(${roles}) // TODO: { permission: ... } si l'accès est fin
++  if (!auth.data) return { error: auth.error }
++
++  try {
++    return { data: await get${c.pluralPascal}(${c.scoped ? 'auth.data.schoolId' : ''}) }
++  } catch (error) {
++    return buildError(error)
++  }
++}
++`
++  out[`actions/${c.kebab}.mutations.ts`] = `'use server'
++
++import * as v from 'valibot'
++import { authAccess } from '@/services/auth'
++import { logAuditAsync } from '@/services/audit-log/server'
++import { buildError } from '@/utils/server/error'
++import { create${P}, ${verb}${P}, update${P} } from '../database'
++import {
++  create${P}Schema,
++  remove${P}Schema,
++  update${P}Schema,
++  type Create${P}Input,
++  type Remove${P}Input,
++  type Update${P}Input,
++} from '../validation'
++
++export async function create${P}Action(input: Create${P}Input) {
++  const auth = await authAccess(${roles})
++  if (!auth.data) return { error: auth.error }
++
++  const parsed = v.safeParse(create${P}Schema, input)
++  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
++
++  try {
++    return { data: await create${P}(${c.scoped ? '{ ...parsed.output, schoolId: auth.data.schoolId }' : 'parsed.output'}) }
++  } catch (error) {
++    return buildError(error)
++  }
++}
++
++export async function update${P}Action(input: Update${P}Input) {
++  const auth = await authAccess(${roles})
++  if (!auth.data) return { error: auth.error }
++
++  const parsed = v.safeParse(update${P}Schema, input)
++  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
++
++  try {
++    return { data: await update${P}(${call(`parsed.output.${id}`, c.scoped ? 'auth.data.schoolId' : '', 'parsed.output.data')}) }
++  } catch (error) {
++    return buildError(error)
++  }
++}
++
++export async function ${verb}${P}Action(input: Remove${P}Input) {
++  const auth = await authAccess(${roles})
++  if (!auth.data) return { error: auth.error }
++
++  const parsed = v.safeParse(remove${P}Schema, input)
++  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
++
++  try {
++    const data = await ${verb}${P}(${call(`parsed.output.${id}`, c.scoped ? 'auth.data.schoolId' : '')})
++    logAuditAsync({
++      userId: auth.data.user.id,
++      ${c.scoped ? 'schoolId: auth.data.schoolId,\n      ' : ''}action: 'DELETE',
++      resource: '${c.cacheKey}', // TODO: la valeur doit exister dans l'enum Prisma Resource
++      resourceId: data.id,
++    })
++    return { data }
++  } catch (error) {
++    return buildError(error)
++  }
++}
++`
++  return out
++}
+diff --git a/scripts/generate/types/check.ts b/scripts/generate/types/check.ts
+new file mode 100644
+index 0000000..6b8e30e
+--- /dev/null
++++ b/scripts/generate/types/check.ts
+@@ -0,0 +1,190 @@
++// scripts/generate/types/check.ts
++/**
++ * scripts/generate/types/check.ts
++ *
++ * Vérifie que les types inférés `Awaited<ReturnType<...>>` sont définis
++ * uniquement dans `generated.types.ts` — jamais dans database.ts, actions.ts, etc.
++ * (`types.ts` est le barrel manuel : il ne doit contenir que du `export *`
++ * et d'éventuelles surcharges manuelles, jamais un type inféré directement.)
++ *
++ * Non bloquant (exit 0 toujours).
++ *
++ * Usage :
++ *   bun run generate:types-check              # tous les services
++ *   bun run generate:types-check planning     # un service
++ *   bun run generate:types-check course room  # plusieurs
++ */
++
++import * as fs from "node:fs";
++import * as path from "node:path";
++import { resolveServiceDir, toServiceId } from "../utils/services";
++
++const ROOT = process.cwd();
++const SERVICES_ROOT = path.join(ROOT, "src", "services");
++
++// ── Couleurs ANSI ─────────────────────────────────────────────────────────────
++
++const C = { yellow: "\x1b[33m", cyan: "\x1b[36m", dim: "\x1b[2m", bold: "\x1b[1m", reset: "\x1b[0m", green: "\x1b[32m" };
++const yellow = (s: string) => C.yellow + s + C.reset;
++const cyan   = (s: string) => C.cyan   + s + C.reset;
++const dim    = (s: string) => C.dim    + s + C.reset;
++const bold   = (s: string) => C.bold   + s + C.reset;
++const green  = (s: string) => C.green  + s + C.reset;
++
++// ── Types ─────────────────────────────────────────────────────────────────────
++
++interface Violation {
++  service: string;
++  file:    string;
++  line:    number;
++  type:    string; // nom du type exporté (ex: OrgPlanningResources)
++}
++
++// ── Détection ─────────────────────────────────────────────────────────────────
++
++// Capture : export type <Name> = Awaited<ReturnType<...>>
++// ou       export type { ... } re-exports (ignorés, pas de = Awaited)
++const INFERRED_TYPE_RE = /^export\s+type\s+(\w+)\s*=\s*Awaited\s*<\s*ReturnType\s*</gm;
++
++function scanFile(absPath: string, service: string): Violation[] {
++  const content = fs.readFileSync(absPath, "utf8");
++  const fileRel = path.relative(ROOT, absPath).replace(/\\/g, "/");
++  const lines   = content.split("\n");
++  const violations: Violation[] = [];
++
++  let m: RegExpExecArray | null;
++  const re = new RegExp(INFERRED_TYPE_RE.source, "gm");
++  while ((m = re.exec(content)) !== null) {
++    const lineNo = content.slice(0, m.index).split("\n").length;
++    violations.push({ service, file: fileRel, line: lineNo, type: m[1] });
++  }
++
++  return violations;
++}
++
++// ── Parcours des fichiers d'un service ───────────────────────────────────────
++
++const EXCLUDED_FILES = new Set(["generated.types.ts", "index.ts"]);
++const EXCLUDED_DIRS  = new Set([".api", "node_modules", "__tests__"]);
++
++function walkFiles(dir: string): string[] {
++  const results: string[] = [];
++  let entries: string[];
++  try { entries = fs.readdirSync(dir); } catch { return []; }
++
++  for (const name of entries) {
++    if (EXCLUDED_DIRS.has(name)) continue;
++    const full = path.join(dir, name);
++    let stat: fs.Stats;
++    try { stat = fs.statSync(full); } catch { continue; }
++
++    if (stat.isDirectory()) {
++      results.push(...walkFiles(full));
++    } else if (
++      name.endsWith(".ts") &&
++      !name.endsWith(".d.ts") &&
++      !name.endsWith(".test.ts") &&
++      !name.endsWith(".spec.ts") &&
++      !EXCLUDED_FILES.has(name)
++    ) {
++      results.push(full);
++    }
++  }
++  return results;
++}
++
++function collectServiceViolations(serviceAbs: string): Violation[] {
++  const service = toServiceId(serviceAbs);
++  const violations: Violation[] = [];
++
++  for (const f of walkFiles(serviceAbs)) {
++    violations.push(...scanFile(f, service));
++  }
++
++  return violations;
++}
++
++// ── Collecte récursive des services ──────────────────────────────────────────
++
++function isServiceDir(dir: string): boolean {
++  return (
++    fs.existsSync(path.join(dir, "database")) ||
++    fs.existsSync(path.join(dir, "database.ts")) ||
++    fs.existsSync(path.join(dir, "actions")) ||
++    fs.existsSync(path.join(dir, "actions.ts"))
++  );
++}
++
++function walkServices(dir: string): string[] {
++  const services: string[] = [];
++  let entries: string[];
++  try { entries = fs.readdirSync(dir); } catch { return []; }
++
++  for (const name of entries) {
++    if (name.startsWith(".") || name === "node_modules") continue;
++    const full = path.join(dir, name);
++    try { if (!fs.statSync(full).isDirectory()) continue; } catch { continue; }
++    if (isServiceDir(full)) services.push(full);
++    services.push(...walkServices(full));
++  }
++  return services;
++}
++
++// ── Affichage ─────────────────────────────────────────────────────────────────
++
++function print(all: Violation[]) {
++  console.log(`\n${bold("── Inferred Types Placement Check ──────────────────────────────")}`);
++
++  if (!all.length) {
++    console.log(`   ${green("✓")} Tous les Awaited<ReturnType<...>> sont dans generated.types.ts\n`);
++    return;
++  }
++
++  console.log(`   ${yellow("⚠  " + all.length + " violation(s)")} — non bloquant\n`);
++  console.log(dim(`   Règle : export type X = Awaited<ReturnType<...>> appartient à generated.types.ts`));
++  console.log(dim(`   Fix   : npm run generate:types:svc -- <service>\n`));
++
++  const byService = new Map<string, Violation[]>();
++  for (const v of all) {
++    if (!byService.has(v.service)) byService.set(v.service, []);
++    byService.get(v.service)!.push(v);
++  }
++
++  for (const [service, vs] of byService) {
++    console.log(cyan(`[${service}]`));
++    for (const v of vs) {
++      console.log(`  ${yellow("⚠")}  type ${bold(v.type)}`);
++      console.log(`     ${dim(v.file + ":" + v.line)}`);
++      const targetDir = v.service.startsWith("src/") ? v.service : `src/services/${v.service}`;
++      console.log(`     Déplacer vers ${targetDir}/generated.types.ts`);
++    }
++    console.log();
++  }
++}
++
++// ── Point d'entrée ────────────────────────────────────────────────────────────
++
++function main() {
++  const args = process.argv.slice(2).filter((a) => a !== "--all");
++
++  let serviceDirs: string[];
++  if (!args.length) {
++    serviceDirs = walkServices(SERVICES_ROOT);
++  } else {
++    serviceDirs = args.map((a) => resolveServiceDir(a));
++    serviceDirs = serviceDirs.filter((d) => {
++      if (!fs.existsSync(d)) { console.warn(`⚠  Service introuvable : ${d}`); return false; }
++      return true;
++    });
++  }
++
++  const all: Violation[] = [];
++  for (const dir of serviceDirs) {
++    all.push(...collectServiceViolations(dir));
++  }
++
++  print(all);
++  process.exit(0);
++}
++
++main();
+\ No newline at end of file
+diff --git a/scripts/generate/types/types.ts b/scripts/generate/types/types.ts
+new file mode 100644
+index 0000000..f8fc6a2
+--- /dev/null
++++ b/scripts/generate/types/types.ts
+@@ -0,0 +1,263 @@
++// scripts/generate/types/types.ts
++/**
++ * scripts/generate/types/types.ts
++ *
++ * Génère src/services/<service>/generated.types.ts depuis TOUT fichier .ts
++ * de database/ (sauf le barrel index.ts) — queries.ts, mutations.ts, et
++ * toute catégorie optionnelle du skill service-module-pattern (analytics.ts,
++ * rpc.ts, ou une future catégorie non encore inventée). Pas de whitelist de
++ * suffixes à maintenir : le dossier database/ EST le contrat.
++ *
++ * Naming : fnName → export type FnNameDto = Awaited<ReturnType<typeof fn>>
++ * Seules les fonctions `export function` / `export async function` sont
++ * captées — un fichier qui n'exporte que des `const`/helpers/types reste
++ * invisible au générateur, sans avoir besoin de l'exclure explicitement.
++ *
++ * `generated.types.ts` est intégralement régénéré à chaque run (écrasement volontaire).
++ * `types.ts` (barrel public, manuel) n'est JAMAIS écrasé — le script s'assure seulement
++ * qu'il ré-exporte `./generated.types`, sans toucher au reste de son contenu.
++ *
++ * Usage:
++ *   bun run generate:types <service> [<service2> ...]
++ *   bun run generate:types --all
++ *
++ * Exemples:
++ *   bun run generate:types class
++ *   bun run generate:types class group enrollment
++ *   bun run generate:types --all
++ */
++
++import * as fs from "node:fs";
++import * as path from "node:path";
++import { SERVICES_DIR } from "../utils/root";
++import { resolveServiceDir, toServiceId } from "../utils/services";
++
++// Fichiers exclus du scan de database/ — jamais un fichier de fonctions
++// exposées. Le barrel réexporte, il ne définit rien à typer.
++const EXCLUDED_DB_FILES = new Set(["index.ts"]);
++
++function isDbFile(fileName: string, fullPath: string): boolean {
++  if (!fileName.endsWith(".ts")) return false;
++  if (EXCLUDED_DB_FILES.has(fileName)) return false;
++  return fs.statSync(fullPath).isFile();
++}
++
++// ── Extraction des noms de fonctions exportées ────────────────────────────────
++
++function extractExportedFns(filePath: string): string[] {
++  const content = fs.readFileSync(filePath, "utf8");
++  const fns: string[] = [];
++  const re = /^export\s+(?:async\s+)?function\s+(\w+)/gm;
++  let m: RegExpExecArray | null;
++  while ((m = re.exec(content)) !== null) {
++    fns.push(m[1]);
++  }
++  return fns;
++}
++
++// ── Extraction des noms de types déjà exportés dans un fichier (pour détecter les collisions) ──
++
++function extractExportedTypeNames(filePath: string): string[] {
++  if (!fs.existsSync(filePath)) return [];
++  const content = fs.readFileSync(filePath, "utf8");
++  const names: string[] = [];
++  const re = /^export\s+(?:type|interface)\s+(\w+)/gm;
++  let m: RegExpExecArray | null;
++  while ((m = re.exec(content)) !== null) {
++    names.push(m[1]);
++  }
++  return names;
++}
++
++function toPascalCase(s: string): string {
++  return s.charAt(0).toUpperCase() + s.slice(1);
++}
++
++// ── Mise à jour du barrel index.ts (inchangé — pointe toujours vers './types') ──
++
++function ensureTypesExport(indexPath: string): void {
++  if (!fs.existsSync(indexPath)) return;
++  const content = fs.readFileSync(indexPath, "utf8");
++  if (content.includes("from './types'") || content.includes('from "./types"')) return;
++  fs.appendFileSync(indexPath, `export * from './types'\n`, "utf8");
++  console.log(`  ↳ index.ts  — export * from './types' ajouté`);
++}
++
++// ── Mise à jour du barrel manuel types.ts pour ré-exporter generated.types.ts ──
++//
++// types.ts n'est JAMAIS écrasé. On se contente d'y ajouter, si absent,
++// `export * from './generated.types'`. Si une collision de nom est détectée
++// entre un type manuel de types.ts et un DTO généré, on n'ajoute RIEN et on
++// avertit — au dev de trancher manuellement (voir CONTEXT.md).
++
++function ensureGeneratedReExport(serviceDir: string, generatedTypeNames: string[]): void {
++  const typesPath = path.join(serviceDir, "types.ts");
++
++  if (!fs.existsSync(typesPath)) {
++    fs.writeFileSync(typesPath, `export * from './generated.types'\n`, "utf8");
++    console.log(`  ↳ types.ts créé — export * from './generated.types'`);
++    return;
++  }
++
++  const content = fs.readFileSync(typesPath, "utf8");
++  if (content.includes("from './generated.types'") || content.includes('from "./generated.types"')) {
++    return; // déjà en place, rien à faire
++  }
++
++  const manualNames = extractExportedTypeNames(typesPath);
++  const collisions = generatedTypeNames.filter((n) => manualNames.includes(n));
++
++  if (collisions.length) {
++    console.warn(
++      `  ⚠ types.ts : collision de nom avec generated.types.ts — re-export NON ajouté automatiquement`
++    );
++    console.warn(`     Types en conflit : ${collisions.join(", ")}`);
++    console.warn(
++      `     → Renommez le type manuel dans types.ts, OU supprimez-le s'il est devenu redondant,`
++    );
++    console.warn(`       puis ajoutez vous-même : export * from './generated.types'`);
++    return;
++  }
++
++  fs.appendFileSync(typesPath, `\nexport * from './generated.types'\n`, "utf8");
++  console.log(`  ↳ types.ts — export * from './generated.types' ajouté`);
++}
++
++// ── Génération d'un service ───────────────────────────────────────────────────
++
++function generateForService(serviceArg: string): boolean {
++  const serviceDir = resolveServiceDir(serviceArg);
++  const servicePath = toServiceId(serviceDir);
++
++  if (!fs.existsSync(serviceDir)) {
++    console.error(`  ✗ Service introuvable : ${serviceDir}`);
++    return false;
++  }
++
++  const dbDir = path.join(serviceDir, "database");
++  if (!fs.existsSync(dbDir)) {
++    console.log(`  ⚠ ${servicePath} : pas de dossier database/ — skip`);
++    return true;
++  }
++
++  const dbFiles = fs
++    .readdirSync(dbDir)
++    .filter((f) => isDbFile(f, path.join(dbDir, f)));
++
++  if (!dbFiles.length) {
++    console.log(`  ⚠ ${servicePath} : aucun fichier .ts dans database/ (hors index.ts) — skip`);
++    return true;
++  }
++
++  const fns: string[] = [];
++  for (const f of dbFiles) {
++    fns.push(...extractExportedFns(path.join(dbDir, f)));
++  }
++
++  if (!fns.length) {
++    console.log(`  ⚠ ${servicePath} : aucune fonction 'export function' dans database/ — skip`);
++    return true;
++  }
++
++  // Garde-fou : deux fonctions de même nom (ex. dans queries.ts et analytics.ts)
++  // généreraient un type dupliqué — on dédoublonne en gardant la 1ère occurrence
++  // et on avertit, plutôt que d'écrire un fichier invalide.
++  const seen = new Set<string>();
++  const dupes: string[] = [];
++  const uniqueFns = fns.filter((fn) => {
++    if (seen.has(fn)) {
++      dupes.push(fn);
++      return false;
++    }
++    seen.add(fn);
++    return true;
++  });
++  if (dupes.length) {
++    console.warn(
++      `  ⚠ ${servicePath} : fonction(s) exportée(s) en double dans database/ — ignorée(s) après la 1ère occurrence : ${dupes.join(", ")}`
++    );
++  }
++
++  const generatedTypeNames = uniqueFns.map((fn) => `${toPascalCase(fn)}Dto`);
++
++  const lines = [
++    `// ⚠ Fichier généré automatiquement — NE PAS ÉDITER À LA MAIN`,
++    `// Régénérer : bun run generate:types ${servicePath}`,
++    `// Pour surcharger un type, définissez-le dans ./types.ts (jamais écrasé).`,
++    "",
++    `import type { ${uniqueFns.join(", ")} } from './database'`,
++    "",
++    ...uniqueFns.map(
++      (fn) =>
++        `export type ${toPascalCase(fn)}Dto = Awaited<ReturnType<typeof ${fn}>>`
++    ),
++    "",
++  ];
++
++  const outputPath = path.join(serviceDir, "generated.types.ts");
++  fs.writeFileSync(outputPath, lines.join("\n"), "utf8");
++
++  const typeNames = generatedTypeNames.join(", ");
++  console.log(`  ✓ ${servicePath}/generated.types.ts  (${typeNames})`);
++
++  ensureGeneratedReExport(serviceDir, generatedTypeNames);
++  ensureTypesExport(path.join(serviceDir, "index.ts"));
++  return true;
++}
++
++// ── Découverte automatique ────────────────────────────────────────────────────
++
++function collectEligibleServices(dir: string, base = ""): string[] {
++  const results: string[] = [];
++
++  for (const entry of fs.readdirSync(dir)) {
++    if (entry.startsWith(".") || entry === "node_modules") continue;
++    const fullPath = path.join(dir, entry);
++    if (!fs.statSync(fullPath).isDirectory()) continue;
++
++    const servicePath = base ? `${base}/${entry}` : entry;
++    const dbDir = path.join(fullPath, "database");
++    const hasDbFiles =
++      fs.existsSync(dbDir) &&
++      fs.readdirSync(dbDir).some((f) => isDbFile(f, path.join(dbDir, f)));
++
++    if (hasDbFiles) results.push(servicePath);
++
++    results.push(...collectEligibleServices(fullPath, servicePath));
++  }
++
++  return results;
++}
++
++// ── Point d'entrée ────────────────────────────────────────────────────────────
++
++function main(): void {
++  const args = process.argv.slice(2);
++
++  if (!args.length) {
++    console.error(
++      "Usage: bun run generate:types <service> [...] | --all"
++    );
++    process.exit(1);
++  }
++
++  const services =
++    args[0] === "--all" ? collectEligibleServices(SERVICES_DIR) : args;
++
++  if (!services.length) {
++    console.log("Aucun service éligible trouvé.");
++    return;
++  }
++
++  console.log(`\ntypes  ${services.length} service(s)\n`);
++
++  let ok = true;
++  for (const svc of services) {
++    ok = generateForService(svc) && ok;
++  }
++
++  if (!ok) process.exit(1);
++  console.log("\n✓ Génération terminée");
++}
++
++main();
+\ No newline at end of file
+diff --git a/scripts/generate/utils/prisma-schema.ts b/scripts/generate/utils/prisma-schema.ts
+new file mode 100644
+index 0000000..9b84014
+--- /dev/null
++++ b/scripts/generate/utils/prisma-schema.ts
+@@ -0,0 +1,70 @@
++// scripts/generate/utils/prisma-schema.ts
++// Lecture minimale des fichiers prisma/schemas/*.prisma (modèles + enums) pour pré-remplir
++// un service. Pas un vrai parseur Prisma : suffisant pour des champs scalaires déclarés sur une ligne.
++import fs from 'node:fs'
++import path from 'node:path'
++
++export interface PrismaField {
++  name: string
++  type: string
++  optional: boolean
++  list: boolean
++  attrs: string
++  isRelation: boolean
++  isEnum: boolean
++}
++export interface PrismaUnique { fields: string[]; map?: string }
++export interface PrismaModel { name: string; fields: PrismaField[]; uniques: PrismaUnique[] }
++export interface PrismaSchema { models: Map<string, PrismaModel>; enums: Set<string> }
++
++const SCALARS = new Set(['String', 'Int', 'BigInt', 'Float', 'Decimal', 'Boolean', 'DateTime', 'Json', 'Bytes'])
++
++export function loadPrismaSchema(dir = path.join(process.cwd(), 'prisma', 'schemas')): PrismaSchema {
++  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.prisma')).sort() : []
++  return parsePrismaSources(files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')))
++}
++
++export function parsePrismaSources(sources: string[]): PrismaSchema {
++  const models = new Map<string, PrismaModel>()
++  const enums = new Set<string>()
++
++  for (const src of sources) for (const m of src.matchAll(/^enum\s+(\w+)\s*\{/gm)) enums.add(m[1])
++  const modelNames = new Set<string>()
++  for (const src of sources) for (const m of src.matchAll(/^model\s+(\w+)\s*\{/gm)) modelNames.add(m[1])
++
++  for (const src of sources) {
++    for (const m of src.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)) {
++      const fields: PrismaField[] = []
++      const uniques: PrismaUnique[] = []
++      for (const raw of m[2].split('\n')) {
++        const line = raw.replace(/\/\/.*$/, '').trim()
++        if (line.startsWith('@@unique')) {
++          const list = /\[([^\]]+)\]/.exec(line)?.[1]
++          if (list) uniques.push({ fields: list.split(',').map((x) => x.trim()), map: /map:\s*"([^"]+)"/.exec(line)?.[1] })
++          continue
++        }
++        if (!line || line.startsWith('@@')) continue
++        const f = /^(\w+)\s+(\w+)(\[\])?(\?)?\s*(.*)$/.exec(line)
++        if (!f) continue
++        const [, name, type, list, opt, attrs] = f
++        fields.push({
++          name, type, optional: !!opt, list: !!list, attrs,
++          isRelation: modelNames.has(type), isEnum: enums.has(type),
++        })
++      }
++      models.set(m[1], { name: m[1], fields, uniques })
++    }
++  }
++  return { models, enums }
++}
++
++const SYSTEM_FIELDS = new Set(['id', 'schoolId', 'createdAt', 'updatedAt', 'deletedAt'])
++
++/** Champs scalaires/enum saisissables à la création (hors id, tenant, horodatages). */
++export function writableFields(model: PrismaModel): PrismaField[] {
++  return model.fields.filter(
++    (f) => !f.isRelation && !f.list && !SYSTEM_FIELDS.has(f.name) && !f.attrs.includes('@updatedAt') &&
++      (SCALARS.has(f.type) || f.isEnum),
++  )
++}
++export const hasField = (model: PrismaModel, name: string) => model.fields.some((f) => f.name === name)
+diff --git a/scripts/generate/utils/root.ts b/scripts/generate/utils/root.ts
+new file mode 100644
+index 0000000..bf9ebc8
+--- /dev/null
++++ b/scripts/generate/utils/root.ts
+@@ -0,0 +1,18 @@
++// scripts/generate/utils/root.ts
++// Racine du projet = dossier courant. Les scripts se lancent depuis la racine
++// (`bun run generate:...`) : pas de import.meta.url (le projet n'est pas en "type": "module").
++import path from 'node:path'
++
++export const ROOT = process.cwd()
++export const SRC_DIR = path.join(ROOT, 'src')
++export const SERVICES_DIR = path.join(SRC_DIR, 'services')
++
++export const toPosix = (p: string) => p.replace(/\\/g, '/')
++export const relPath = (abs: string) => toPosix(path.relative(ROOT, abs))
++
++const C = { y: '\x1b[33m', c: '\x1b[36m', d: '\x1b[2m', b: '\x1b[1m', g: '\x1b[32m', r: '\x1b[0m' }
++export const yellow = (s: string) => C.y + s + C.r
++export const cyan = (s: string) => C.c + s + C.r
++export const dim = (s: string) => C.d + s + C.r
++export const bold = (s: string) => C.b + s + C.r
++export const green = (s: string) => C.g + s + C.r
+diff --git a/scripts/generate/utils/services.ts b/scripts/generate/utils/services.ts
+new file mode 100644
+index 0000000..db56bcd
+--- /dev/null
++++ b/scripts/generate/utils/services.ts
+@@ -0,0 +1,68 @@
++// scripts/generate/utils/services.ts
++// Localisation des services : argument CLI → dossier, dossier → id canonique, découverte.
++// Un service de src/services/ s'identifie par son chemin relatif à cette racine ("academic-year").
++// Un argument commençant par "src/" est pris tel quel.
++import fs from 'node:fs'
++import path from 'node:path'
++import { ROOT, SERVICES_DIR, SRC_DIR, toPosix } from './root'
++
++export function resolveServiceDir(arg: string): string {
++  const a = toPosix(arg).replace(/\/+$/, '')
++  return a.startsWith('src/') ? path.join(ROOT, a) : path.join(SERVICES_DIR, a)
++}
++
++export function toServiceId(serviceAbs: string): string {
++  const rel = toPosix(path.relative(SERVICES_DIR, serviceAbs))
++  return rel.startsWith('..') ? toPosix(path.relative(ROOT, serviceAbs)) : rel
++}
++
++/** Un service = dossier contenant database/ ou actions/ (jamais database.ts / actions.ts). */
++export function isServiceDir(dir: string): boolean {
++  return fs.existsSync(path.join(dir, 'database')) || fs.existsSync(path.join(dir, 'actions'))
++}
++
++export function collectServiceDirs(root = SERVICES_DIR): string[] {
++  const out: string[] = []
++  let entries: string[]
++  try { entries = fs.readdirSync(root) } catch { return out }
++  for (const name of entries) {
++    if (name.startsWith('.') || name === 'node_modules') continue
++    const full = path.join(root, name)
++    if (!fs.statSync(full).isDirectory()) continue
++    if (isServiceDir(full)) out.push(full)
++    out.push(...collectServiceDirs(full))
++  }
++  return out
++}
++
++/** Services demandés en argument (ou tous si aucun / --all). */
++export function pickServiceDirs(args: string[]): string[] {
++  const names = args.filter((a) => !a.startsWith('--'))
++  if (!names.length || args.includes('--all')) return collectServiceDirs()
++  return names.map(resolveServiceDir).filter((d) => {
++    if (fs.existsSync(d)) return true
++    console.warn(`⚠ Service introuvable : ${d}`)
++    return false
++  })
++}
++
++/** Tous les dossiers .api/ indexés sous src/. */
++export function findServiceApis(): Array<{ servicePath: string; apiDir: string; indexPath: string }> {
++  const results: Array<{ servicePath: string; apiDir: string; indexPath: string }> = []
++  const walk = (dir: string) => {
++    let names: string[]
++    try { names = fs.readdirSync(dir) } catch { return }
++    for (const name of names) {
++      const full = path.join(dir, name)
++      let isDir = false
++      try { isDir = fs.statSync(full).isDirectory() } catch { continue }
++      if (!isDir || name === 'node_modules') continue
++      if (name === '.api') {
++        const indexPath = path.join(full, 'index.json')
++        if (fs.existsSync(indexPath)) results.push({ servicePath: toServiceId(dir), apiDir: full, indexPath })
++      } else walk(full)
++    }
++  }
++  walk(SRC_DIR)
++  return results
++}
+diff --git a/tests/generateDb.test.ts b/tests/generateDb.test.ts
+new file mode 100644
+index 0000000..5167aeb
+--- /dev/null
++++ b/tests/generateDb.test.ts
+@@ -0,0 +1,55 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { deriveConstraintNames } from '../scripts/generate/db/constraints-schema.ts'
++import { renderConstraintsModule } from '../scripts/generate/db/constraints-render.ts'
++import { toConstantCase, toKeyedNames } from '../scripts/generate/db/render.ts'
++import { parsePrismaSources, writableFields } from '../scripts/generate/utils/prisma-schema.ts'
++
++const SCHEMA = `
++enum Status { OPEN CLOSED }
++model Room {
++  id        String   @id @default(uuid()) @db.Uuid
++  schoolId  String   @db.Uuid
++  name      String
++  code      String   @unique
++  status    Status   @default(OPEN)
++  deletedAt DateTime?
++  school    School   @relation(fields: [schoolId], references: [id])
++  slots     Slot[]
++  @@unique([schoolId, name])
++  @@unique([id, schoolId], map: "room_tenant_key")
++}
++model School {
++  id String @id
++}
++model Slot {
++  id String @id
++  roomId String
++  schoolId String
++  room Room @relation(fields: [roomId, schoolId], references: [id, schoolId])
++}
++`
++
++test('toConstantCase / toKeyedNames', () => {
++  assert.equal(toConstantCase('AcademicYear_schoolId_name_key'), 'ACADEMIC_YEAR_SCHOOL_ID_NAME_KEY')
++  assert.deepEqual(toKeyedNames(['a_key', 'a_key']), { A_KEY: 'a_key' })
++  assert.throws(() => toKeyedNames(['a-b', 'a_b']), /Collision/)
++})
++
++test('deriveConstraintNames suit les conventions Prisma', () => {
++  const { uniques, foreignKeys } = deriveConstraintNames(parsePrismaSources([SCHEMA]))
++  assert.deepEqual(uniques.sort(), ['Room_code_key', 'Room_schoolId_name_key', 'room_tenant_key'])
++  assert.deepEqual(foreignKeys.sort(), ['Room_schoolId_fkey', 'Slot_roomId_schoolId_fkey'])
++})
++
++test('renderConstraintsModule émet un module trié et référençable', () => {
++  const out = renderConstraintsModule({ uniques: ['b_key', 'a_key'], foreignKeys: [] }, 'test')
++  assert.ok(out.indexOf('"A_KEY"') < out.indexOf('"B_KEY"'))
++  assert.ok(out.includes('"FOREIGN_KEYS": {}'))
++  assert.ok(out.endsWith('\n'))
++})
++
++test('writableFields exclut id, tenant, horodatages et relations', () => {
++  const room = parsePrismaSources([SCHEMA]).models.get('Room')!
++  assert.deepEqual(writableFields(room).map((f) => f.name), ['name', 'code', 'status'])
++})
