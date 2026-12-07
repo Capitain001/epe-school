@@ -27,6 +27,7 @@
     "test:personnel-functions": "node --experimental-strip-types --test tests/personnelFunctions.test.ts",
     "test:structure-rules": "node --experimental-strip-types --test tests/structureRules.test.ts",
     "test:academic-year": "node --experimental-strip-types --test tests/academicYear.test.ts",
+    "test:student-policy": "node --experimental-strip-types --test tests/studentPolicy.test.ts",
     "test:auth-rules": "bun run test:attendance-rules && bun run test:invitation-rules && bun run test:post-auth-redirect && bun run test:personnel-functions",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",

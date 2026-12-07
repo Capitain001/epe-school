@@ -19,10 +19,10 @@ export default function StructurePage() {
         description="Configurez l’organisation pédagogique, dans cet ordre : année, périodes, niveaux, matières, salles, classes."
         back={{ href: '/dashboard', label: 'Retour au tableau de bord' }}
       >
-        <ul className="mt-8 grid gap-3">
+        <ul className="mt-8 divide-y divide-border border-y border-border">
           {SECTIONS.map((section, index) => (
             <li key={section.href}>
-              <Link href={section.href} className="block rounded-sm border border-border p-4 hover:bg-muted">
+              <Link href={section.href} className="block px-1 py-4 hover:bg-muted">
                 <span className="font-medium text-foreground">
                   {index + 1}. {section.title}
                 </span>

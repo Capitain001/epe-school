@@ -28,9 +28,9 @@ async function MembersContent() {
       {members.length === 0 ? (
         <p className="mt-8 text-sm text-muted-foreground">Aucun membre PERSONNEL actif.</p>
       ) : (
-        <ul className="mt-8 grid gap-5">
+        <ul className="mt-8 divide-y divide-border border-y border-border">
           {members.map((member) => (
-            <li key={member.id} className="grid gap-4 rounded-sm border border-border p-5 sm:grid-cols-2">
+            <li key={member.id} className="grid gap-4 py-5 sm:grid-cols-2">
               <div>
                 <h2 className="font-medium text-foreground">
                   {[member.firstName, member.lastName].filter(Boolean).join(' ') || member.email}

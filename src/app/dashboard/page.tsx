@@ -33,6 +33,9 @@ async function DashboardContent() {
           <Link href="/structure" className="inline-block text-sm underline underline-offset-4">
             Structure de l’école
           </Link>
+          <Link href="/students" className="inline-block text-sm underline underline-offset-4">
+            Élèves
+          </Link>
         </div>
       )}
     </>

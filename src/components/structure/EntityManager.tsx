@@ -141,7 +141,7 @@ export default function EntityManager<T extends { id: string }>({
       </div>
 
       <form
-        className="mt-4 grid gap-5 rounded-sm border border-border p-5 sm:grid-cols-2"
+        className="mt-4 grid gap-5 sm:grid-cols-2"
         onSubmit={(event) => {
           event.preventDefault()
           void run('create', () => onCreate(values), () => setValues(emptyValues(fields)))
@@ -165,14 +165,14 @@ export default function EntityManager<T extends { id: string }>({
       </form>
 
       {items.length === 0 ? (
-        <p className="mt-4 text-sm text-muted-foreground">{emptyText}</p>
+        <p className="mt-8 text-sm text-muted-foreground">{emptyText}</p>
       ) : (
-        <ul className="mt-4 grid gap-3">
+        <ul className="mt-8 divide-y divide-border border-y border-border">
           {items.map((item) => {
             const { title: itemTitle, subtitle } = describe(item)
             if (editingId === item.id) {
               return (
-                <li key={item.id} className="rounded-sm border border-border p-4">
+                <li key={item.id} className="py-4">
                   <form
                     className="grid gap-4 sm:grid-cols-2"
                     onSubmit={(event) => {
@@ -202,7 +202,7 @@ export default function EntityManager<T extends { id: string }>({
               )
             }
             return (
-              <li key={item.id} className="flex flex-col gap-3 rounded-sm border border-border p-4 sm:flex-row sm:items-center sm:justify-between">
+              <li key={item.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h3 className="font-medium text-foreground">{itemTitle}</h3>
                   {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
