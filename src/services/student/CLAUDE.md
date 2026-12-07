@@ -18,6 +18,6 @@ Service du modèle `Student` — norme : skills/service-module-pattern/SKILL.md.
 
 ## Règles propres au service
 - Le matricule est généré à l’admission (`policy.ts` + `createStudent`), jamais saisi ni modifiable ; unicité (schoolId, matricule), réessai sur conflit.
-- `getStudents` inclut l’inscription ACTIVE : les événements `ENROLLMENT_*` doivent invalider `CACHE.STUDENT`.
+- `getStudents` inclut l’inscription courante (`CURRENT_ENROLLMENT` : sans `leftAt`) : les événements `ENROLLMENT_*` invalident `CACHE.STUDENT` (liste + détail) — voir `enrollment/cache.ts`.
 - Hors v1 : `medicalInfo`, `emergencyContact`, `userId` (compte élève).
 - Suppression = soft delete, auditée.

@@ -1,6 +1,7 @@
 import { cacheLife, cacheTag } from 'next/cache'
 import { CACHE } from '@/cache/server/key'
 import { prisma } from '@/lib/prisma'
+import { CURRENT_ENROLLMENT } from '@/services/enrollment/scope'
 
 const studentSelect = {
   id: true,
@@ -11,9 +12,9 @@ const studentSelect = {
   dateOfBirth: true,
   birthPlace: true,
   status: true,
-  // Inscription en cours (une seule ACTIVE par élève) — invalidée par les événements ENROLLMENT_*.
+  // Inscription en cours (sans date de sortie ; une seule par élève et par année) — invalidée par les événements ENROLLMENT_*.
   enrollments: {
-    where: { status: 'ACTIVE', deletedAt: null },
+    where: CURRENT_ENROLLMENT,
     select: { id: true, classroom: { select: { id: true, name: true } } },
     take: 1,
   },

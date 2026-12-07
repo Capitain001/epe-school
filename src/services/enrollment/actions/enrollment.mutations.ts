@@ -1,0 +1,73 @@
+'use server'
+
+import * as v from 'valibot'
+import { authAccess } from '@/services/auth'
+import { logAuditAsync } from '@/services/audit-log/server'
+import { buildError } from '@/utils/server/error'
+import { changeEnrollmentClass, createEnrollment, withdrawEnrollment } from '../database'
+import {
+  changeEnrollmentClassSchema,
+  createEnrollmentSchema,
+  withdrawEnrollmentSchema,
+  type ChangeEnrollmentClassInput,
+  type CreateEnrollmentInput,
+  type WithdrawEnrollmentInput,
+} from '../validation'
+
+export async function createEnrollmentAction(input: CreateEnrollmentInput) {
+  const auth = await authAccess({ permission: { resource: 'ENROLLMENT', action: 'CREATE' } })
+  if (!auth.data) return { error: auth.error }
+
+  const parsed = v.safeParse(createEnrollmentSchema, input)
+  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+
+  try {
+    return { data: await createEnrollment({ ...parsed.output, schoolId: auth.data.schoolId }) }
+  } catch (error) {
+    return buildError(error)
+  }
+}
+
+export async function changeEnrollmentClassAction(input: ChangeEnrollmentClassInput) {
+  const auth = await authAccess({ permission: { resource: 'ENROLLMENT', action: 'UPDATE' } })
+  if (!auth.data) return { error: auth.error }
+
+  const parsed = v.safeParse(changeEnrollmentClassSchema, input)
+  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+
+  try {
+    const data = await changeEnrollmentClass(parsed.output.enrollmentId, auth.data.schoolId, parsed.output.data.classroomId)
+    logAuditAsync({
+      userId: auth.data.user.id,
+      schoolId: auth.data.schoolId,
+      action: 'UPDATE',
+      resource: 'ENROLLMENT',
+      resourceId: data.id,
+    })
+    return { data }
+  } catch (error) {
+    return buildError(error)
+  }
+}
+
+export async function withdrawEnrollmentAction(input: WithdrawEnrollmentInput) {
+  const auth = await authAccess({ permission: { resource: 'ENROLLMENT', action: 'UPDATE' } })
+  if (!auth.data) return { error: auth.error }
+
+  const parsed = v.safeParse(withdrawEnrollmentSchema, input)
+  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+
+  try {
+    const data = await withdrawEnrollment(parsed.output.enrollmentId, auth.data.schoolId)
+    logAuditAsync({
+      userId: auth.data.user.id,
+      schoolId: auth.data.schoolId,
+      action: 'UPDATE',
+      resource: 'ENROLLMENT',
+      resourceId: data.id,
+    })
+    return { data }
+  } catch (error) {
+    return buildError(error)
+  }
+}

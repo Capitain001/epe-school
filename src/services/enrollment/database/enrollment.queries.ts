@@ -1,4 +1,45 @@
+import { cacheLife, cacheTag } from 'next/cache'
+import { CACHE } from '@/cache/server/key'
 import { prisma } from '@/lib/prisma'
+import { CURRENT_ENROLLMENT } from '../scope'
+
+const enrollmentSelect = {
+  id: true,
+  studentId: true,
+  classroomId: true,
+  status: true,
+  isRepeater: true,
+  enrolledAt: true,
+  leftAt: true,
+  student: { select: { id: true, firstName: true, lastName: true, matricule: true } },
+  classroom: { select: { id: true, name: true, academicYearId: true } },
+} as const
+
+/** Inscriptions de l'école, filtrables par classe. Historique inclus (sorties comprises) : filtrer sur `leftAt` pour le courant. */
+export async function getEnrollments(schoolId: string, classroomId?: string) {
+  'use cache'
+  cacheTag(CACHE.ENROLLMENT(schoolId))
+  cacheLife(CACHE.ENROLLMENT.life)
+
+  return prisma.enrollment.findMany({
+    where: { schoolId, deletedAt: null, ...(classroomId ? { classroomId } : {}) },
+    select: enrollmentSelect,
+    orderBy: [{ enrolledAt: 'desc' }],
+  })
+}
+
+export async function getEnrollment(enrollmentId: string, schoolId: string) {
+  'use cache'
+  cacheTag(CACHE.ENROLLMENT(schoolId, enrollmentId))
+  cacheLife(CACHE.ENROLLMENT.life)
+
+  return prisma.enrollment.findFirst({
+    where: { id: enrollmentId, schoolId, deletedAt: null },
+    select: enrollmentSelect,
+  })
+}
+
+// ── Lectures du moteur d'appel (inchangées) ──
 
 export async function getEnrollmentForAttendance(schoolId: string, enrollmentId: string) {
   return prisma.enrollment.findFirst({
@@ -9,7 +50,7 @@ export async function getEnrollmentForAttendance(schoolId: string, enrollmentId:
 
 export async function getActiveEnrollmentsByClassrooms(schoolId: string, classroomIds: string[]) {
   return prisma.enrollment.findMany({
-    where: { schoolId, classroomId: { in: classroomIds }, status: 'ACTIVE', deletedAt: null },
+    where: { schoolId, classroomId: { in: classroomIds }, ...CURRENT_ENROLLMENT },
     select: {
       id: true, classroomId: true,
       student: { select: { firstName: true, lastName: true, matricule: true } },

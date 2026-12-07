@@ -1,6 +1,7 @@
 import { cacheLife, cacheTag } from 'next/cache'
 import { CACHE } from '@/cache/server/key'
 import { prisma } from '@/lib/prisma'
+import { CURRENT_ENROLLMENT } from '@/services/enrollment/scope'
 
 const classroomSelect = {
   id: true,
@@ -12,7 +13,8 @@ const classroomSelect = {
   maxStudents: true,
   gradeLevel: { select: { id: true, name: true } },
   series: { select: { id: true, name: true } },
-  _count: { select: { enrollments: true } },
+  // Effectif = inscriptions en cours (les ENROLLMENT_* invalident CACHE.CLASSROOM).
+  _count: { select: { enrollments: { where: CURRENT_ENROLLMENT } } },
 } as const
 
 export async function getClassrooms(schoolId: string, academicYearId?: string) {

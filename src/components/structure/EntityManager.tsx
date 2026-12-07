@@ -2,8 +2,10 @@
 
 // Liste + formulaire d'ajout + modification en ligne + suppression, pour une entité de structure.
 // Les pages passent les actions serveur ; les conversions formulaire → entrée vivent dans le wrapper client.
+import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useId, useState, useTransition, type ReactNode } from 'react'
+import { useId, useMemo, useState, useTransition, type ReactNode } from 'react'
+import { BUTTON_OUTLINE, BUTTON_PRIMARY, EmptyState, IconButton, INPUT, Table, Td, Th } from '@/components/app/ui'
 import { Field, FormError } from '@/components/auth/Field'
 import type { Values } from './values'
 
@@ -22,8 +24,15 @@ export type FieldSpec = {
 
 type ActionResult = { error?: string } | { data: unknown }
 
+export type Column<T> = { header: string; cell: (item: T) => ReactNode; className?: string }
+
+type Mode = { kind: 'create' } | { kind: 'edit'; id: string } | null
+
 type Props<T extends { id: string }> = {
   title: string
+  heading?: boolean // affiche `title` comme titre de section (pages à plusieurs listes)
+  searchable?: boolean // champ de recherche client (true par défaut)
+  columns?: Column<T>[] // à défaut : titre + détail issus de `describe`
   singular: string // « une matière »
   emptyText: string
   items: T[]
@@ -36,10 +45,7 @@ type Props<T extends { id: string }> = {
   rowExtra?: (item: T) => ReactNode
 }
 
-const BUTTON =
-  'inline-flex h-9 items-center justify-center rounded-xs border border-border px-3 text-sm font-medium text-foreground disabled:pointer-events-none disabled:opacity-50'
-const PRIMARY =
-  'inline-flex h-10 items-center justify-center rounded-xs bg-foreground px-4 text-sm font-medium text-background disabled:pointer-events-none disabled:opacity-50'
+const FORM_BUTTON = 'h-10 px-4'
 
 const emptyValues = (fields: FieldSpec[]): Values => Object.fromEntries(fields.map((f) => [f.name, '']))
 
@@ -56,7 +62,7 @@ function FieldInput({ spec, id, value, onChange }: { spec: FieldSpec; id: string
           value={value}
           required={spec.required}
           onChange={(event) => onChange(event.target.value)}
-          className="h-10 w-full rounded-xs border border-border bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={`${INPUT} h-10`}
         >
           <option value="">{spec.emptyLabel ?? 'Choisir…'}</option>
           {spec.options?.map((option) => (
@@ -93,6 +99,9 @@ function FieldInput({ spec, id, value, onChange }: { spec: FieldSpec; id: string
 
 export default function EntityManager<T extends { id: string }>({
   title,
+  heading = false,
+  searchable = true,
+  columns,
   singular,
   emptyText,
   items,
@@ -106,9 +115,9 @@ export default function EntityManager<T extends { id: string }>({
 }: Props<T>) {
   const router = useRouter()
   const uid = useId()
+  const [mode, setMode] = useState<Mode>(null)
   const [values, setValues] = useState<Values>(() => emptyValues(fields))
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [editValues, setEditValues] = useState<Values>({})
+  const [query, setQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [, startTransition] = useTransition()
@@ -131,113 +140,157 @@ export default function EntityManager<T extends { id: string }>({
     }
   }
 
-  const editableFields = fields.filter((f) => !f.createOnly)
+  const cols: Column<T>[] = columns ?? [
+    { header: 'Nom', cell: (item) => describe(item).title },
+    { header: 'Détail', cell: (item) => describe(item).subtitle ?? '', className: 'text-muted-foreground' },
+  ]
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    if (!needle) return items
+    return items.filter((item) => {
+      const { title: t, subtitle } = describe(item)
+      return `${t} ${subtitle ?? ''}`.toLowerCase().includes(needle)
+    })
+    // `describe` est recréé à chaque rendu parent : seule la liste et la saisie comptent ici.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, query])
+
+  const formFields = mode?.kind === 'edit' ? fields.filter((f) => !f.createOnly) : fields
+
+  function openCreate() {
+    setError(null)
+    setValues(emptyValues(fields))
+    setMode({ kind: 'create' })
+  }
+
+  function openEdit(item: T) {
+    setError(null)
+    setValues(toValues(item))
+    setMode({ kind: 'edit', id: item.id })
+  }
 
   return (
-    <section className="mt-10">
-      <h2 className="text-lg font-medium text-foreground">{title}</h2>
-      <div className="mt-2">
-        <FormError message={error} />
-      </div>
-
-      <form
-        className="mt-4 grid gap-5 sm:grid-cols-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          void run('create', () => onCreate(values), () => setValues(emptyValues(fields)))
-        }}
-      >
-        <p className="text-sm font-medium text-foreground sm:col-span-2">Ajouter {singular}</p>
-        {fields.map((spec) => (
-          <FieldInput
-            key={spec.name}
-            spec={spec}
-            id={`${uid}-new-${spec.name}`}
-            value={values[spec.name] ?? ''}
-            onChange={(value) => setValues((current) => ({ ...current, [spec.name]: value }))}
-          />
-        ))}
-        <div className="sm:col-span-2">
-          <button type="submit" className={PRIMARY} disabled={busy !== null}>
-            {busy === 'create' ? 'Enregistrement…' : 'Ajouter'}
+    <section className={heading ? 'mt-10 first:mt-8' : 'mt-6'}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {heading ? <h2 className="text-sm font-semibold text-foreground">{title}</h2> : <span />}
+        <div className="flex items-center gap-2">
+          {searchable && items.length > 0 && (
+            <div className="relative">
+              <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Rechercher"
+                aria-label={`Rechercher parmi : ${title}`}
+                className={`${INPUT} w-44 pl-8 sm:w-52`}
+              />
+            </div>
+          )}
+          <button type="button" className={BUTTON_PRIMARY} onClick={openCreate} disabled={mode?.kind === 'create'}>
+            <Plus aria-hidden className="size-4" />
+            Ajouter
           </button>
         </div>
-      </form>
+      </div>
 
-      {items.length === 0 ? (
-        <p className="mt-8 text-sm text-muted-foreground">{emptyText}</p>
-      ) : (
-        <ul className="mt-8 divide-y divide-border border-y border-border">
-          {items.map((item) => {
-            const { title: itemTitle, subtitle } = describe(item)
-            if (editingId === item.id) {
-              return (
-                <li key={item.id} className="py-4">
-                  <form
-                    className="grid gap-4 sm:grid-cols-2"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      void run(item.id, () => onUpdate(item.id, editValues), () => setEditingId(null))
-                    }}
-                  >
-                    {editableFields.map((spec) => (
-                      <FieldInput
-                        key={spec.name}
-                        spec={spec}
-                        id={`${uid}-${item.id}-${spec.name}`}
-                        value={editValues[spec.name] ?? ''}
-                        onChange={(value) => setEditValues((current) => ({ ...current, [spec.name]: value }))}
-                      />
-                    ))}
-                    <div className="flex gap-2 sm:col-span-2">
-                      <button type="submit" className={PRIMARY} disabled={busy !== null}>
-                        {busy === item.id ? 'Enregistrement…' : 'Enregistrer'}
-                      </button>
-                      <button type="button" className={BUTTON} onClick={() => setEditingId(null)}>
-                        Annuler
-                      </button>
-                    </div>
-                  </form>
-                </li>
-              )
-            }
-            return (
-              <li key={item.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h3 className="font-medium text-foreground">{itemTitle}</h3>
-                  {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {rowExtra?.(item)}
-                  <button
-                    type="button"
-                    className={BUTTON}
-                    disabled={busy !== null}
-                    onClick={() => {
-                      setError(null)
-                      setEditValues(toValues(item))
-                      setEditingId(item.id)
-                    }}
-                  >
-                    Modifier
-                  </button>
-                  <button
-                    type="button"
-                    className={BUTTON}
-                    disabled={busy !== null}
-                    onClick={() => {
-                      if (!window.confirm(`Supprimer « ${itemTitle} » ?`)) return
-                      void run(item.id, () => onDelete(item.id), () => {})
-                    }}
-                  >
-                    {busy === item.id ? 'Suppression…' : 'Supprimer'}
-                  </button>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
+      {error && (
+        <div className="mt-4">
+          <FormError message={error} />
+        </div>
       )}
+
+      {mode && (
+        <form
+          className="mt-5 grid gap-5 border-y border-border py-6 sm:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (mode.kind === 'create') {
+              void run('save', () => onCreate(values), () => setMode(null))
+            } else {
+              void run('save', () => onUpdate(mode.id, values), () => setMode(null))
+            }
+          }}
+        >
+          <p className="text-sm font-medium text-foreground sm:col-span-2">
+            {mode.kind === 'create' ? `Ajouter ${singular}` : 'Modifier'}
+          </p>
+          {formFields.map((spec) => (
+            <FieldInput
+              key={spec.name}
+              spec={spec}
+              id={`${uid}-${spec.name}`}
+              value={values[spec.name] ?? ''}
+              onChange={(value) => setValues((current) => ({ ...current, [spec.name]: value }))}
+            />
+          ))}
+          <div className="flex gap-2 sm:col-span-2">
+            <button type="submit" className={`${BUTTON_PRIMARY} ${FORM_BUTTON}`} disabled={busy !== null}>
+              {busy === 'save' ? 'Enregistrement…' : 'Enregistrer'}
+            </button>
+            <button type="button" className={`${BUTTON_OUTLINE} ${FORM_BUTTON}`} onClick={() => setMode(null)}>
+              Annuler
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="mt-5">
+        {items.length === 0 ? (
+          <EmptyState>{emptyText}</EmptyState>
+        ) : visible.length === 0 ? (
+          <EmptyState>Aucun résultat.</EmptyState>
+        ) : (
+          <Table>
+            <thead>
+              <tr>
+                {cols.map((col) => (
+                  <Th key={col.header}>{col.header}</Th>
+                ))}
+                <Th className="w-0 pr-0">
+                  <span className="sr-only">Actions</span>
+                </Th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((item) => {
+                const itemTitle = describe(item).title
+                const rowBusy = busy === item.id
+                return (
+                  <tr key={item.id} className={mode?.kind === 'edit' && mode.id === item.id ? 'bg-muted/50' : undefined}>
+                    {cols.map((col, index) => (
+                      <Td key={col.header} className={`${index === 0 ? 'font-medium' : ''} ${col.className ?? ''}`}>
+                        {col.cell(item)}
+                      </Td>
+                    ))}
+                    <Td className="pr-0">
+                      <div className="flex items-center justify-end gap-1">
+                        {rowExtra?.(item)}
+                        <IconButton label={`Modifier ${itemTitle}`} disabled={busy !== null} onClick={() => openEdit(item)}>
+                          <Pencil aria-hidden className="size-4" />
+                        </IconButton>
+                        <IconButton
+                          label={`Supprimer ${itemTitle}`}
+                          danger
+                          disabled={busy !== null}
+                          aria-busy={rowBusy}
+                          onClick={() => {
+                            if (!window.confirm(`Supprimer « ${itemTitle} » ?`)) return
+                            void run(item.id, () => onDelete(item.id), () => {})
+                          }}
+                        >
+                          <Trash2 aria-hidden className="size-4" />
+                        </IconButton>
+                      </div>
+                    </Td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </Table>
+        )}
+      </div>
     </section>
   )
 }

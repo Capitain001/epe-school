@@ -1,10 +1,11 @@
-import Link from 'next/link'
 import type { ReactNode } from 'react'
+import { PageHeader } from '@/components/app/ui'
 
+// En-tête de page des écrans de gestion. Le conteneur <main> est fourni par le layout (app).
 export function StructureShell({
   title,
   description,
-  back = { href: '/structure', label: 'Structure de l’école' },
+  back,
   children,
 }: {
   title: string
@@ -13,21 +14,17 @@ export function StructureShell({
   children?: ReactNode
 }) {
   return (
-    <main className="mx-auto w-full max-w-3xl px-6 py-10">
-      <Link href={back.href} className="text-sm underline underline-offset-4">
-        {back.label}
-      </Link>
-      <h1 className="mt-6 text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
-      {description && <p className="mt-2 text-sm text-muted-foreground">{description}</p>}
+    <>
+      <PageHeader title={title} description={description} back={back} />
       {children}
-    </main>
+    </>
   )
 }
 
 export function StructureError({ title, message, back }: { title: string; message: string; back?: { href: string; label: string } }) {
   return (
     <StructureShell title={title} back={back}>
-      <p role="alert" className="mt-4 text-sm text-destructive">
+      <p role="alert" className="mt-6 text-sm text-destructive">
         {message}
       </p>
     </StructureShell>
@@ -36,8 +33,8 @@ export function StructureError({ title, message, back }: { title: string; messag
 
 export function StructureLoading() {
   return (
-    <main className="mx-auto w-full max-w-3xl px-6 py-10">
-      <p role="status">Chargement…</p>
-    </main>
+    <p role="status" className="text-sm text-muted-foreground">
+      Chargement…
+    </p>
   )
 }
