@@ -9,12 +9,12 @@
 - Service `academic-year` + page `/academic-years`.
 - Moteur de synchronisation de l'appel (`modules/attendance-sync`, `/api/sync/*`) — sans écran.
 - Générateurs (`docs/cmd/generators.md`), contraintes DB (`CONSTRAINT_ERROR`), données de démo (`bun run seed:demo`).
-- **Lot 1 — couche services** : `term`, `cycle`, `grade-level`, `series`, `subject`, `room`, `classroom`, `class-subject`.
+- **Lot 1 — services** : `term`, `cycle`, `grade-level`, `series`, `subject`, `room`, `classroom`, `class-subject`.
+- **Lot 1b — écrans** : `/structure` (hub), `/structure/terms`, `/structure/levels` (cycles, niveaux, séries), `/structure/subjects`, `/structure/rooms`, `/structure/classes` et `/structure/classes/[classroomId]` (matières, coefficients). Composant générique : `src/components/structure/EntityManager.tsx`.
 
 ## Prochaines étapes
 | # | Lot | Contenu | Dépend de |
 |---|---|---|---|
-| 1b | Structure — écrans | Pages de configuration (années/périodes, cycles/niveaux/séries, matières, salles, classes + matières par classe) | 1 |
 | 2 | Personnes | Services `student`, `guardian`, `guardian-student`, `enrollment`, `teacher`, `teacher-subject` ; pages | 1 |
 | 3 | Appel | Service `timetable-slot` (V2), emploi du temps, écran mobile d'appel branché sur la synchro | 1, 2 |
 | 5 | Notes | `evaluation`, `grade`, verrouillage (`APPROVE`), bulletins | 2 |

@@ -30,6 +30,9 @@ async function DashboardContent() {
           <Link href="/academic-years" className="inline-block text-sm underline underline-offset-4">
             Années scolaires
           </Link>
+          <Link href="/structure" className="inline-block text-sm underline underline-offset-4">
+            Structure de l’école
+          </Link>
         </div>
       )}
     </>
