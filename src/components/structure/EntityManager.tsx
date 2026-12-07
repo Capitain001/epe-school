@@ -6,6 +6,7 @@ import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useId, useMemo, useState, useTransition, type ReactNode } from 'react'
 import { BUTTON_OUTLINE, BUTTON_PRIMARY, EmptyState, IconButton, INPUT, Table, Td, Th } from '@/components/app/ui'
+import ReusableDialog from '@/components/app/ReusableDialog'
 import { Field, FormError } from '@/components/auth/Field'
 import type { Values } from './values'
 
@@ -195,17 +196,24 @@ export default function EntityManager<T extends { id: string }>({
         </div>
       </div>
 
-      {error && (
+      {error && !mode && (
         <div className="mt-4">
           <FormError message={error} />
         </div>
       )}
 
-      {mode && (
+      <ReusableDialog
+        open={mode !== null}
+        title={mode?.kind === 'create' ? `Ajouter ${singular}` : 'Modifier'}
+        onClose={() => setMode(null)}
+        closeDisabled={busy !== null}
+      >
         <form
           className="mt-5 grid gap-5 border-y border-border py-6 sm:grid-cols-2"
           onSubmit={(event) => {
             event.preventDefault()
+            if (!mode) return
+
             if (mode.kind === 'create') {
               void run('save', () => onCreate(values), () => setMode(null))
             } else {
@@ -213,28 +221,36 @@ export default function EntityManager<T extends { id: string }>({
             }
           }}
         >
-          <p className="text-sm font-medium text-foreground sm:col-span-2">
-            {mode.kind === 'create' ? `Ajouter ${singular}` : 'Modifier'}
-          </p>
-          {formFields.map((spec) => (
-            <FieldInput
-              key={spec.name}
-              spec={spec}
-              id={`${uid}-${spec.name}`}
-              value={values[spec.name] ?? ''}
-              onChange={(value) => setValues((current) => ({ ...current, [spec.name]: value }))}
-            />
-          ))}
+          {formFields.map((spec) => {
+            const valueId = `${uid}-${spec.name}`
+            return (
+              <FieldInput
+                key={spec.name}
+                spec={spec}
+                id={valueId}
+                value={values[spec.name] ?? ''}
+                onChange={(value) => setValues((current) => ({ ...current, [spec.name]: value }))}
+              />
+            )
+          })}
+          <div className="sm:col-span-2">
+            <FormError message={error} />
+          </div>
           <div className="flex gap-2 sm:col-span-2">
             <button type="submit" className={`${BUTTON_PRIMARY} ${FORM_BUTTON}`} disabled={busy !== null}>
               {busy === 'save' ? 'Enregistrement…' : 'Enregistrer'}
             </button>
-            <button type="button" className={`${BUTTON_OUTLINE} ${FORM_BUTTON}`} onClick={() => setMode(null)}>
+            <button
+              type="button"
+              className={`${BUTTON_OUTLINE} ${FORM_BUTTON}`}
+              onClick={() => setMode(null)}
+              disabled={busy !== null}
+            >
               Annuler
             </button>
           </div>
         </form>
-      )}
+      </ReusableDialog>
 
       <div className="mt-5">
         {items.length === 0 ? (

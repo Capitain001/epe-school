@@ -78,11 +78,10 @@ export default function Home() {
         <div className="flex items-center gap-4">
           <OfflineIndicator />
           <Link
-            href="/register"
+            href="/login"
             className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xs bg-foreground px-4 text-sm font-medium text-background hover:opacity-85"
           >
-            Créer mon école
-            <ArrowIcon />
+            Se connecter
           </Link>
         </div>
       </header>

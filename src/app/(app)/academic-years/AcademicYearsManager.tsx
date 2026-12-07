@@ -3,6 +3,7 @@
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { BUTTON_OUTLINE, BUTTON_PRIMARY, EmptyState, PageHeader, Table, Td, Th } from '@/components/app/ui'
+import ReusableDialog from '@/components/app/ReusableDialog'
 import { Field, FormError } from '@/components/auth/Field'
 import {
   createAcademicYearAction,
@@ -48,6 +49,11 @@ export default function AcademicYearsManager({
     setError(null)
   }
 
+  function openForm() {
+    setFormOpen(true)
+    setError(null)
+  }
+
   async function createYear(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
@@ -69,7 +75,7 @@ export default function AcademicYearsManager({
       setName('')
       setStartDate('')
       setEndDate('')
-      setFormOpen(false)
+      closeForm()
     } catch {
       setError('Connexion impossible. Réessayez.')
     } finally {
@@ -105,15 +111,19 @@ export default function AcademicYearsManager({
       />
 
       <div className="mt-6 flex justify-end">
-        <button type="button" className={BUTTON_PRIMARY} onClick={() => setFormOpen(true)} disabled={formOpen}>
+        <button type="button" className={BUTTON_PRIMARY} onClick={openForm} disabled={formOpen}>
           <Plus aria-hidden className="size-4" />
           Ajouter
         </button>
       </div>
 
-      {formOpen && (
+      <ReusableDialog
+        open={formOpen}
+        title="Ajouter une année scolaire"
+        onClose={closeForm}
+        closeDisabled={pending}
+      >
         <form onSubmit={createYear} className="mt-5 grid gap-5 border-y border-border py-6 sm:grid-cols-2">
-          <p className="text-sm font-medium text-foreground sm:col-span-2">Ajouter une année</p>
           <div className="sm:col-span-2">
             <Field
               id="name"
@@ -148,12 +158,17 @@ export default function AcademicYearsManager({
             <button type="submit" className={`${BUTTON_PRIMARY} h-10 px-4`} disabled={pending}>
               {pending ? 'Enregistrement…' : 'Enregistrer'}
             </button>
-            <button type="button" className={`${BUTTON_OUTLINE} h-10 px-4`} onClick={closeForm}>
+            <button
+              type="button"
+              className={`${BUTTON_OUTLINE} h-10 px-4`}
+              onClick={closeForm}
+              disabled={pending}
+            >
               Annuler
             </button>
           </div>
         </form>
-      )}
+      </ReusableDialog>
 
       {!formOpen && error && (
         <div className="mt-4">

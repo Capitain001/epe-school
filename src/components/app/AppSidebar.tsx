@@ -1,6 +1,6 @@
 'use client'
 
-import { LogOut, Menu, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState } from 'react'
@@ -18,7 +18,14 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`)
 }
 
-function SidebarContent({ schoolName, user, canManage, onNavigate }: Props & { onNavigate?: () => void }) {
+function SidebarContent({
+  schoolName,
+  user,
+  canManage,
+  onNavigate,
+  collapsed = false,
+  onToggleCollapse,
+}: Props & { onNavigate?: () => void; collapsed?: boolean; onToggleCollapse?: () => void }) {
   const pathname = usePathname()
   const router = useRouter()
   const [leaving, setLeaving] = useState(false)
@@ -33,14 +40,25 @@ function SidebarContent({ schoolName, user, canManage, onNavigate }: Props & { o
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 shrink-0 items-center border-b border-sidebar-border px-4">
-        <span className="truncate text-sm font-semibold text-foreground">{schoolName}</span>
+      <div className={cn('flex h-14 shrink-0 items-center border-b border-sidebar-border', collapsed ? 'justify-center px-2' : 'justify-between px-4')}>
+        <span className={cn('truncate text-sm font-semibold text-foreground', collapsed && 'sr-only')}>{schoolName}</span>
+        {onToggleCollapse && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? 'Développer le menu' : 'Réduire le menu'}
+            title={collapsed ? 'Développer le menu' : 'Réduire le menu'}
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+          >
+            {collapsed ? <ChevronRight aria-hidden className="size-4" /> : <ChevronLeft aria-hidden className="size-4" />}
+          </button>
+        )}
       </div>
 
       <nav aria-label="Navigation principale" className="flex-1 overflow-y-auto px-2 py-3">
         {groups.map((group, index) => (
           <div key={group.label ?? index} className={cn(index > 0 && 'mt-5')}>
-            {group.label && <p className="px-2 pb-1 text-xs text-muted-foreground">{group.label}</p>}
+            {group.label && !collapsed && <p className="px-2 pb-1 text-xs text-muted-foreground">{group.label}</p>}
             <ul className="grid gap-0.5">
               {group.items.map(({ href, label, icon: Icon }) => {
                 const active = isActive(pathname, href)
@@ -50,15 +68,17 @@ function SidebarContent({ schoolName, user, canManage, onNavigate }: Props & { o
                       href={href}
                       onClick={onNavigate}
                       aria-current={active ? 'page' : undefined}
+                      title={collapsed ? label : undefined}
                       className={cn(
-                        'flex h-8 items-center gap-2.5 rounded-xs px-2 text-sm transition-colors',
+                        'flex h-8 items-center rounded-xs text-sm transition-colors',
+                        collapsed ? 'justify-center px-0' : 'gap-2.5 px-2',
                         active
                           ? 'bg-sidebar-accent font-medium text-foreground'
                           : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground',
                       )}
                     >
                       <Icon aria-hidden className="size-4 shrink-0" />
-                      <span className="truncate">{label}</span>
+                      <span className={cn('truncate', collapsed && 'sr-only')}>{label}</span>
                     </Link>
                   </li>
                 )
@@ -68,8 +88,8 @@ function SidebarContent({ schoolName, user, canManage, onNavigate }: Props & { o
         ))}
       </nav>
 
-      <div className="flex shrink-0 items-center gap-2 border-t border-sidebar-border px-4 py-3">
-        <div className="min-w-0 flex-1">
+      <div className={cn('flex shrink-0 items-center border-t border-sidebar-border py-3', collapsed ? 'justify-center px-2' : 'gap-2 px-4')}>
+        <div className={cn('min-w-0 flex-1', collapsed && 'sr-only')}>
           <p className="truncate text-sm font-medium text-foreground">{user.name}</p>
           <p className="truncate text-xs text-muted-foreground">{user.email}</p>
         </div>
@@ -90,12 +110,13 @@ function SidebarContent({ schoolName, user, canManage, onNavigate }: Props & { o
 
 export default function AppSidebar(props: Props) {
   const [open, setOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
 
   return (
     <>
       {/* Desktop : colonne fixe */}
-      <aside className="sticky top-0 hidden h-svh w-60 shrink-0 border-r border-sidebar-border bg-sidebar md:block">
-        <SidebarContent {...props} />
+      <aside className={cn('sticky top-0 hidden h-svh shrink-0 border-r border-sidebar-border bg-sidebar transition-[width] duration-200 md:block', collapsed ? 'w-16' : 'w-60')}>
+        <SidebarContent {...props} collapsed={collapsed} onToggleCollapse={() => setCollapsed((value) => !value)} />
       </aside>
 
       {/* Mobile : barre + tiroir */}

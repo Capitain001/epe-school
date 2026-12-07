@@ -1,9 +1,9 @@
 import { Check } from 'lucide-react'
 import Link from 'next/link'
 import { Suspense } from 'react'
-import { PageHeader } from '@/components/app/ui'
 import { StructureLoading } from '@/components/structure/StructureShell'
 import { authAccess } from '@/services/auth'
+import { getSchoolIdentity } from '@/services/school/server'
 import { getAcademicYearsAction } from '@/services/academic-year'
 import { getClassroomsAction } from '@/services/classroom'
 import { getGradeLevelsAction } from '@/services/grade-level'
@@ -85,10 +85,38 @@ async function DashboardContent() {
   )
 }
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
+  const access = await authAccess()
+  const school = access.data ? await getSchoolIdentity(access.data.schoolId) : null
+  const schoolName = school?.name ?? 'École'
+  const schoolInitial = schoolName.trim().charAt(0).toUpperCase() || 'E'
+
   return (
     <>
-      <PageHeader title="Tableau de bord" description="Vue d’ensemble de l’établissement." />
+      <header className="border-b border-border pb-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-3">
+            {school?.logo ? (
+              <img
+                src={school.logo}
+                alt=""
+                className="size-10 shrink-0 rounded-xs border border-border object-contain"
+              />
+            ) : (
+              <span
+                aria-hidden
+                className="flex size-10 shrink-0 items-center justify-center rounded-xs border border-brand text-base font-semibold text-brand"
+              >
+                {schoolInitial}
+              </span>
+            )}
+            <div className="min-w-0">
+              <h1 className="truncate text-xl font-semibold tracking-tight text-foreground">{schoolName}</h1>
+              <p className="mt-1 text-sm text-muted-foreground">Vue d’ensemble de l’établissement.</p>
+            </div>
+          </div>
+        </div>
+      </header>
       <Suspense fallback={<div className="mt-6"><StructureLoading /></div>}>
         <DashboardContent />
       </Suspense>

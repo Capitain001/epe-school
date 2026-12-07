@@ -10,6 +10,19 @@ import { getActiveSchoolPersonnel } from '@/services/user-school/database/user-s
 import { parsePersonnelAssignableFunctionNames } from '@/services/user-function/policy'
 import MemberFunctionAssignment from './MemberFunctionAssignment'
 
+function getMemberDisplayName(member: {
+  firstName: string | null
+  lastName: string | null
+  email: string
+}) {
+  const email = member.email.trim().toLowerCase()
+
+  return [member.firstName, member.lastName]
+    .map((name) => name?.trim() ?? '')
+    .filter((name) => name && name.toLowerCase() !== email)
+    .join(' ')
+}
+
 async function MembersContent() {
   const access = await authAccess({ roles: ['ADMIN', 'DIRECTOR'] })
   if (!access.data) {
@@ -37,21 +50,25 @@ async function MembersContent() {
         </div>
       ) : (
         <ul className="mt-2 divide-y divide-border border-b border-border">
-          {members.map((member) => (
-            <li key={member.id} className="grid gap-4 py-5 sm:grid-cols-2">
-              <div className="min-w-0">
-                <p className="truncate font-medium text-foreground">
-                  {[member.firstName, member.lastName].filter(Boolean).join(' ') || member.email}
-                </p>
-                <p className="mt-0.5 truncate text-sm text-muted-foreground">{member.email}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{member.roles.join(', ')}</p>
-              </div>
-              <MemberFunctionAssignment
-                userId={member.id}
-                functionNames={parsePersonnelAssignableFunctionNames(member.functionNames) ?? []}
-              />
-            </li>
-          ))}
+          {members.map((member) => {
+            const displayName = getMemberDisplayName(member)
+
+            return (
+              <li key={member.id} className="grid gap-4 py-5 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-foreground">{displayName || member.email}</p>
+                  {displayName && (
+                    <p className="mt-0.5 truncate text-sm text-muted-foreground">{member.email}</p>
+                  )}
+                  <p className="mt-0.5 text-xs text-muted-foreground">{member.roles.join(', ')}</p>
+                </div>
+                <MemberFunctionAssignment
+                  userId={member.id}
+                  functionNames={parsePersonnelAssignableFunctionNames(member.functionNames) ?? []}
+                />
+              </li>
+            )
+          })}
         </ul>
       )}
     </>
