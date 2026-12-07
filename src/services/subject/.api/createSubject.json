@@ -1,0 +1,8 @@
+{
+  "name": "createSubject",
+  "file": "src/services/subject/database/subject.mutations.ts",
+  "sig": "(data: CreateSubjectOutput & { schoolId: string }) => Promise<{ name: string; id: string; code: string | null; isOptional: boolean; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

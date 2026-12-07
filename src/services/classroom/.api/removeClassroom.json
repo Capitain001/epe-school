@@ -1,0 +1,8 @@
+{
+  "name": "removeClassroom",
+  "file": "src/services/classroom/database/classroom.mutations.ts",
+  "sig": "(classroomId: string, schoolId: string) => Promise<{ id: string; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

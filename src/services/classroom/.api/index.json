@@ -1,0 +1,81 @@
+{
+  "service": "classroom",
+  "path": "src/services/classroom/",
+  "claude_md": "./CLAUDE.md",
+  "derived_at": "7800645",
+  "utils_dir": null,
+  "fns": {
+    "createClassroom": {
+      "f": ".api/createClassroom.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "updateClassroom": {
+      "f": ".api/updateClassroom.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "removeClassroom": {
+      "f": ".api/removeClassroom.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "getClassrooms": {
+      "f": ".api/getClassrooms.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "getClassroom": {
+      "f": ".api/getClassroom.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "createClassroomAction": {
+      "f": ".api/createClassroomAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "updateClassroomAction": {
+      "f": ".api/updateClassroomAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "removeClassroomAction": {
+      "f": ".api/removeClassroomAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "getClassroomsAction": {
+      "f": ".api/getClassroomsAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    }
+  },
+  "edges": {
+    "createClassroom": [
+      "createClassroomAction"
+    ],
+    "updateClassroom": [
+      "updateClassroomAction"
+    ],
+    "removeClassroom": [
+      "removeClassroomAction"
+    ],
+    "getClassrooms": [
+      "getClassroomsAction"
+    ],
+    "getClassroom": [
+      "removeClassroomAction"
+    ],
+    "createClassroomAction": [],
+    "updateClassroomAction": [],
+    "removeClassroomAction": [],
+    "getClassroomsAction": [],
+    "logAuditAsync": [
+      "removeClassroomAction"
+    ]
+  },
+  "deps": {
+    "logAuditAsync": "audit-log"
+  }
+}

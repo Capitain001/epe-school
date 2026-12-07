@@ -1,0 +1,11 @@
+{
+  "name": "createGradeLevelAction",
+  "file": "src/services/grade-level/actions/grade-level.mutations.ts",
+  "sig": "(input: CreateGradeLevelInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; order: number; cycleId: string; }; error?: undefined; }>",
+  "calls": [
+    "createGradeLevel"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

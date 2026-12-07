@@ -1,0 +1,79 @@
+{
+  "service": "subject",
+  "path": "src/services/subject/",
+  "claude_md": "./CLAUDE.md",
+  "derived_at": "7800645",
+  "utils_dir": null,
+  "fns": {
+    "createSubject": {
+      "f": ".api/createSubject.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "updateSubject": {
+      "f": ".api/updateSubject.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "deleteSubject": {
+      "f": ".api/deleteSubject.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "getSubjects": {
+      "f": ".api/getSubjects.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "getSubject": {
+      "f": ".api/getSubject.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "createSubjectAction": {
+      "f": ".api/createSubjectAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "updateSubjectAction": {
+      "f": ".api/updateSubjectAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "deleteSubjectAction": {
+      "f": ".api/deleteSubjectAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "getSubjectsAction": {
+      "f": ".api/getSubjectsAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    }
+  },
+  "edges": {
+    "createSubject": [
+      "createSubjectAction"
+    ],
+    "updateSubject": [
+      "updateSubjectAction"
+    ],
+    "deleteSubject": [
+      "deleteSubjectAction"
+    ],
+    "getSubjects": [
+      "getSubjectsAction"
+    ],
+    "getSubject": [],
+    "createSubjectAction": [],
+    "updateSubjectAction": [],
+    "deleteSubjectAction": [],
+    "getSubjectsAction": [],
+    "logAuditAsync": [
+      "deleteSubjectAction"
+    ]
+  },
+  "deps": {
+    "logAuditAsync": "audit-log"
+  }
+}

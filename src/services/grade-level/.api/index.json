@@ -1,0 +1,79 @@
+{
+  "service": "grade-level",
+  "path": "src/services/grade-level/",
+  "claude_md": "./CLAUDE.md",
+  "derived_at": "7800645",
+  "utils_dir": null,
+  "fns": {
+    "createGradeLevel": {
+      "f": ".api/createGradeLevel.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "updateGradeLevel": {
+      "f": ".api/updateGradeLevel.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "deleteGradeLevel": {
+      "f": ".api/deleteGradeLevel.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "getGradeLevels": {
+      "f": ".api/getGradeLevels.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "getGradeLevel": {
+      "f": ".api/getGradeLevel.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "createGradeLevelAction": {
+      "f": ".api/createGradeLevelAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "updateGradeLevelAction": {
+      "f": ".api/updateGradeLevelAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "deleteGradeLevelAction": {
+      "f": ".api/deleteGradeLevelAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "getGradeLevelsAction": {
+      "f": ".api/getGradeLevelsAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    }
+  },
+  "edges": {
+    "createGradeLevel": [
+      "createGradeLevelAction"
+    ],
+    "updateGradeLevel": [
+      "updateGradeLevelAction"
+    ],
+    "deleteGradeLevel": [
+      "deleteGradeLevelAction"
+    ],
+    "getGradeLevels": [
+      "getGradeLevelsAction"
+    ],
+    "getGradeLevel": [],
+    "createGradeLevelAction": [],
+    "updateGradeLevelAction": [],
+    "deleteGradeLevelAction": [],
+    "getGradeLevelsAction": [],
+    "logAuditAsync": [
+      "deleteGradeLevelAction"
+    ]
+  },
+  "deps": {
+    "logAuditAsync": "audit-log"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "createCycle",
+  "file": "src/services/cycle/database/cycle.mutations.ts",
+  "sig": "(data: CreateCycleOutput & { schoolId: string }) => Promise<{ name: string; id: string; order: number; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

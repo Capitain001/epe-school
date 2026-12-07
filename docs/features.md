@@ -1,102 +1,82 @@
-# Features
+# Fonctionnalités
 
-1. Student Management
-   - Student admission & enrollment
-   - Student information database (personal details, guardians, documents)
-   - Attendance tracking (manual & biometric)
-   - Student ID card generation
-   - Class and section management
-   - Health records management
-2. Fee Management & Finance
-   - Automated fee collection
-   - Customizable fee structures
-   - Online payment gateway integration
-   - Due notifications & reminders
-   - Scholarship & discount management
-   - Financial reports & analytics
-3. Timetable & Scheduling
-   - Automated timetable generation
-   - Class and teacher scheduling
-   - Substitute teacher management
-   - Conflict detection & resolution
-4. Examination & Grading
-   - Online & offline exam management
-   - Customizable grading system (CBSE, ICSE, GPA, Percentage, etc.)
-   - Mark sheet & report card generation
-   - Student performance tracking
-   - AI-based analytics for performance improvement
-5. Attendance & Leave Management
-   - Biometric & RFID attendance tracking
-   - Auto SMS/Email notifications for absentees
-   - Leave application & approval system
-   - Teacher & staff attendance tracking
-6. Staff & HR Management
-   - Employee recruitment & onboarding
-   - Payroll & salary slip generation
-   - Attendance & leave management
-   - Performance evaluation & appraisals
-   - Staff scheduling & task assignment
-7. Library Management
-   - Book cataloging & classification
-   - Book issue & return tracking
-   - Digital library integration
-   - Fine calculation for overdue books
-8. Transport Management
-   - School bus route planning
-   - GPS tracking & live location updates
-   - Student pick-up & drop tracking
-   - Transport fee management
-9. Hostel & Accommodation Management
-   - Hostel room allocation
-   - Attendance & meal tracking
-   - Hostel fee management
-   - Visitor logs
-10. Communication & Notification System
-    - SMS, Email, WhatsApp notifications
-    - Automated reminders for fees, attendance, exams, etc.
-    - Parent-teacher communication portal
-    - Announcement & circulars
-11. Parent & Student Portal
-    - Student progress tracking
-    - Fee payment & receipts
-    - Homework & assignments access
-    - Online leave application
-    - Interaction with teachers
-12. Learning Management System (LMS)
-    - Online classes (Live & Recorded)
-    - Course content & syllabus management
-    - Assignments & submissions
-    - Online quizzes & assessments
-    - E-learning resources & study materials
-13. Inventory & Asset Management
-    - Stationery & book stock management
-    - IT assets tracking (computers, projectors, etc.)
-    - Maintenance tracking
-14. Event & Activity Management
-    - Event planning & scheduling
-    - Sports & extracurricular activity tracking
-    - Certificates & awards generation
-15. Alumni Management
-    - Alumni database & directory
-    - Event invitations & newsletters
-    - Alumni contributions & donations
-16. Multi-School & Multi-Branch Support
-    - Centralized dashboard for multiple branches
-    - Data synchronization across campuses
-    - Role-based access control for branch admins
-17. Data Analytics & Reporting
-    - Customizable reports (finance, academics, attendance, etc.)
-    - Predictive analytics for student performance
-    - Insights for school administration
-18. Security & Compliance
-    - Role-based access control (Admin, Teacher, Student, Parent)
-    - GDPR & local educational compliance
-    - Secure cloud data backup
-19. AI & Automation Features
-    - AI-based chatbot for FAQs
-    - Automated attendance marking
-    - Predictive analysis for student progress
-20. Mobile App Integration
-    - Android & iOS app for students, teachers, and parents
-    - Push notifications & alerts
-    - Homework submission & review on mobile
+## Essentiel
+
+1. Gestion de l'établissement
+   - Années scolaires et périodes (trimestres ou semestres)
+   - Cycles, niveaux, classes et salles
+   - Matières et coefficients par niveau
+   - Paramètres de l'établissement (nom, logo, cachet, signature)
+
+2. Gestion des élèves
+   - Inscription et réinscription
+   - Dossier élève (identité, parents ou tuteurs, documents, photo)
+   - Affectation aux classes
+   - Carte scolaire
+   - Import et export des élèves (Excel/CSV)
+
+3. Gestion du personnel
+   - Dossiers des enseignants et du personnel administratif
+   - Affectation des enseignants aux classes et aux matières
+   - Rôles et permissions (direction, secrétariat, comptabilité, enseignant)
+
+4. Emploi du temps
+   - Création et modification des emplois du temps par classe et par enseignant
+   - Détection des conflits (salle, enseignant, classe)
+   - Gestion des remplacements
+
+5. Présences et absences
+   - Appel par classe et par séance
+   - Justification des absences et des retards
+   - Notification aux parents en cas d'absence
+   - Suivi des présences du personnel
+
+6. Notes, évaluations et bulletins
+   - Saisie des notes par évaluation (devoirs, compositions, examens)
+   - Calcul automatique des moyennes avec coefficients, rangs et mentions
+   - Appréciations et conseil de classe
+   - Bulletins et relevés de notes en PDF
+   - Statistiques par classe et par matière
+
+7. Scolarité et paiements
+   - Grille tarifaire par niveau (inscription, scolarité, frais annexes)
+   - Paiements échelonnés
+   - Encaissement et reçus
+   - Paiement mobile (Mobile Money)
+   - Suivi des impayés et relances
+   - Remises et bourses
+   - Rapports financiers (recettes, restes à payer)
+
+8. Communication
+   - Annonces et circulaires
+   - Messages aux parents (SMS, e-mail, notifications)
+   - Rappels automatiques (paiements, absences, réunions)
+
+9. Espace parents et élèves
+   - Consultation des notes, bulletins et absences
+   - Consultation de l'emploi du temps
+   - Suivi des paiements et téléchargement des reçus
+   - Cahier de textes et devoirs
+
+10. Tableau de bord et rapports
+    - Indicateurs clés (effectifs, présences, recettes, taux de réussite)
+    - Rapports exportables (PDF, Excel)
+    - Statistiques annuelles par classe et par niveau
+
+11. Sécurité et conformité
+    - Accès par rôle
+    - Journal des actions sensibles
+    - Sauvegarde automatique des données
+    - Protection des données personnelles des élèves
+
+## Évolutions possibles
+
+12. Bibliothèque : catalogue, prêts, retours, pénalités de retard
+13. Cantine : inscriptions, présences aux repas, paiement
+14. Transport scolaire : circuits, affectation des élèves, frais de transport
+15. Examens officiels : préparation des dossiers (BEPC, BAC), listes de candidats
+16. Discipline : incidents, sanctions, suivi du comportement
+17. Santé : dossier médical, allergies, contacts d'urgence
+18. Inventaire : fournitures et matériel (informatique, mobilier)
+19. Gestion multi-établissements : tableau de bord centralisé
+20. Application mobile : notifications et consultation pour les parents et les enseignants

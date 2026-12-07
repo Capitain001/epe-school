@@ -1,0 +1,11 @@
+{
+  "name": "createSeriesAction",
+  "file": "src/services/series/actions/series.mutations.ts",
+  "sig": "(input: CreateSeriesInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; description: string | null; }; error?: undefined; }>",
+  "calls": [
+    "createSeries"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

@@ -1,0 +1,8 @@
+{
+  "name": "deleteClassSubject",
+  "file": "src/services/class-subject/database/class-subject.mutations.ts",
+  "sig": "(classSubjectId: string, schoolId: string) => Promise<{ id: string; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

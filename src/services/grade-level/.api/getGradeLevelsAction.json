@@ -1,0 +1,11 @@
+{
+  "name": "getGradeLevelsAction",
+  "file": "src/services/grade-level/actions/grade-level.queries.ts",
+  "sig": "() => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; order: number; cycle: { name: string; id: string; }; cycleId: string; }[]; error?: undefined; }>",
+  "calls": [
+    "getGradeLevels"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

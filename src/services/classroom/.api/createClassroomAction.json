@@ -1,0 +1,11 @@
+{
+  "name": "createClassroomAction",
+  "file": "src/services/classroom/actions/classroom.mutations.ts",
+  "sig": "(input: CreateClassroomInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; academicYearId: string; gradeLevelId: string; seriesId: string | null; mainTeacherId: string | null; maxStudents: number | null; }; error?: undefined; }>",
+  "calls": [
+    "createClassroom"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

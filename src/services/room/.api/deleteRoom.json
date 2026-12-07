@@ -1,0 +1,8 @@
+{
+  "name": "deleteRoom",
+  "file": "src/services/room/database/room.mutations.ts",
+  "sig": "(roomId: string, schoolId: string) => Promise<{ id: string; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

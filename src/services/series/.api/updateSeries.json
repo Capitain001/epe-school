@@ -1,0 +1,8 @@
+{
+  "name": "updateSeries",
+  "file": "src/services/series/database/series.mutations.ts",
+  "sig": "(seriesId: string, schoolId: string, data: UpdateSeriesOutput['data']) => Promise<{ name: string; id: string; description: string | null; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

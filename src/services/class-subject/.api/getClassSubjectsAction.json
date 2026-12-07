@@ -1,0 +1,11 @@
+{
+  "name": "getClassSubjectsAction",
+  "file": "src/services/class-subject/actions/class-subject.queries.ts",
+  "sig": "(classroomId: string) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; subject: { name: string; id: string; code: string | null; }; subjectId: string; classroomId: string; teacherId: string | null; coefficient: number; hoursPerWeek: number | null; }[]; error?: undefined; }>",
+  "calls": [
+    "getClassSubjects"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

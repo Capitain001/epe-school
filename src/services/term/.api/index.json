@@ -1,0 +1,86 @@
+{
+  "service": "term",
+  "path": "src/services/term/",
+  "claude_md": "./CLAUDE.md",
+  "derived_at": "7800645",
+  "utils_dir": null,
+  "fns": {
+    "createTerm": {
+      "f": ".api/createTerm.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "updateTerm": {
+      "f": ".api/updateTerm.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "deleteTerm": {
+      "f": ".api/deleteTerm.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "getTerms": {
+      "f": ".api/getTerms.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "getTerm": {
+      "f": ".api/getTerm.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "createTermAction": {
+      "f": ".api/createTermAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "updateTermAction": {
+      "f": ".api/updateTermAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "deleteTermAction": {
+      "f": ".api/deleteTermAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "getTermsAction": {
+      "f": ".api/getTermsAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    }
+  },
+  "edges": {
+    "createTerm": [
+      "createTermAction"
+    ],
+    "updateTerm": [
+      "updateTermAction"
+    ],
+    "deleteTerm": [
+      "deleteTermAction"
+    ],
+    "getTerms": [
+      "getTermsAction"
+    ],
+    "getTerm": [
+      "updateTermAction"
+    ],
+    "createTermAction": [],
+    "updateTermAction": [],
+    "deleteTermAction": [],
+    "getTermsAction": [],
+    "getAcademicYears": [
+      "createTermAction",
+      "updateTermAction"
+    ],
+    "logAuditAsync": [
+      "deleteTermAction"
+    ]
+  },
+  "deps": {
+    "getAcademicYears": "academic-year",
+    "logAuditAsync": "audit-log"
+  }
+}

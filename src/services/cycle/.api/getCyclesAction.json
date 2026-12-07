@@ -1,0 +1,11 @@
+{
+  "name": "getCyclesAction",
+  "file": "src/services/cycle/actions/cycle.queries.ts",
+  "sig": "() => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; order: number; }[]; error?: undefined; }>",
+  "calls": [
+    "getCycles"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

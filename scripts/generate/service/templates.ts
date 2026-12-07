@@ -21,6 +21,7 @@ export interface Ctx {
   schema: PrismaSchema
   model?: PrismaModel
   orderBy: string
+  permission?: string // PermissionResource (ex. ACADEMIC_STRUCTURE) ; sinon contrôle par rôles
 }
 
 const idKey = (c: Ctx) => `${c.camel}Id`
@@ -79,7 +80,11 @@ export function files(c: Ctx): Record<string, string> {
   const { lines, enums, picks } = fieldLines(c)
   const P = c.pascal
   const out: Record<string, string> = {}
-  const roles = `{ roles: [${DEFAULT_ROLES.join(', ')}] }`
+  type Act = 'READ' | 'CREATE' | 'UPDATE' | 'DELETE'
+  const access = (action: Act) =>
+    c.permission
+      ? `{ permission: { resource: '${c.permission}', action: '${action}' } }`
+      : `{ roles: [${DEFAULT_ROLES.join(', ')}] }`
   const selectFields = ['id', ...(c.fields.length ? c.fields.map((f) => f.name) : [])]
   const selectConst = ['{', ...selectFields.map((f) => `  ${f}: true,`), '}'].join('\n')
   const whereBase = (extra = '') => `{ ${[`id: ${id}`, c.scoped ? 'schoolId' : '', c.soft ? 'deletedAt: null' : '', extra].filter(Boolean).join(', ')} }`
@@ -217,7 +222,9 @@ export async function ${c.soft ? 'remove' : 'delete'}${P}(${call(`${id}: string`
     data: { deletedAt: new Date() },
     select: { id: true },
   })`
-    : `await prisma.${c.camel}.delete({ where: ${whereBase()}, select: { id: true } })`}
+    : `await tryConstraint(
+    prisma.${c.camel}.delete({ where: ${whereBase()}, select: { id: true } }),
+  )`}
 
   ${inv(c, c.soft ? 'REMOVED' : 'DELETED', id)}
   return { id: ${id} }
@@ -234,7 +241,7 @@ import { buildError } from '@/utils/server/error'
 import { get${c.pluralPascal} } from '../database'
 
 export async function get${c.pluralPascal}Action() {
-  const auth = await authAccess(${roles}) // TODO: { permission: ... } si l'accès est fin
+  const auth = await authAccess(${access('READ')})${c.permission ? '' : " // TODO: { permission: ... } si l'accès est fin"}
   if (!auth.data) return { error: auth.error }
 
   try {
@@ -261,7 +268,7 @@ import {
 } from '../validation'
 
 export async function create${P}Action(input: Create${P}Input) {
-  const auth = await authAccess(${roles})
+  const auth = await authAccess(${access('CREATE')})
   if (!auth.data) return { error: auth.error }
 
   const parsed = v.safeParse(create${P}Schema, input)
@@ -275,7 +282,7 @@ export async function create${P}Action(input: Create${P}Input) {
 }
 
 export async function update${P}Action(input: Update${P}Input) {
-  const auth = await authAccess(${roles})
+  const auth = await authAccess(${access('UPDATE')})
   if (!auth.data) return { error: auth.error }
 
   const parsed = v.safeParse(update${P}Schema, input)
@@ -289,7 +296,7 @@ export async function update${P}Action(input: Update${P}Input) {
 }
 
 export async function ${verb}${P}Action(input: Remove${P}Input) {
-  const auth = await authAccess(${roles})
+  const auth = await authAccess(${access('DELETE')})
   if (!auth.data) return { error: auth.error }
 
   const parsed = v.safeParse(remove${P}Schema, input)
@@ -300,7 +307,7 @@ export async function ${verb}${P}Action(input: Remove${P}Input) {
     logAuditAsync({
       userId: auth.data.user.id,
       ${c.scoped ? 'schoolId: auth.data.schoolId,\n      ' : ''}action: 'DELETE',
-      resource: '${c.cacheKey}', // TODO: la valeur doit exister dans l'enum Prisma Resource
+      resource: '${c.cacheKey}', // AuditLog.resource est une String libre
       resourceId: data.id,
     })
     return { data }

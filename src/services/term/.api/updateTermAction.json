@@ -1,0 +1,13 @@
+{
+  "name": "updateTermAction",
+  "file": "src/services/term/actions/term.mutations.ts",
+  "sig": "(input: UpdateTermInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; academicYearId: string; order: number; startDate: Date; endDate: Date; }; error?: undefined; }>",
+  "calls": [
+    "getTerm",
+    "getAcademicYears",
+    "updateTerm"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

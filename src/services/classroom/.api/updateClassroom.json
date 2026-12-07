@@ -1,0 +1,8 @@
+{
+  "name": "updateClassroom",
+  "file": "src/services/classroom/database/classroom.mutations.ts",
+  "sig": "(classroomId: string, schoolId: string, data: UpdateClassroomOutput['data']) => Promise<{ name: string; id: string; academicYearId: string; gradeLevelId: string; seriesId: string | null; mainTeacherId: string | null; maxStudents: number | null; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

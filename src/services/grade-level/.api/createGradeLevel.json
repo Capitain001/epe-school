@@ -1,0 +1,8 @@
+{
+  "name": "createGradeLevel",
+  "file": "src/services/grade-level/database/grade-level.mutations.ts",
+  "sig": "(data: CreateGradeLevelOutput & { schoolId: string }) => Promise<{ name: string; id: string; order: number; cycleId: string; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

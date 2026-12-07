@@ -1,0 +1,54 @@
+{
+  "service": "academic-year",
+  "path": "src/services/academic-year/",
+  "claude_md": "./CLAUDE.md",
+  "derived_at": "7800645",
+  "utils_dir": null,
+  "fns": {
+    "createAcademicYear": {
+      "f": ".api/createAcademicYear.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "setCurrentAcademicYear": {
+      "f": ".api/setCurrentAcademicYear.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "getAcademicYears": {
+      "f": ".api/getAcademicYears.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "createAcademicYearAction": {
+      "f": ".api/createAcademicYearAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "setCurrentAcademicYearAction": {
+      "f": ".api/setCurrentAcademicYearAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "getAcademicYearsAction": {
+      "f": ".api/getAcademicYearsAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    }
+  },
+  "edges": {
+    "createAcademicYear": [
+      "createAcademicYearAction"
+    ],
+    "setCurrentAcademicYear": [
+      "setCurrentAcademicYearAction"
+    ],
+    "getAcademicYears": [
+      "getAcademicYearsAction"
+    ],
+    "createAcademicYearAction": [],
+    "setCurrentAcademicYearAction": [],
+    "getAcademicYearsAction": []
+  },
+  "deps": {}
+}

@@ -1,0 +1,8 @@
+{
+  "name": "createClassroom",
+  "file": "src/services/classroom/database/classroom.mutations.ts",
+  "sig": "(data: CreateClassroomOutput & { schoolId: string }) => Promise<{ name: string; id: string; academicYearId: string; gradeLevelId: string; seriesId: string | null; mainTeacherId: string | null; maxStudents: number | null; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

@@ -1,0 +1,8 @@
+{
+  "name": "deleteTerm",
+  "file": "src/services/term/database/term.mutations.ts",
+  "sig": "(termId: string, schoolId: string) => Promise<{ id: string; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

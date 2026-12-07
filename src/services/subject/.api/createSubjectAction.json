@@ -1,0 +1,11 @@
+{
+  "name": "createSubjectAction",
+  "file": "src/services/subject/actions/subject.mutations.ts",
+  "sig": "(input: CreateSubjectInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; code: string | null; isOptional: boolean; }; error?: undefined; }>",
+  "calls": [
+    "createSubject"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

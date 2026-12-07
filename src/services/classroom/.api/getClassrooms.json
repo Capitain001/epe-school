@@ -1,0 +1,15 @@
+{
+  "name": "getClassrooms",
+  "file": "src/services/classroom/database/classroom.queries.ts",
+  "sig": "(schoolId: string, academicYearId?: string) => Promise<{ name: string; id: string; academicYearId: string; _count: { enrollments: number; }; series: { name: string; id: string; } | null; gradeLevel: { name: string; id: string; }; gradeLevelId: string; seriesId: string | null; mainTeacherId: string | null; maxStudents: number | null; }[]>",
+  "cache": {
+    "strategy": "use cache",
+    "tags": [
+      "CACHE.CLASSROOM(schoolId)"
+    ],
+    "life": "CACHE.CLASSROOM.life"
+  },
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

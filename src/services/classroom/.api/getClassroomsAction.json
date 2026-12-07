@@ -1,0 +1,11 @@
+{
+  "name": "getClassroomsAction",
+  "file": "src/services/classroom/actions/classroom.queries.ts",
+  "sig": "(academicYearId?: string) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; academicYearId: string; _count: { enrollments: number; }; series: { name: string; id: string; } | null; ... 4 more ...; maxStudents: number | null; }[]; error?: undefined; }>",
+  "calls": [
+    "getClassrooms"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

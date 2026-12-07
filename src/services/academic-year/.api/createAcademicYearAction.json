@@ -1,0 +1,11 @@
+{
+  "name": "createAcademicYearAction",
+  "file": "src/services/academic-year/actions/academic-year.mutations.ts",
+  "sig": "(input: CreateAcademicYearInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; startDate: Date; endDate: Date; isCurrent: boolean; }; error?: undefined; }>",
+  "calls": [
+    "createAcademicYear"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

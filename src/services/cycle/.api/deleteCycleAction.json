@@ -1,0 +1,12 @@
+{
+  "name": "deleteCycleAction",
+  "file": "src/services/cycle/actions/cycle.mutations.ts",
+  "sig": "(input: RemoveCycleInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; }; error?: undefined; }>",
+  "calls": [
+    "deleteCycle",
+    "logAuditAsync"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

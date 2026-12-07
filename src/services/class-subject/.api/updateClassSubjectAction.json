@@ -1,0 +1,11 @@
+{
+  "name": "updateClassSubjectAction",
+  "file": "src/services/class-subject/actions/class-subject.mutations.ts",
+  "sig": "(input: UpdateClassSubjectInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; subjectId: string; classroomId: string; teacherId: string | null; coefficient: number; hoursPerWeek: number | null; }; error?: undefined; }>",
+  "calls": [
+    "updateClassSubject"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

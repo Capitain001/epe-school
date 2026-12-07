@@ -1,6 +1,7 @@
 // scripts/generate/db/constraints.ts
-// Génère src/generated/db-constraints.ts (DATABASE_CONSTRAINTS) : noms réels des contraintes
-// uniques et clés étrangères, utilisables comme clés de messages pour tryConstraint.
+// Génère src/generated/db-constraints.ts : noms réels des contraintes uniques / clés étrangères
+// (DATABASE_CONSTRAINTS) et la table de messages lue par tryConstraint (CONSTRAINT_ERROR).
+// Les messages personnalisés se déclarent dans src/config/constraint-messages.ts.
 //
 //   bun run generate:db                  → depuis prisma/schemas/*.prisma (sans base, déterministe)
 //   bun run generate:db --from-db        → depuis le catalogue Postgres (DATABASE_URL, base migrée)
@@ -11,6 +12,7 @@ import { ROOT, relPath } from '../utils/root'
 import { loadPrismaSchema } from '../utils/prisma-schema'
 import { renderConstraintsModule, type ConstraintNames } from './constraints-render'
 import { deriveConstraintNames } from './constraints-schema'
+import { CONSTRAINT_MESSAGES } from '../../../src/config/constraint-messages'
 
 const OUT = path.join(ROOT, 'src', 'generated', 'db-constraints.ts')
 const args = process.argv.slice(2)
@@ -52,6 +54,7 @@ async function main() {
   const rendered = renderConstraintsModule(
     names,
     useDb ? 'catalogue Postgres (index uniques non partiels + clés étrangères)' : 'prisma/schemas/*.prisma (conventions de nommage Prisma)',
+    CONSTRAINT_MESSAGES,
   )
 
   if (args.includes('--check')) {

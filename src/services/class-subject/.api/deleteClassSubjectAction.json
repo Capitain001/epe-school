@@ -1,0 +1,12 @@
+{
+  "name": "deleteClassSubjectAction",
+  "file": "src/services/class-subject/actions/class-subject.mutations.ts",
+  "sig": "(input: RemoveClassSubjectInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; }; error?: undefined; }>",
+  "calls": [
+    "deleteClassSubject",
+    "logAuditAsync"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

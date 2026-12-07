@@ -9,6 +9,7 @@
 //   --life=short|long|max   profil cacheLife de la nouvelle clé (défaut : medium)
 //   --soft-delete | --hard-delete   force le mode (défaut : détecté via deletedAt)
 //   --global            modèle sans schoolId (Plan, User…)
+//   --permission=RES    PermissionResource contrôlant l'accès (ex. ACADEMIC_STRUCTURE) ; défaut : rôles ADMIN/DIRECTOR
 //   --plural=Xs         pluriel PascalCase des queries de liste
 //   --server            génère aussi server.ts (database consommée par pages/layouts)
 //   --no-cache-register ne touche pas à key.ts / graph.ts
@@ -54,7 +55,7 @@ const soft = flag('soft-delete') ? true : flag('hard-delete') ? false : undefine
 const scoped = flag('global') ? false : undefined
 
 const ctx = buildCtx(
-  { kebab: name, pascal, camel, plural: pluralOf(camel), pluralPascal, cacheKey, server: flag('server'), schema, scoped, soft },
+  { kebab: name, pascal, camel, plural: pluralOf(camel), pluralPascal, cacheKey, server: flag('server'), schema, scoped, soft, permission: opt('permission') },
   pascal,
 )
 if (model && !ctx.scoped && !flag('global')) {
@@ -84,4 +85,4 @@ if (!flag('no-cache-register')) {
   console.log(`  cache/server/graph.ts : ${label[registerGraph(reg)]}`)
 }
 
-console.log(`\nSuite : ${cyan(`bun run generate:types ${name}`)} puis ${cyan('bun run ts:check')} — complète les TODO (rôles/permission, enum Resource, policy.ts).\n`)
+console.log(`\nSuite : ${cyan(`bun run generate:types ${name}`)} puis ${cyan('bun run ts:check')} — complète les TODO (rôles/permission, policy.ts).\n`)

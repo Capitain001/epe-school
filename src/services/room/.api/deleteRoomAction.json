@@ -1,0 +1,12 @@
+{
+  "name": "deleteRoomAction",
+  "file": "src/services/room/actions/room.mutations.ts",
+  "sig": "(input: RemoveRoomInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; }; error?: undefined; }>",
+  "calls": [
+    "deleteRoom",
+    "logAuditAsync"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

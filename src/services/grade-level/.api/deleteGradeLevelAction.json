@@ -1,0 +1,12 @@
+{
+  "name": "deleteGradeLevelAction",
+  "file": "src/services/grade-level/actions/grade-level.mutations.ts",
+  "sig": "(input: RemoveGradeLevelInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; }; error?: undefined; }>",
+  "calls": [
+    "deleteGradeLevel",
+    "logAuditAsync"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

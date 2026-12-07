@@ -1,0 +1,15 @@
+{
+  "name": "getCycles",
+  "file": "src/services/cycle/database/cycle.queries.ts",
+  "sig": "(schoolId: string) => Promise<{ name: string; id: string; order: number; }[]>",
+  "cache": {
+    "strategy": "use cache",
+    "tags": [
+      "CACHE.CYCLE(schoolId)"
+    ],
+    "life": "CACHE.CYCLE.life"
+  },
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

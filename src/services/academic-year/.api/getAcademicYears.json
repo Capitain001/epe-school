@@ -1,0 +1,15 @@
+{
+  "name": "getAcademicYears",
+  "file": "src/services/academic-year/database/academic-year.queries.ts",
+  "sig": "(schoolId: string) => Promise<{ name: string; id: string; startDate: Date; endDate: Date; isCurrent: boolean; }[]>",
+  "cache": {
+    "strategy": "use cache",
+    "tags": [
+      "CACHE.ACADEMIC_YEAR(schoolId)"
+    ],
+    "life": "CACHE.ACADEMIC_YEAR.life"
+  },
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

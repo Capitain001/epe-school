@@ -49,7 +49,6 @@ const INFERRED_TYPE_RE = /^export\s+type\s+(\w+)\s*=\s*Awaited\s*<\s*ReturnType\
 function scanFile(absPath: string, service: string): Violation[] {
   const content = fs.readFileSync(absPath, "utf8");
   const fileRel = path.relative(ROOT, absPath).replace(/\\/g, "/");
-  const lines   = content.split("\n");
   const violations: Violation[] = [];
 
   let m: RegExpExecArray | null;

@@ -67,7 +67,6 @@ function relPath(abs: string): string {
  */
 function extractExportedFunctions(content: string): FnInfo[] {
   const fns: FnInfo[] = [];
-  const lines = content.split("\n");
 
   // Index ligne pour une position char
   function lineAt(pos: number): number {

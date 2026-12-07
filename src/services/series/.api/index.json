@@ -1,0 +1,79 @@
+{
+  "service": "series",
+  "path": "src/services/series/",
+  "claude_md": "./CLAUDE.md",
+  "derived_at": "7800645",
+  "utils_dir": null,
+  "fns": {
+    "createSeries": {
+      "f": ".api/createSeries.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "updateSeries": {
+      "f": ".api/updateSeries.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "deleteSeries": {
+      "f": ".api/deleteSeries.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "getSeriesList": {
+      "f": ".api/getSeriesList.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "getSeries": {
+      "f": ".api/getSeries.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "createSeriesAction": {
+      "f": ".api/createSeriesAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "updateSeriesAction": {
+      "f": ".api/updateSeriesAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "deleteSeriesAction": {
+      "f": ".api/deleteSeriesAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "getSeriesListAction": {
+      "f": ".api/getSeriesListAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    }
+  },
+  "edges": {
+    "createSeries": [
+      "createSeriesAction"
+    ],
+    "updateSeries": [
+      "updateSeriesAction"
+    ],
+    "deleteSeries": [
+      "deleteSeriesAction"
+    ],
+    "getSeriesList": [
+      "getSeriesListAction"
+    ],
+    "getSeries": [],
+    "createSeriesAction": [],
+    "updateSeriesAction": [],
+    "deleteSeriesAction": [],
+    "getSeriesListAction": [],
+    "logAuditAsync": [
+      "deleteSeriesAction"
+    ]
+  },
+  "deps": {
+    "logAuditAsync": "audit-log"
+  }
+}

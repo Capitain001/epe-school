@@ -1,0 +1,79 @@
+{
+  "service": "cycle",
+  "path": "src/services/cycle/",
+  "claude_md": "./CLAUDE.md",
+  "derived_at": "7800645",
+  "utils_dir": null,
+  "fns": {
+    "createCycle": {
+      "f": ".api/createCycle.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "updateCycle": {
+      "f": ".api/updateCycle.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "deleteCycle": {
+      "f": ".api/deleteCycle.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "getCycles": {
+      "f": ".api/getCycles.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "getCycle": {
+      "f": ".api/getCycle.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "createCycleAction": {
+      "f": ".api/createCycleAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "updateCycleAction": {
+      "f": ".api/updateCycleAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "deleteCycleAction": {
+      "f": ".api/deleteCycleAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "getCyclesAction": {
+      "f": ".api/getCyclesAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    }
+  },
+  "edges": {
+    "createCycle": [
+      "createCycleAction"
+    ],
+    "updateCycle": [
+      "updateCycleAction"
+    ],
+    "deleteCycle": [
+      "deleteCycleAction"
+    ],
+    "getCycles": [
+      "getCyclesAction"
+    ],
+    "getCycle": [],
+    "createCycleAction": [],
+    "updateCycleAction": [],
+    "deleteCycleAction": [],
+    "getCyclesAction": [],
+    "logAuditAsync": [
+      "deleteCycleAction"
+    ]
+  },
+  "deps": {
+    "logAuditAsync": "audit-log"
+  }
+}

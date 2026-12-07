@@ -1,0 +1,8 @@
+{
+  "name": "deleteGradeLevel",
+  "file": "src/services/grade-level/database/grade-level.mutations.ts",
+  "sig": "(gradeLevelId: string, schoolId: string) => Promise<{ id: string; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

@@ -1,0 +1,11 @@
+{
+  "name": "createCycleAction",
+  "file": "src/services/cycle/actions/cycle.mutations.ts",
+  "sig": "(input: CreateCycleInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; order: number; }; error?: undefined; }>",
+  "calls": [
+    "createCycle"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

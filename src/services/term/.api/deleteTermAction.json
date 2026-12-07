@@ -1,0 +1,12 @@
+{
+  "name": "deleteTermAction",
+  "file": "src/services/term/actions/term.mutations.ts",
+  "sig": "(input: RemoveTermInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; }; error?: undefined; }>",
+  "calls": [
+    "deleteTerm",
+    "logAuditAsync"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

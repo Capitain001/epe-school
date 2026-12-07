@@ -1,0 +1,15 @@
+{
+  "name": "getGradeLevel",
+  "file": "src/services/grade-level/database/grade-level.queries.ts",
+  "sig": "(gradeLevelId: string, schoolId: string) => Promise<{ name: string; id: string; order: number; cycle: { name: string; id: string; }; cycleId: string; } | null>",
+  "cache": {
+    "strategy": "use cache",
+    "tags": [
+      "CACHE.GRADE_LEVEL(schoolId, gradeLevelId)"
+    ],
+    "life": "CACHE.GRADE_LEVEL.life"
+  },
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

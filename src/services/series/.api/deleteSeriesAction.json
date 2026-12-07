@@ -1,0 +1,12 @@
+{
+  "name": "deleteSeriesAction",
+  "file": "src/services/series/actions/series.mutations.ts",
+  "sig": "(input: RemoveSeriesInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; }; error?: undefined; }>",
+  "calls": [
+    "deleteSeries",
+    "logAuditAsync"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

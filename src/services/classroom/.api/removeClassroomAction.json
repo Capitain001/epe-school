@@ -1,0 +1,13 @@
+{
+  "name": "removeClassroomAction",
+  "file": "src/services/classroom/actions/classroom.mutations.ts",
+  "sig": "(input: RemoveClassroomInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; }; error?: undefined; }>",
+  "calls": [
+    "getClassroom",
+    "removeClassroom",
+    "logAuditAsync"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

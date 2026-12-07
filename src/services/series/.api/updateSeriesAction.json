@@ -1,0 +1,11 @@
+{
+  "name": "updateSeriesAction",
+  "file": "src/services/series/actions/series.mutations.ts",
+  "sig": "(input: UpdateSeriesInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; description: string | null; }; error?: undefined; }>",
+  "calls": [
+    "updateSeries"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

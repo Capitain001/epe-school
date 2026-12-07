@@ -1,0 +1,15 @@
+{
+  "name": "getSeries",
+  "file": "src/services/series/database/series.queries.ts",
+  "sig": "(seriesId: string, schoolId: string) => Promise<{ name: string; id: string; description: string | null; } | null>",
+  "cache": {
+    "strategy": "use cache",
+    "tags": [
+      "CACHE.SERIES(schoolId, seriesId)"
+    ],
+    "life": "CACHE.SERIES.life"
+  },
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

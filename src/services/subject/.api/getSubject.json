@@ -1,0 +1,15 @@
+{
+  "name": "getSubject",
+  "file": "src/services/subject/database/subject.queries.ts",
+  "sig": "(subjectId: string, schoolId: string) => Promise<{ name: string; id: string; code: string | null; isOptional: boolean; } | null>",
+  "cache": {
+    "strategy": "use cache",
+    "tags": [
+      "CACHE.SUBJECT(schoolId, subjectId)"
+    ],
+    "life": "CACHE.SUBJECT.life"
+  },
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

@@ -1,0 +1,15 @@
+{
+  "name": "getTerms",
+  "file": "src/services/term/database/term.queries.ts",
+  "sig": "(schoolId: string, academicYearId?: string) => Promise<{ name: string; id: string; academicYearId: string; order: number; startDate: Date; endDate: Date; }[]>",
+  "cache": {
+    "strategy": "use cache",
+    "tags": [
+      "CACHE.TERM(schoolId)"
+    ],
+    "life": "CACHE.TERM.life"
+  },
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

@@ -1,0 +1,8 @@
+{
+  "name": "createRoom",
+  "file": "src/services/room/database/room.mutations.ts",
+  "sig": "(data: CreateRoomOutput & { schoolId: string }) => Promise<{ name: string; id: string; capacity: number | null; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

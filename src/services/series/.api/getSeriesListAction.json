@@ -1,0 +1,11 @@
+{
+  "name": "getSeriesListAction",
+  "file": "src/services/series/actions/series.queries.ts",
+  "sig": "() => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; description: string | null; }[]; error?: undefined; }>",
+  "calls": [
+    "getSeriesList"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

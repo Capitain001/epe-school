@@ -1,0 +1,8 @@
+{
+  "name": "updateRoom",
+  "file": "src/services/room/database/room.mutations.ts",
+  "sig": "(roomId: string, schoolId: string, data: UpdateRoomOutput['data']) => Promise<{ name: string; id: string; capacity: number | null; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

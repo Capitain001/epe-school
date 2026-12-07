@@ -1,0 +1,15 @@
+{
+  "name": "getRooms",
+  "file": "src/services/room/database/room.queries.ts",
+  "sig": "(schoolId: string) => Promise<{ name: string; id: string; capacity: number | null; }[]>",
+  "cache": {
+    "strategy": "use cache",
+    "tags": [
+      "CACHE.ROOM(schoolId)"
+    ],
+    "life": "CACHE.ROOM.life"
+  },
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

@@ -24,6 +24,7 @@ bun run service:create teacher-note --model=Note --cache=TEACHER_NOTE --life=sho
 ```
 
 Options : `--model=` (défaut : PascalCase du nom) · `--cache=` (défaut : SCREAMING_SNAKE) ·
+`--permission=RESOURCE` (ex. `ACADEMIC_STRUCTURE` : `authAccess({ permission })` par action READ / CREATE / UPDATE / DELETE ; défaut : rôles ADMIN/DIRECTOR) ·
 `--life=short|long|max` · `--soft-delete` / `--hard-delete` (défaut : détecté via `deletedAt`) ·
 `--global` (modèle sans `schoolId`) · `--plural=` · `--server` (génère `server.ts`) ·
 `--no-cache-register` · `--dry-run` · `--force`.
@@ -34,19 +35,24 @@ Le générateur lit `prisma/schemas/*.prisma` : champs saisissables, enums, pré
 `src/cache/server/key.ts` (avant le marqueur `⚠ À ÉTENDRE`) + l'import et le spread du `*_GRAPH`
 dans `graph.ts`. Rejouable : une entrée déjà présente n'est jamais dupliquée.
 
-À compléter à la main après le scaffold : rôles ou `{ permission }` d'`authAccess`, valeur
-`resource` de l'audit (doit exister dans l'enum Prisma `Resource`), règles métier (`policy.ts`),
+À compléter à la main après le scaffold : rôles ou `{ permission }` d'`authAccess`, règles métier (`policy.ts`),
 `PermissionResource` si la ressource est protégée par des fonctions, ligne dans `SERVICE_CONTEXT.md`.
 
 Ensuite : `bun run generate:types <service>` → `bun run ts:check` → `bun run generate:api <service>`.
 
 ## `generate:db`
 
-Dérive les noms de contraintes `…_key` / `…_fkey` depuis le schéma Prisma (conventions de nommage
-Prisma, sans base de données) et les expose en `DATABASE_CONSTRAINTS.UNIQUES.<NOM>` /
-`.FOREIGN_KEYS.<NOM>`. Avec Prisma 7 + `@prisma/adapter-pg`, `tryConstraint` reçoit le **nom** de la
-contrainte (ex. `AcademicYear_schoolId_name_key`) : ces constantes permettent d'indexer les messages
-de `CONSTRAINT_ERROR` par ce nom, avec vérification à la compilation.
+Écrit `src/generated/db-constraints.ts` avec deux exports :
+
+- `DATABASE_CONSTRAINTS.UNIQUES.<NOM>` / `.FOREIGN_KEYS.<NOM>` : les noms réels des contraintes
+  (`AcademicYear_schoolId_name_key`…), dérivés du schéma Prisma ;
+- `CONSTRAINT_ERROR` : nom de contrainte unique → message affiché par `tryConstraint`. Avec Prisma 7
+  + `@prisma/adapter-pg`, `tryConstraint` reçoit le **nom** de la contrainte, d'où cette indexation.
+
+Chaque unique reçoit un message par défaut selon la forme de son nom (`…_schoolId_name_key` → « Ce nom
+existe déjà dans cette école », etc.). Les messages métier se déclarent à la main dans
+**`src/config/constraint-messages.ts`** ; une clé qui ne correspond à aucune contrainte fait échouer
+le script. Après un changement de schéma ou de messages : `bun run generate:db`.
 
 - `--from-db` : lit le catalogue Postgres (`DATABASE_URL`, base migrée) au lieu du schéma — à
   préférer si un nom dépasse 63 caractères (Postgres tronque ; le script avertit).

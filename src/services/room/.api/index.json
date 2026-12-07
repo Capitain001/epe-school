@@ -1,0 +1,79 @@
+{
+  "service": "room",
+  "path": "src/services/room/",
+  "claude_md": "./CLAUDE.md",
+  "derived_at": "7800645",
+  "utils_dir": null,
+  "fns": {
+    "createRoom": {
+      "f": ".api/createRoom.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "updateRoom": {
+      "f": ".api/updateRoom.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "deleteRoom": {
+      "f": ".api/deleteRoom.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "getRooms": {
+      "f": ".api/getRooms.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "getRoom": {
+      "f": ".api/getRoom.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "createRoomAction": {
+      "f": ".api/createRoomAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "updateRoomAction": {
+      "f": ".api/updateRoomAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "deleteRoomAction": {
+      "f": ".api/deleteRoomAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "getRoomsAction": {
+      "f": ".api/getRoomsAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    }
+  },
+  "edges": {
+    "createRoom": [
+      "createRoomAction"
+    ],
+    "updateRoom": [
+      "updateRoomAction"
+    ],
+    "deleteRoom": [
+      "deleteRoomAction"
+    ],
+    "getRooms": [
+      "getRoomsAction"
+    ],
+    "getRoom": [],
+    "createRoomAction": [],
+    "updateRoomAction": [],
+    "deleteRoomAction": [],
+    "getRoomsAction": [],
+    "logAuditAsync": [
+      "deleteRoomAction"
+    ]
+  },
+  "deps": {
+    "logAuditAsync": "audit-log"
+  }
+}

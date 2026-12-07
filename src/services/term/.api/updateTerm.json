@@ -1,0 +1,8 @@
+{
+  "name": "updateTerm",
+  "file": "src/services/term/database/term.mutations.ts",
+  "sig": "(termId: string, schoolId: string, data: UpdateTermOutput['data']) => Promise<{ name: string; id: string; academicYearId: string; order: number; startDate: Date; endDate: Date; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

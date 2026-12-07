@@ -1,0 +1,12 @@
+{
+  "name": "deleteSubjectAction",
+  "file": "src/services/subject/actions/subject.mutations.ts",
+  "sig": "(input: RemoveSubjectInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; }; error?: undefined; }>",
+  "calls": [
+    "deleteSubject",
+    "logAuditAsync"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

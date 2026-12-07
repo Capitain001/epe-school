@@ -1,0 +1,11 @@
+{
+  "name": "updateRoomAction",
+  "file": "src/services/room/actions/room.mutations.ts",
+  "sig": "(input: UpdateRoomInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; capacity: number | null; }; error?: undefined; }>",
+  "calls": [
+    "updateRoom"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}
