@@ -1,7 +1,7 @@
 {
   "name": "createAcademicYear",
   "file": "src/services/academic-year/database/academic-year.mutations.ts",
-  "sig": "(data: CreateAcademicYearOutput & { schoolId: string }) => Promise<{ name: string; id: string; startDate: Date; endDate: Date; isCurrent: boolean; }>",
+  "sig": "(data: AcademicYearRecordData & { schoolId: string }) => Promise<{ name: string; id: string; startDate: Date; endDate: Date; isCurrent: boolean; }>",
   "composes": [],
   "rules": [],
   "why_ref": ""

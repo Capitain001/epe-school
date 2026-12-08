@@ -32,7 +32,6 @@ model Term {
   schoolId String @db.Uuid // tenant dénormalisé + garanti par FK composites
   academicYearId String   @db.Uuid
   name           String // "Trimestre 1"
-  order          Int
   startDate      DateTime
   endDate        DateTime
   createdAt      DateTime @default(now())
@@ -42,7 +41,6 @@ model Term {
   academicYear AcademicYear @relation(fields: [academicYearId, schoolId], references: [id, schoolId])
   evaluations  Evaluation[]
 
-  @@unique([academicYearId, order])
   @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
   @@index([schoolId])
   @@schema("public")

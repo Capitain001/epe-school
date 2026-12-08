@@ -1,7 +1,7 @@
 {
   "name": "getTermsAction",
   "file": "src/services/term/actions/term.queries.ts",
-  "sig": "(academicYearId?: string) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; academicYearId: string; order: number; startDate: Date; endDate: Date; }[]; error?: undefined; }>",
+  "sig": "(academicYearId?: string) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; academicYearId: string; startDate: Date; endDate: Date; }[]; error?: undefined; }>",
   "calls": [
     "getTerms"
   ],

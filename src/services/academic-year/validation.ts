@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { validateWithId } from '@/utils/server/validation'
 import type { CreateAcademicYearData } from './types'
 
 const dateSchema = v.pipe(
@@ -7,14 +8,21 @@ const dateSchema = v.pipe(
   v.transform((date) => new Date(`${date}T00:00:00.000Z`)),
 )
 
-export const createAcademicYearSchema = v.object({
-  name: v.pipe(v.string(), v.trim(), v.minLength(1, 'Nom requis'), v.maxLength(30)),
+const academicYearDataSchema = v.object({
   startDate: dateSchema,
   endDate: dateSchema,
+  suffix: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(20, 'Le suffixe ne peut pas dépasser 20 caractères'))),
 } satisfies Record<keyof CreateAcademicYearData, unknown>)
 
-export type CreateAcademicYearInput = v.InferInput<typeof createAcademicYearSchema>
-export type CreateAcademicYearOutput = v.InferOutput<typeof createAcademicYearSchema>
+export const createAcademicYearSchema = academicYearDataSchema
+export type CreateAcademicYearInput = v.InferInput<typeof academicYearDataSchema>
+export type CreateAcademicYearOutput = v.InferOutput<typeof academicYearDataSchema>
+
+export const updateAcademicYearDataSchema = academicYearDataSchema
+export const updateAcademicYearSchema = validateWithId('academicYearId', updateAcademicYearDataSchema)
+
+export type UpdateAcademicYearInput = v.InferInput<typeof updateAcademicYearSchema>
+export type UpdateAcademicYearOutput = v.InferOutput<typeof updateAcademicYearSchema>
 
 export const setCurrentAcademicYearSchema = v.object({
   academicYearId: v.pipe(v.string(), v.uuid('Identifiant invalide')),

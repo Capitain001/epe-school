@@ -21,6 +21,11 @@ export type FieldSpec = {
   options?: { value: string; label: string }[] // select
   emptyLabel?: string // select facultatif : libellé de « aucune valeur »
   createOnly?: boolean // non modifiable après création
+  fullWidth?: boolean
+  defaultValue?: string
+  onValueChange?: (value: string, values: Values) => Values
+  secondary?: boolean
+  hideLabel?: boolean
 }
 
 type ActionResult = { error?: string } | { data: unknown }
@@ -48,18 +53,21 @@ type Props<T extends { id: string }> = {
 
 const FORM_BUTTON = 'h-10 px-4'
 
-const emptyValues = (fields: FieldSpec[]): Values => Object.fromEntries(fields.map((f) => [f.name, '']))
+const emptyValues = (fields: FieldSpec[]): Values => Object.fromEntries(fields.map((f) => [f.name, f.defaultValue ?? '']))
 
 function FieldInput({ spec, id, value, onChange }: { spec: FieldSpec; id: string; value: string; onChange: (value: string) => void }) {
   if (spec.type === 'select') {
     return (
       <div className="grid gap-2">
-        <label htmlFor={id} className="text-sm font-medium text-foreground">
-          {spec.label}
-        </label>
+        {!spec.hideLabel && (
+          <label htmlFor={id} className="text-sm font-medium text-foreground">
+            {spec.label}
+          </label>
+        )}
         <select
           id={id}
           name={spec.name}
+          aria-label={spec.hideLabel ? spec.label : undefined}
           value={value}
           required={spec.required}
           onChange={(event) => onChange(event.target.value)}
@@ -158,6 +166,27 @@ export default function EntityManager<T extends { id: string }>({
   }, [items, query])
 
   const formFields = mode?.kind === 'edit' ? fields.filter((f) => !f.createOnly) : fields
+  const secondaryFields = formFields.filter((field) => field.secondary)
+  const primaryFields = formFields.filter((field) => !field.secondary)
+
+  function renderField(spec: FieldSpec) {
+    const valueId = `${uid}-${spec.name}`
+    return (
+      <div key={spec.name} className={spec.fullWidth ? 'sm:col-span-2' : undefined}>
+        <FieldInput
+          spec={spec}
+          id={valueId}
+          value={values[spec.name] ?? ''}
+          onChange={(value) =>
+            setValues((current) => {
+              const next = { ...current, [spec.name]: value }
+              return spec.onValueChange ? spec.onValueChange(value, next) : next
+            })
+          }
+        />
+      </div>
+    )
+  }
 
   function openCreate() {
     setError(null)
@@ -207,9 +236,10 @@ export default function EntityManager<T extends { id: string }>({
         title={mode?.kind === 'create' ? `Ajouter ${singular}` : 'Modifier'}
         onClose={() => setMode(null)}
         closeDisabled={busy !== null}
+        hideHeader
       >
         <form
-          className="mt-5 grid gap-5 border-y border-border py-6 sm:grid-cols-2"
+          className="grid gap-5 sm:grid-cols-2"
           onSubmit={(event) => {
             event.preventDefault()
             if (!mode) return
@@ -221,25 +251,18 @@ export default function EntityManager<T extends { id: string }>({
             }
           }}
         >
-          {formFields.map((spec) => {
-            const valueId = `${uid}-${spec.name}`
-            return (
-              <FieldInput
-                key={spec.name}
-                spec={spec}
-                id={valueId}
-                value={values[spec.name] ?? ''}
-                onChange={(value) => setValues((current) => ({ ...current, [spec.name]: value }))}
-              />
-            )
-          })}
+          {secondaryFields.length > 0 && (
+            <div className="sm:col-span-2 flex justify-end">
+              <div className="w-full max-w-64">
+                <div className="grid gap-5">{secondaryFields.map(renderField)}</div>
+              </div>
+            </div>
+          )}
+          {primaryFields.map(renderField)}
           <div className="sm:col-span-2">
             <FormError message={error} />
           </div>
-          <div className="flex gap-2 sm:col-span-2">
-            <button type="submit" className={`${BUTTON_PRIMARY} ${FORM_BUTTON}`} disabled={busy !== null}>
-              {busy === 'save' ? 'Enregistrement…' : 'Enregistrer'}
-            </button>
+          <div className="mt-8 flex justify-end gap-2 sm:col-span-2">
             <button
               type="button"
               className={`${BUTTON_OUTLINE} ${FORM_BUTTON}`}
@@ -247,6 +270,9 @@ export default function EntityManager<T extends { id: string }>({
               disabled={busy !== null}
             >
               Annuler
+            </button>
+            <button type="submit" className={`${BUTTON_PRIMARY} ${FORM_BUTTON}`} disabled={busy !== null}>
+              {busy === 'save' ? 'Enregistrement…' : 'Enregistrer'}
             </button>
           </div>
         </form>

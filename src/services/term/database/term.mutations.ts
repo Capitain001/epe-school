@@ -7,7 +7,6 @@ const termSelect = {
   id: true,
   academicYearId: true,
   name: true,
-  order: true,
   startDate: true,
   endDate: true,
 } as const

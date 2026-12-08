@@ -5,7 +5,6 @@ import type { CreateTermData } from './types'
 export const createTermSchema = v.object({
   academicYearId: v.pipe(v.string(), v.uuid('Identifiant invalide')),
   name: v.pipe(v.string(), v.trim(), v.minLength(1, 'Requis'), v.maxLength(100)),
-  order: v.pipe(v.number(), v.integer(), v.minValue(1, 'Ordre invalide')),
   startDate: v.pipe(v.string(), v.isoDate('Date invalide'), v.transform((d) => new Date(`${d}T00:00:00.000Z`))),
   endDate: v.pipe(v.string(), v.isoDate('Date invalide'), v.transform((d) => new Date(`${d}T00:00:00.000Z`))),
 } satisfies Record<keyof CreateTermData, unknown>)

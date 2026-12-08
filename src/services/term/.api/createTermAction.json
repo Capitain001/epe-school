@@ -1,7 +1,7 @@
 {
   "name": "createTermAction",
   "file": "src/services/term/actions/term.mutations.ts",
-  "sig": "(input: CreateTermInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; academicYearId: string; order: number; startDate: Date; endDate: Date; }; error?: undefined; }>",
+  "sig": "(input: CreateTermInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { name: string; id: string; academicYearId: string; startDate: Date; endDate: Date; }; error?: undefined; }>",
   "calls": [
     "getAcademicYears",
     "createTerm"

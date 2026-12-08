@@ -6,7 +6,6 @@ const termSelect = {
   id: true,
   academicYearId: true,
   name: true,
-  order: true,
   startDate: true,
   endDate: true,
 } as const
@@ -19,7 +18,7 @@ export async function getTerms(schoolId: string, academicYearId?: string) {
   return prisma.term.findMany({
     where: { schoolId, ...(academicYearId ? { academicYearId } : {}) },
     select: termSelect,
-    orderBy: { order: 'asc' },
+    orderBy: [{ startDate: 'asc' }, { endDate: 'asc' }],
   })
 }
 

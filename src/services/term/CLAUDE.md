@@ -16,6 +16,7 @@ Service du modèle `Term` — norme : skills/service-module-pattern/SKILL.md.
 | `generated.types.ts` | Types générés automatiquement (DTOs de lecture) |
 | `index.ts` | Point d'entrée du service (export actions + types) |
 | `policy.ts` | Règles d'autorisation métier |
+| `server.ts` | Exports database réservés aux autres services serveur |
 | `types.ts` | DTOs et types du domaine |
 | `validation.ts` | Schémas Valibot |
 ## Règles propres au service

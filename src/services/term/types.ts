@@ -6,7 +6,6 @@ export type CreateTermData = Pick<
   Prisma.TermUncheckedCreateInput,
   | 'academicYearId'
   | 'name'
-  | 'order'
   | 'startDate'
   | 'endDate'
 >

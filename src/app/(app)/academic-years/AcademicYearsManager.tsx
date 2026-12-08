@@ -1,13 +1,15 @@
 'use client'
 
-import { Plus } from 'lucide-react'
-import { useState } from 'react'
+import { Plus, X } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { BUTTON_OUTLINE, BUTTON_PRIMARY, EmptyState, PageHeader, Table, Td, Th } from '@/components/app/ui'
 import ReusableDialog from '@/components/app/ReusableDialog'
 import { Field, FormError } from '@/components/auth/Field'
+import { toDateInput } from '@/components/structure/values'
 import {
   createAcademicYearAction,
   setCurrentAcademicYearAction,
+  updateAcademicYearAction,
   type GetAcademicYearsDto,
 } from '@/services/academic-year'
 
@@ -30,31 +32,135 @@ function formatDate(date: Date) {
   })
 }
 
+function getYearSuffix(year: AcademicYear) {
+  const generatedName = `${year.startDate.getUTCFullYear()}-${year.endDate.getUTCFullYear()}`
+  return year.name.startsWith(generatedName) ? year.name.slice(generatedName.length).trim() : ''
+}
+
+function AcademicYearDetailsDrawer({
+  year,
+  error,
+  pending,
+  onClose,
+  onEdit,
+  onSetCurrent,
+}: {
+  year: AcademicYear
+  error: string | null
+  pending: boolean
+  onClose: () => void
+  onEdit: () => void
+  onSetCurrent: () => void
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+
+    dialog.showModal()
+    dialog.querySelector<HTMLButtonElement>('[data-drawer-close]')?.focus({ preventScroll: true })
+
+    return () => {
+      if (dialog.open) dialog.close()
+    }
+  }, [])
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 bg-transparent p-0 text-foreground backdrop:bg-foreground/30"
+    >
+      <div className="absolute inset-x-0 bottom-0 flex h-dvh flex-col overflow-y-auto bg-background md:inset-y-0 md:left-auto md:right-0 md:w-[28rem] md:border-l md:border-border">
+        <header className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
+          <h2 id={titleId} className="min-w-0 text-lg font-semibold">
+            {year.name}
+          </h2>
+          <button
+            type="button"
+            aria-label="Fermer"
+            data-drawer-close
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground"
+            onClick={onClose}
+          >
+            <X aria-hidden className="size-4" />
+          </button>
+        </header>
+
+        <main className="flex-1 space-y-6 p-6">
+          <dl className="space-y-5">
+            <div>
+              <dt className="text-sm text-muted-foreground">Date de début</dt>
+              <dd className="mt-1 text-sm text-foreground">{formatDate(year.startDate)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted-foreground">Date de fin</dt>
+              <dd className="mt-1 text-sm text-foreground">{formatDate(year.endDate)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted-foreground">Statut</dt>
+              <dd className="mt-1 text-sm text-foreground">{year.isCurrent ? 'En cours' : 'Inactive'}</dd>
+            </div>
+          </dl>
+          <FormError message={error} />
+        </main>
+
+        <footer className="flex flex-wrap gap-2 border-t border-border p-6">
+          <button type="button" className={BUTTON_PRIMARY} onClick={onEdit} disabled={pending}>
+            Modifier
+          </button>
+          {!year.isCurrent && (
+            <button type="button" className={BUTTON_OUTLINE} onClick={onSetCurrent} disabled={pending}>
+              {pending ? 'Activation…' : 'Définir en cours'}
+            </button>
+          )}
+        </footer>
+      </div>
+    </dialog>
+  )
+}
+
 export default function AcademicYearsManager({
   initialYears,
 }: {
   initialYears: GetAcademicYearsDto
 }) {
   const [years, setYears] = useState(() => sortYears(initialYears))
-  const [name, setName] = useState('')
+  const [suffix, setSuffix] = useState('')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
+  const [editingYearId, setEditingYearId] = useState<string | null>(null)
   const [currentPendingId, setCurrentPendingId] = useState<string | null>(null)
+  const [selectedYear, setSelectedYear] = useState<AcademicYear | null>(null)
 
   function closeForm() {
     setFormOpen(false)
+    setEditingYearId(null)
     setError(null)
   }
 
-  function openForm() {
+  function openForm(year?: AcademicYear) {
+    setEditingYearId(year?.id ?? null)
+    setSuffix(year ? getYearSuffix(year) : '')
+    setStartDate(year ? toDateInput(year.startDate) : '')
+    setEndDate(year ? toDateInput(year.endDate) : '')
     setFormOpen(true)
     setError(null)
   }
 
-  async function createYear(event: React.FormEvent<HTMLFormElement>) {
+  async function saveYear(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
 
@@ -65,14 +171,23 @@ export default function AcademicYearsManager({
 
     setPending(true)
     try {
-      const result = await createAcademicYearAction({ name, startDate, endDate })
+      const data = { suffix, startDate, endDate }
+      const result = editingYearId
+        ? await updateAcademicYearAction({ academicYearId: editingYearId, data })
+        : await createAcademicYearAction(data)
       if ('error' in result) {
-        setError(result.error ?? 'Impossible de créer l’année scolaire.')
+        setError(result.error ?? 'Impossible d’enregistrer l’année scolaire.')
         return
       }
 
-      setYears((current) => sortYears([...current, result.data]))
-      setName('')
+      setYears((current) =>
+        sortYears(
+          editingYearId
+            ? current.map((year) => (year.id === result.data.id ? result.data : year))
+            : [...current, result.data],
+        ),
+      )
+      setSuffix('')
       setStartDate('')
       setEndDate('')
       closeForm()
@@ -96,12 +211,19 @@ export default function AcademicYearsManager({
       setYears((current) =>
         sortYears(current.map((year) => ({ ...year, isCurrent: year.id === result.data.id }))),
       )
+      setSelectedYear((current) =>
+        current ? { ...current, isCurrent: current.id === result.data.id } : current,
+      )
     } catch {
       setError('Connexion impossible. Réessayez.')
     } finally {
       setCurrentPendingId(null)
     }
   }
+
+  const generatedBaseName = startDate && endDate
+    ? `${startDate.slice(0, 4)}-${endDate.slice(0, 4)}`
+    : ''
 
   return (
     <>
@@ -111,7 +233,7 @@ export default function AcademicYearsManager({
       />
 
       <div className="mt-6 flex justify-end">
-        <button type="button" className={BUTTON_PRIMARY} onClick={openForm} disabled={formOpen}>
+        <button type="button" className={BUTTON_PRIMARY} onClick={() => openForm()} disabled={formOpen}>
           <Plus aria-hidden className="size-4" />
           Ajouter
         </button>
@@ -119,19 +241,22 @@ export default function AcademicYearsManager({
 
       <ReusableDialog
         open={formOpen}
-        title="Ajouter une année scolaire"
+        title={editingYearId ? 'Modifier l’année scolaire' : 'Ajouter une année scolaire'}
         onClose={closeForm}
         closeDisabled={pending}
       >
-        <form onSubmit={createYear} className="mt-5 grid gap-5 border-y border-border py-6 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <Field
-              id="name"
-              label="Nom (ex. 2026-2027)"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              maxLength={30}
-              required
+        <form onSubmit={saveYear} className="mt-5 grid gap-5 py-6 sm:grid-cols-2">
+          <div className="sm:col-span-2 flex flex-wrap items-center gap-1" aria-live="polite">
+            <span className="text-sm font-medium text-foreground">Nom :</span>
+            <span className="text-sm text-muted-foreground">{generatedBaseName || '—'}</span>
+            <input
+              id="suffix"
+              aria-label="Suffixe"
+              value={suffix}
+              onChange={(event) => setSuffix(event.target.value)}
+              maxLength={20}
+              placeholder="A"
+              className="h-6 w-12 rounded-none border-0 border-b border-border bg-transparent px-0 py-0 text-center text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-b-foreground focus-visible:ring-0"
             />
           </div>
           <Field
@@ -156,7 +281,7 @@ export default function AcademicYearsManager({
           </div>
           <div className="flex gap-2 sm:col-span-2">
             <button type="submit" className={`${BUTTON_PRIMARY} h-10 px-4`} disabled={pending}>
-              {pending ? 'Enregistrement…' : 'Enregistrer'}
+              {pending ? 'Enregistrement…' : editingYearId ? 'Enregistrer les modifications' : 'Enregistrer'}
             </button>
             <button
               type="button"
@@ -170,10 +295,24 @@ export default function AcademicYearsManager({
         </form>
       </ReusableDialog>
 
-      {!formOpen && error && (
+      {!formOpen && !selectedYear && error && (
         <div className="mt-4">
           <FormError message={error} />
         </div>
+      )}
+
+      {selectedYear && (
+        <AcademicYearDetailsDrawer
+          year={selectedYear}
+          error={error}
+          pending={currentPendingId === selectedYear.id}
+          onClose={() => setSelectedYear(null)}
+          onEdit={() => {
+            setSelectedYear(null)
+            openForm(selectedYear)
+          }}
+          onSetCurrent={() => void setCurrent(selectedYear.id)}
+        />
       )}
 
       <div className="mt-5">
@@ -187,37 +326,36 @@ export default function AcademicYearsManager({
                 <Th>Début</Th>
                 <Th>Fin</Th>
                 <Th>Statut</Th>
-                <Th className="w-0 pr-0">
-                  <span className="sr-only">Actions</span>
-                </Th>
               </tr>
             </thead>
             <tbody>
               {years.map((year) => (
-                <tr key={year.id}>
+                <tr
+                  key={year.id}
+                  tabIndex={0}
+                  aria-label={`Afficher les détails de l’année ${year.name}`}
+                  aria-haspopup="dialog"
+                  className="cursor-pointer hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
+                  onClick={() => {
+                    setError(null)
+                    setSelectedYear(year)
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      setError(null)
+                      setSelectedYear(year)
+                    }
+                  }}
+                >
                   <Td className="font-medium">{year.name}</Td>
                   <Td className="text-muted-foreground">{formatDate(year.startDate)}</Td>
                   <Td className="text-muted-foreground">{formatDate(year.endDate)}</Td>
                   <Td>
                     {year.isCurrent ? (
-                      <span className="inline-flex items-center gap-2 text-foreground">
-                        <span aria-hidden className="size-1.5 bg-emerald-500" />
-                        En cours
-                      </span>
+                      <span className="text-foreground">En cours</span>
                     ) : (
                       <span className="text-muted-foreground">—</span>
-                    )}
-                  </Td>
-                  <Td className="pr-0 text-right">
-                    {!year.isCurrent && (
-                      <button
-                        type="button"
-                        className="h-8 rounded-xs px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-                        onClick={() => void setCurrent(year.id)}
-                        disabled={currentPendingId !== null}
-                      >
-                        {currentPendingId === year.id ? 'Activation…' : 'Définir en cours'}
-                      </button>
                     )}
                   </Td>
                 </tr>

@@ -2,11 +2,16 @@
   "service": "academic-year",
   "path": "src/services/academic-year/",
   "claude_md": "./CLAUDE.md",
-  "derived_at": "7800645",
+  "derived_at": "4efac8c",
   "utils_dir": null,
   "fns": {
     "createAcademicYear": {
       "f": ".api/createAcademicYear.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "updateAcademicYear": {
+      "f": ".api/updateAcademicYear.json",
       "layer": "db",
       "kind": "mutation"
     },
@@ -25,6 +30,11 @@
       "layer": "action",
       "kind": "server-action"
     },
+    "updateAcademicYearAction": {
+      "f": ".api/updateAcademicYearAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
     "setCurrentAcademicYearAction": {
       "f": ".api/setCurrentAcademicYearAction.json",
       "layer": "action",
@@ -40,15 +50,25 @@
     "createAcademicYear": [
       "createAcademicYearAction"
     ],
+    "updateAcademicYear": [
+      "updateAcademicYearAction"
+    ],
     "setCurrentAcademicYear": [
       "setCurrentAcademicYearAction"
     ],
     "getAcademicYears": [
+      "updateAcademicYearAction",
       "getAcademicYearsAction"
     ],
     "createAcademicYearAction": [],
+    "updateAcademicYearAction": [],
     "setCurrentAcademicYearAction": [],
-    "getAcademicYearsAction": []
+    "getAcademicYearsAction": [],
+    "getTerms": [
+      "updateAcademicYearAction"
+    ]
   },
-  "deps": {}
+  "deps": {
+    "getTerms": "term"
+  }
 }

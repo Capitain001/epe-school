@@ -89,24 +89,27 @@ async function main() {
     },
   });
 
-  const terms: [string, number, string, string][] = [
-    ["Trimestre 1", 1, "2026-09-07", "2026-12-18"],
-    ["Trimestre 2", 2, "2027-01-04", "2027-03-26"],
-    ["Trimestre 3", 3, "2027-04-12", "2027-06-30"],
+  const terms: [string, string, string][] = [
+    ["Trimestre 1", "2026-09-07", "2026-12-18"],
+    ["Trimestre 2", "2027-01-04", "2027-03-26"],
+    ["Trimestre 3", "2027-04-12", "2027-06-30"],
   ];
-  for (const [name, order, start, end] of terms) {
-    await prisma.term.upsert({
-      where: { academicYearId_order: { academicYearId: year.id, order } },
-      update: {},
-      create: {
-        schoolId: school.id,
-        academicYearId: year.id,
-        name,
-        order,
-        startDate: new Date(start),
-        endDate: new Date(end),
-      },
+  for (const [name, start, end] of terms) {
+    const existingTerm = await prisma.term.findFirst({
+      where: { academicYearId: year.id, name },
+      select: { id: true },
     });
+    if (!existingTerm) {
+      await prisma.term.create({
+        data: {
+          schoolId: school.id,
+          academicYearId: year.id,
+          name,
+          startDate: new Date(start),
+          endDate: new Date(end),
+        },
+      });
+    }
   }
 
   // ─── Cycles + niveaux ──────────────────────────────────────────────────────

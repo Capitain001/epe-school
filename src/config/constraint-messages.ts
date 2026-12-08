@@ -13,7 +13,6 @@ export const CONSTRAINT_MESSAGES: Record<string, string> = {
 
   // référentiels académiques
   Classroom_academicYearId_name_key: 'Une classe porte déjà ce nom pour cette année',
-  Term_academicYearId_order_key: 'Ce numéro de période existe déjà pour cette année',
   ClassSubject_classroomId_subjectId_key: 'Cette matière est déjà rattachée à cette classe',
 
   // élèves

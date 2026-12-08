@@ -9,6 +9,7 @@ type Props = {
   title: string
   onClose: () => void
   closeDisabled?: boolean
+  hideHeader?: boolean
   children: ReactNode
 }
 
@@ -17,6 +18,7 @@ export default function ReusableDialog({
   title,
   onClose,
   closeDisabled = false,
+  hideHeader = false,
   children,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -52,22 +54,31 @@ export default function ReusableDialog({
       className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto border-0 bg-background p-0 text-foreground backdrop:bg-foreground/30"
     >
       <div className="min-h-full">
-        <header className="border-b border-border px-6">
-          <div className="flex h-16 w-full items-center justify-between gap-4">
-            <h2 id={titleId} className="text-lg font-semibold">
+        {!hideHeader && (
+          <header className="border-b border-border px-6">
+            <div className="flex h-16 w-full items-center justify-between gap-4">
+              <h2 id={titleId} className="text-lg font-semibold">
+                {title}
+              </h2>
+              <IconButton
+                data-dialog-close
+                label="Fermer"
+                onClick={requestClose}
+                disabled={closeDisabled}
+              >
+                <X aria-hidden className="size-4" />
+              </IconButton>
+            </div>
+          </header>
+        )}
+        <main className={`w-full px-6 pb-8 ${hideHeader ? 'pt-6' : ''}`}>
+          {hideHeader && (
+            <h2 id={titleId} className="mb-5 text-lg font-semibold">
               {title}
             </h2>
-            <IconButton
-              data-dialog-close
-              label="Fermer"
-              onClick={requestClose}
-              disabled={closeDisabled}
-            >
-              <X aria-hidden className="size-4" />
-            </IconButton>
-          </div>
-        </header>
-        <main className="w-full px-6 pb-8">{children}</main>
+          )}
+          {children}
+        </main>
       </div>
     </dialog>
   )

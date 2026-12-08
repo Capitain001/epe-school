@@ -28,11 +28,15 @@ async function seedDemoSchool() {
     create: { schoolId, name: '2026-2027', startDate: new Date('2026-09-01'), endDate: new Date('2027-07-15'), isCurrent: true },
     update: {},
   })
-  await prisma.term.upsert({
-    where: { academicYearId_order: { academicYearId: year.id, order: 1 } },
-    create: { schoolId, academicYearId: year.id, name: 'Trimestre 1', order: 1, startDate: new Date('2026-09-01'), endDate: new Date('2026-12-20') },
-    update: {},
+  const existingTerm = await prisma.term.findFirst({
+    where: { academicYearId: year.id, name: 'Trimestre 1' },
+    select: { id: true },
   })
+  if (!existingTerm) {
+    await prisma.term.create({
+      data: { schoolId, academicYearId: year.id, name: 'Trimestre 1', startDate: new Date('2026-09-01'), endDate: new Date('2026-12-20') },
+    })
+  }
 
   const cycle = await prisma.cycle.upsert({
     where: { schoolId_name: { schoolId, name: 'Collège' } },

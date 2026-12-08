@@ -1,7 +1,7 @@
 {
   "name": "getTerm",
   "file": "src/services/term/database/term.queries.ts",
-  "sig": "(termId: string, schoolId: string) => Promise<{ name: string; id: string; academicYearId: string; order: number; startDate: Date; endDate: Date; } | null>",
+  "sig": "(termId: string, schoolId: string) => Promise<{ name: string; id: string; academicYearId: string; startDate: Date; endDate: Date; } | null>",
   "cache": {
     "strategy": "use cache",
     "tags": [

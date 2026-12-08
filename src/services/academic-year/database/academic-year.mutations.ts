@@ -3,7 +3,7 @@ import { invalidateEvent } from '@/cache/server/graph'
 import { ERROR_CODES, ERRORS } from '@/config'
 import { AppError } from '@/utils/server/error'
 import { tryConstraint } from '@/utils/server/prisma'
-import type { CreateAcademicYearOutput } from '../validation'
+import type { AcademicYearRecordData } from '../types'
 
 const academicYearSelect = {
   id: true,
@@ -14,7 +14,7 @@ const academicYearSelect = {
 } as const
 
 export async function createAcademicYear(
-  data: CreateAcademicYearOutput & { schoolId: string },
+  data: AcademicYearRecordData & { schoolId: string },
 ) {
   const academicYear = await tryConstraint(
     prisma.academicYear.create({
@@ -24,6 +24,23 @@ export async function createAcademicYear(
   )
 
   await invalidateEvent('ACADEMIC_YEAR_CREATED', data.schoolId)
+  return academicYear
+}
+
+export async function updateAcademicYear(
+  academicYearId: string,
+  schoolId: string,
+  data: AcademicYearRecordData,
+) {
+  const academicYear = await tryConstraint(
+    prisma.academicYear.update({
+      where: { id: academicYearId, schoolId },
+      data,
+      select: academicYearSelect,
+    }),
+  )
+
+  await invalidateEvent('ACADEMIC_YEAR_UPDATED', schoolId)
   return academicYear
 }
 

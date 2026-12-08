@@ -5,7 +5,8 @@ Owns school-scoped academic year records.
 ## Current capabilities
 
 - Read all academic years for the active school.
-- Create an academic year with a validated date range.
+- Create an academic year with a validated date range and a date-derived name with optional suffix.
+- Edit an academic year while keeping its periods within the updated dates.
 - Set exactly one existing school year as current.
 
 All client access goes through `actions/`. The school scope comes from

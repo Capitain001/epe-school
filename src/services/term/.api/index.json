@@ -2,7 +2,7 @@
   "service": "term",
   "path": "src/services/term/",
   "claude_md": "./CLAUDE.md",
-  "derived_at": "7800645",
+  "derived_at": "4efac8c",
   "utils_dir": null,
   "fns": {
     "createTerm": {
