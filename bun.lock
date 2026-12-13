@@ -55,6 +55,24 @@
         "typescript": "^5.9.0",
       },
     },
+    "packages/rpc": {
+      "name": "@epe/rpc",
+      "version": "0.0.0",
+      "dependencies": {
+        "@epe/types": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/node": "^22.0.0",
+        "typescript": "^5.9.0",
+      },
+    },
+    "packages/types": {
+      "name": "@epe/types",
+      "version": "0.0.0",
+      "devDependencies": {
+        "typescript": "^5.9.0",
+      },
+    },
   },
   "trustedDependencies": [
     "sharp",
@@ -164,6 +182,10 @@
     "@emnapi/runtime": ["@emnapi/runtime@1.11.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA=="],
 
     "@epe/local-db": ["@epe/local-db@workspace:packages/local-db"],
+
+    "@epe/rpc": ["@epe/rpc@workspace:packages/rpc"],
+
+    "@epe/types": ["@epe/types@workspace:packages/types"],
 
     "@epe/web": ["@epe/web@workspace:apps/web"],
 

@@ -1,0 +1,18 @@
+// Contrat RPC partagé : aucun import Prisma ni serveur ici.
+
+/** Forme de retour conventionnelle des actions : { data } ou { error }. */
+export type RpcResult<T> = { data: T } | { error: string; code?: string }
+
+/** Registre d'actions : chaque action reçoit au plus un argument (objet d'entrée). */
+export type RpcActionMap = Record<string, (input?: never) => Promise<unknown>>
+
+/** Client typé dérivé du registre serveur (mêmes signatures). */
+export type ApiClientOf<A extends Record<string, (...args: never[]) => Promise<unknown>>> = {
+  [K in keyof A]: A[K]
+}
+
+export type ApiInput<F> = F extends (input: infer I, ...rest: never[]) => unknown ? I : never
+export type ApiOutput<F> = F extends (...args: never[]) => Promise<infer R> ? R : never
+
+/** En-tête indiquant l'école de la base locale de l'appareil (refus si l'école active diffère). */
+export const LOCAL_SCHOOL_HEADER = 'x-local-school-id'

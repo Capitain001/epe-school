@@ -1,0 +1,13 @@
+{
+  "name": "@epe/rpc",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "ts:check": "tsc --noEmit"
+  },
+  "dependencies": { "@epe/types": "workspace:*" },
+  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.9.0" }
+}
