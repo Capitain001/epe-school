@@ -1,0 +1,13 @@
+[package]
+name = "lan-host"
+version.workspace = true
+edition.workspace = true
+description = "Lance et supervise le sidecar du hub école (Next.js standalone) et l'annonce sur le LAN"
+
+[lib]
+name = "lan_host"
+path = "src/lib.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "process"] }
+lan-discovery = { path = "../lan-discovery" }
