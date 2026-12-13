@@ -1,0 +1,15 @@
+[package]
+name = "lan-discovery"
+version.workspace = true
+edition.workspace = true
+description = "Découverte du hub école sur le réseau local (balise UDP)"
+
+[lib]
+name = "lan_discovery"
+path = "src/lib.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+if-addrs = "0.13"
