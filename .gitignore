@@ -2,7 +2,8 @@
 
 # dependencies
 /node_modules
-/packages/local-db/node_modules
+/packages/*/node_modules
+/apps/*/node_modules
 /.pnp
 .pnp.*
 .yarn/*
@@ -15,7 +16,7 @@
 /coverage
 
 # next.js
-/.next/
+.next/
 /out/
 
 # production
@@ -36,7 +37,7 @@ yarn-error.log*
 !.env.example
 
 # generated prisma client
-/src/generated/prisma
+/apps/web/src/generated/prisma
 
 # vercel
 .vercel
@@ -44,3 +45,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# turbo
+.turbo/
+*.tsbuildinfo
