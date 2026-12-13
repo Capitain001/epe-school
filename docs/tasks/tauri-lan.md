@@ -54,7 +54,7 @@ Protocole : ids générés côté client (UUID v7), opérations idempotentes (`o
 ## Phases
 1. ✅ Next 16.5.1 ; monorepo (`apps/web`, workspaces bun, turbo). Commandes à lancer depuis `apps/web/` (les générateurs utilisent `process.cwd()`).
 2. ✅ (CRUD) `packages/types` + `packages/rpc` + registre RPC (`docs/techs/rpc.md`) ; reste : migrer `/api/sync/*`. Ancien libellé : `packages/types` + registre RPC + route `/api/rpc/[action]` ; migrer `/api/sync/*` dessus.
-3. `apps/desktop` Tauri v2 (shell, auth, structure/élèves) via `packages/rpc`.
+3. ✅ (socle) `apps/desktop` Tauri v2 : connexion + classes via `packages/rpc` (`docs/techs/desktop.md`) ; reste : écrans élèves/structure, stockage sécurisé du jeton.
 4. Prototype hub PGlite (Prisma 7) puis crates `lan-discovery` et `lan-host` ; écran de connexion au hub.
 5. Remplacer `capacitorLocalDatabase.ts` (SQLite Tauri) et généraliser l'outbox au-delà de l'appel (CRUD).
 6. Résolution de conflits des écritures hors ligne + tests.

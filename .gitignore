@@ -49,3 +49,7 @@ next-env.d.ts
 # turbo
 .turbo/
 *.tsbuildinfo
+
+# rust
+target/
+apps/*/src-tauri/gen/
