@@ -248,14 +248,14 @@ export default function AcademicYearsManager({
         <form onSubmit={saveYear} className="mt-5 grid gap-5 py-6 sm:grid-cols-2">
           <div className="sm:col-span-2 flex flex-wrap items-center gap-1" aria-live="polite">
             <span className="text-sm font-medium text-foreground">Nom :</span>
-            <span className="text-sm text-muted-foreground">{generatedBaseName || '—'}</span>
+            <span className="text-sm text-muted-foreground">{generatedBaseName || ''}</span>
             <input
               id="suffix"
               aria-label="Suffixe"
               value={suffix}
               onChange={(event) => setSuffix(event.target.value)}
               maxLength={20}
-              placeholder="A"
+              placeholder=""
               className="h-6 w-12 rounded-none border-0 border-b border-border bg-transparent px-0 py-0 text-center text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-b-foreground focus-visible:ring-0"
             />
           </div>
@@ -319,13 +319,13 @@ export default function AcademicYearsManager({
         {years.length === 0 ? (
           <EmptyState>Aucune année scolaire n’a encore été créée.</EmptyState>
         ) : (
-          <Table>
+          <Table className="min-w-0 sm:min-w-[32rem]">
             <thead>
               <tr>
                 <Th>Année</Th>
-                <Th>Début</Th>
-                <Th>Fin</Th>
-                <Th>Statut</Th>
+                <Th className="hidden sm:table-cell">Début</Th>
+                <Th className="hidden sm:table-cell">Fin</Th>
+                <Th className="w-24 pr-0 text-right">Statut</Th>
               </tr>
             </thead>
             <tbody>
@@ -349,9 +349,9 @@ export default function AcademicYearsManager({
                   }}
                 >
                   <Td className="font-medium">{year.name}</Td>
-                  <Td className="text-muted-foreground">{formatDate(year.startDate)}</Td>
-                  <Td className="text-muted-foreground">{formatDate(year.endDate)}</Td>
-                  <Td>
+                  <Td className="hidden text-muted-foreground sm:table-cell">{formatDate(year.startDate)}</Td>
+                  <Td className="hidden text-muted-foreground sm:table-cell">{formatDate(year.endDate)}</Td>
+                  <Td className="pr-0 text-right">
                     {year.isCurrent ? (
                       <span className="text-foreground">En cours</span>
                     ) : (

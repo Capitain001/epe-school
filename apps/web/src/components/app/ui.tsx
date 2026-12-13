@@ -61,10 +61,10 @@ export function IconButton({
   )
 }
 
-export function Table({ children }: { children: ReactNode }) {
+export function Table({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[32rem] border-collapse text-left text-sm">{children}</table>
+      <table className={cn('w-full min-w-[32rem] border-collapse text-left text-sm', className)}>{children}</table>
     </div>
   )
 }

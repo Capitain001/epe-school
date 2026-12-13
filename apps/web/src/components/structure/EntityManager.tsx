@@ -13,14 +13,16 @@ import type { Values } from './values'
 export type FieldSpec = {
   name: string
   label: string
-  type?: 'text' | 'number' | 'date' | 'select' | 'checkbox'
+  type?: 'text' | 'number' | 'date' | 'select' | 'checkbox' | 'checkboxes'
   required?: boolean
   maxLength?: number
   min?: number
   step?: number
-  options?: { value: string; label: string }[] // select
+  options?: { value: string; label: string; disabled?: boolean }[] // select ou cases à cocher
   emptyLabel?: string // select facultatif : libellé de « aucune valeur »
   createOnly?: boolean // non modifiable après création
+  editOnly?: boolean // uniquement disponible pendant la modification
+  collapsible?: boolean // regroupe les options dans un bloc repliable
   fullWidth?: boolean
   defaultValue?: string
   onValueChange?: (value: string, values: Values) => Values
@@ -56,6 +58,59 @@ const FORM_BUTTON = 'h-10 px-4'
 const emptyValues = (fields: FieldSpec[]): Values => Object.fromEntries(fields.map((f) => [f.name, f.defaultValue ?? '']))
 
 function FieldInput({ spec, id, value, onChange }: { spec: FieldSpec; id: string; value: string; onChange: (value: string) => void }) {
+  if (spec.type === 'checkboxes') {
+    const selected = value ? value.split(',') : []
+    const options = (
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        {spec.options?.map((option) => {
+          const checked = selected.includes(option.value)
+          return (
+            <label
+              key={option.value}
+              className={`inline-flex min-h-9 items-center gap-2 rounded-xs px-1 text-sm ${
+                option.disabled
+                  ? 'cursor-not-allowed text-muted-foreground opacity-50'
+                  : 'text-foreground hover:bg-muted'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={checked}
+                disabled={option.disabled}
+                onChange={() => {
+                  const next = checked
+                    ? selected.filter((item) => item !== option.value)
+                    : [...selected, option.value]
+                  onChange(next.join(','))
+                }}
+                className="size-4 accent-foreground"
+              />
+              {option.label}
+            </label>
+          )
+        })}
+      </div>
+    )
+    if (spec.collapsible) {
+      return (
+        <details>
+          <summary className="cursor-pointer text-sm font-medium text-foreground">
+            {spec.label}{selected.length > 0 ? ` (${selected.length} sélectionnée${selected.length > 1 ? 's' : ''})` : ''}
+          </summary>
+          <fieldset className="mt-3">
+            <legend className="sr-only">{spec.label}</legend>
+            {options}
+          </fieldset>
+        </details>
+      )
+    }
+    return (
+      <fieldset className="grid gap-2 sm:col-span-2">
+        <legend className="mb-1 text-sm font-medium text-foreground">{spec.label}</legend>
+        {options}
+      </fieldset>
+    )
+  }
   if (spec.type === 'select') {
     return (
       <div className="grid gap-2">
@@ -165,7 +220,10 @@ export default function EntityManager<T extends { id: string }>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, query])
 
-  const formFields = mode?.kind === 'edit' ? fields.filter((f) => !f.createOnly) : fields
+  const formFields =
+    mode?.kind === 'edit'
+      ? fields.filter((field) => !field.createOnly)
+      : fields.filter((field) => !field.editOnly)
   const secondaryFields = formFields.filter((field) => field.secondary)
   const primaryFields = formFields.filter((field) => !field.secondary)
 

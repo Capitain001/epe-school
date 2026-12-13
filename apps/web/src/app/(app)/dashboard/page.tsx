@@ -19,6 +19,9 @@ const count = (result: Counted) => ('data' in result ? result.data.length : null
 async function DashboardContent() {
   const access = await authAccess()
   const canManage = !!access.data && access.data.roles.some((role) => role === 'ADMIN' || role === 'DIRECTOR')
+  const school = access.data ? await getSchoolIdentity(access.data.schoolId) : null
+  const schoolName = school?.name ?? 'École'
+  const schoolInitial = schoolName.trim().charAt(0).toUpperCase() || 'E'
 
   const [students, classrooms, years, terms, levels, subjects, rooms] = await Promise.all([
     getStudentsAction(),
@@ -50,6 +53,30 @@ async function DashboardContent() {
 
   return (
     <>
+      <header className="border-b border-border pb-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-3">
+            {school?.logo ? (
+              <img
+                src={school.logo}
+                alt=""
+                className="size-10 shrink-0 rounded-xs border border-border object-contain"
+              />
+            ) : (
+              <span
+                aria-hidden
+                className="flex size-10 shrink-0 items-center justify-center rounded-xs border border-brand text-base font-semibold text-brand"
+              >
+                {schoolInitial}
+              </span>
+            )}
+            <div className="min-w-0">
+              <h1 className="truncate text-xl font-semibold tracking-tight text-foreground">{schoolName}</h1>
+              <p className="mt-1 text-sm text-muted-foreground">Vue d’ensemble de l’établissement.</p>
+            </div>
+          </div>
+        </div>
+      </header>
       <dl className="mt-6 grid grid-cols-1 divide-y divide-border border-b border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         {figures.map((figure) => (
           <div key={figure.label} className="py-4 sm:px-6 sm:first:pl-0">
@@ -86,41 +113,10 @@ async function DashboardContent() {
   )
 }
 
-export default async function DashboardPage() {
-  const access = await authAccess()
-  const school = access.data ? await getSchoolIdentity(access.data.schoolId) : null
-  const schoolName = school?.name ?? 'École'
-  const schoolInitial = schoolName.trim().charAt(0).toUpperCase() || 'E'
-
+export default function DashboardPage() {
   return (
-    <>
-      <header className="border-b border-border pb-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            {school?.logo ? (
-              <img
-                src={school.logo}
-                alt=""
-                className="size-10 shrink-0 rounded-xs border border-border object-contain"
-              />
-            ) : (
-              <span
-                aria-hidden
-                className="flex size-10 shrink-0 items-center justify-center rounded-xs border border-brand text-base font-semibold text-brand"
-              >
-                {schoolInitial}
-              </span>
-            )}
-            <div className="min-w-0">
-              <h1 className="truncate text-xl font-semibold tracking-tight text-foreground">{schoolName}</h1>
-              <p className="mt-1 text-sm text-muted-foreground">Vue d’ensemble de l’établissement.</p>
-            </div>
-          </div>
-        </div>
-      </header>
-      <Suspense fallback={<div className="mt-6"><StructureLoading /></div>}>
-        <DashboardContent />
-      </Suspense>
-    </>
+    <Suspense fallback={<div className="mt-6"><StructureLoading /></div>}>
+      <DashboardContent />
+    </Suspense>
   )
 }
