@@ -3,8 +3,15 @@
 import "dotenv/config";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaPGlite } from "pglite-prisma-adapter";
+import { openPgliteDatabase } from "../src/lib/database/openPgliteDatabase";
+import { resolveDatabaseDriver } from "../src/lib/database/resolveDatabaseDriver";
 
-const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+const config = resolveDatabaseDriver(process.env);
+const pglite = config.driver === "pglite" ? openPgliteDatabase(config.dataDir) : null;
+const adapter = pglite
+  ? new PrismaPGlite(pglite)
+  : new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
@@ -193,4 +200,7 @@ main()
     console.error(e);
     process.exit(1);
   })
-  .finally(() => prisma.$disconnect());
+  .finally(async () => {
+    await prisma.$disconnect();
+    await pglite?.close(); // écrit le dossier de données avant de quitter
+  });

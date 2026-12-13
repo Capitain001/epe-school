@@ -53,3 +53,6 @@ next-env.d.ts
 # rust
 target/
 apps/*/src-tauri/gen/
+
+# base PGlite locale du hub
+.hub-data/

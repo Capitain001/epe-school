@@ -8,13 +8,27 @@ Spike réalisé hors dépôt (dossier jetable) : Prisma 7.10.1 (`prisma-client`)
 - Persistance disque (`new PGlite('/chemin/pgdata')`) : les données survivent au redémarrage (6 puis 11 lignes). Dossier de données vide ≈ 39 Mo.
 - Fonctionnalités utilisées par le schéma : extension `btree_gist` (`@electric-sql/pglite/contrib/btree_gist`), triggers plpgsql, colonnes `daterange`, contrainte d'exclusion : OK (équivalent de `post-migrate/30_academic.sql`).
 
-## Non vérifié (à faire dans un environnement avec le moteur Prisma)
-- Schéma complet du projet (multi-schéma `public` + `billing`, index partiels) : le DDL vient de `prisma migrate`, dont le schema-engine est inaccessible dans mon bac à sable.
-- Better Auth (`prismaAdapter`) et `use cache` de Next sur ce driver ; `next build` avec PGlite (`serverExternalPackages`).
-- Charge : PGlite est mono-connexion, les requêtes sont sérialisées ; à mesurer avec ~20 appareils (appel simultané).
+## Intégré et vérifié (13/12/2026)
+- `DB_DRIVER=pglite` + `PGLITE_DATA_DIR` : `lib/prisma.ts` bascule sur PGlite ; `instrumentation.ts` applique les migrations puis `post-migrate/*.sql` au démarrage.
+- Migration initiale `prisma/migrations/20261213000000_init` (55 tables, schémas `public` + `billing`), produite avec `@prisma/schema-engine-wasm` (même commit moteur que Prisma 7.10.1).
+- `next build` puis `next start` sur PGlite : inscription d'une école, connexion Better Auth, RPC (année, matière, élèves, inscriptions), doublon traduit, effectif max respecté sous 10 inscriptions simultanées, données intactes après `kill -9`.
+- Charge locale : 100 créations simultanées en 1,6 s ; 200 lectures simultanées (~100 élèves) p50 1,2 s, max 2,2 s.
+- Une transaction bloque les autres requêtes (pas de lecture sale). Conséquence : ne jamais appeler `prisma.` (hors `tx`) dans un `$transaction` interactif, cela bloquerait jusqu'à expiration.
 
-## Intégration prévue
-`apps/web/src/lib/prisma.ts` : choisir l'adaptateur selon `DB_DRIVER` (`pg` par défaut, `pglite` sur le hub avec `PGLITE_DATA_DIR`). Au démarrage du hub : appliquer les migrations + `prisma/post-migrate/*.sql`, puis servir Next en `standalone`.
+## Lancer un hub (depuis `apps/web`)
+```sh
+export DB_DRIVER=pglite PGLITE_DATA_DIR=.hub-data BETTER_AUTH_SECRET=... BETTER_AUTH_URL=http://<ip-du-hub>:3000
+bun run hub:db:prepare   # optionnel : le serveur le fait aussi au démarrage
+bun run db:seed          # plans SaaS (requis à l'inscription) + école de démo
+bun run build && bun run start
+```
+Un seul processus à la fois sur un même `PGLITE_DATA_DIR` : arrêter le serveur avant `hub:db:prepare` ou `db:seed`.
+
+## Reste à faire
+- Empaqueter le hub en sidecar (`standalone`) et le superviser (`crates/lan-host`).
+- Semer uniquement les plans sur un hub réel (le seed crée aussi une école de démo).
+- Mesurer avec de vrais appareils et un volume d'une année complète ; sauvegarde du dossier de données.
+- Les violations d'exclusion (chevauchement d'années) renvoient « Erreur interne » : `TRIGGER_ERROR` est vide (vaut aussi pour Postgres).
 
 ## Décision
-PGlite retenu pour le hub tant que le schéma complet et la charge passent ; sinon repli SQLite (schéma dédié + synchro manuelle).
+PGlite retenu pour le hub.

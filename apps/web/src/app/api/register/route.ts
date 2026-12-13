@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   const parsed = v.safeParse(registerSchema, await request.json().catch(() => null))
   if (!parsed.success) return Response.json({ error: parsed.issues[0].message }, { status: 400 })
 
-  if (!process.env.DATABASE_URL) {
+  if (process.env.DB_DRIVER !== 'pglite' && !process.env.DATABASE_URL) {
     console.error('School registration unavailable: DATABASE_URL is not configured')
     return Response.json(
       { error: 'Inscription indisponible : DATABASE_URL n’est pas configurée sur le serveur.' },

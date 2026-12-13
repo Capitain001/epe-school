@@ -31,13 +31,17 @@
     "test:student-policy": "node --experimental-strip-types --test tests/studentPolicy.test.ts",
     "test:auth-rules": "bun run test:attendance-rules && bun run test:invitation-rules && bun run test:post-auth-redirect && bun run test:personnel-functions",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "tsx --env-file=.env prisma/seed.ts",
+    "hub:db:prepare": "tsx --env-file-if-exists=.env scripts/hub/prepareHubDatabase.ts",
+    "test:hub-db": "node --experimental-strip-types --test tests/hubDatabase.test.ts",
+    "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
     "db:backfill-school-functions": "tsx --env-file=.env scripts/backfillSchoolFunctions.ts",
     "postinstall": "prisma generate",
     "test:rpc": "node --experimental-strip-types --test tests/rpcHandler.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
+    "@electric-sql/pglite": "0.6.3",
+    "@epe/types": "workspace:*",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
     "@vercel/firewall": "^1.2.6",
@@ -48,13 +52,13 @@
     "lucide-react": "^1.87.0",
     "next": "16.5.1",
     "pg": "^8.22.0",
+    "pglite-prisma-adapter": "0.7.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",
     "shadcn": "^4.24.1",
     "tw-animate-css": "^1.4.0",
-    "valibot": "^1.6.0",
-    "@epe/types": "workspace:*"
+    "valibot": "^1.6.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
