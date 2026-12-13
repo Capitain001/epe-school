@@ -1,10 +1,20 @@
 import { useState } from 'react'
+import { hubUrlOf, inTauri, startHub, useDiscoveredHubs } from '../lib/native'
 import { normalizeHubUrl } from '../lib/session'
-import { buttonClass, Field, FormError, inputClass, Page } from '../ui'
+import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui'
 
-export function HubScreen({ initial, onSelect }: { initial: string; onSelect: (hubUrl: string) => void }) {
+export function HubScreen({
+  initial,
+  onSelect,
+}: {
+  initial: string
+  onSelect: (hubUrl: string, local?: boolean) => void
+}) {
+  const { hubs, error: discoveryError } = useDiscoveredHubs()
   const [url, setUrl] = useState(initial)
+  const [manual, setManual] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [starting, setStarting] = useState(false)
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -17,15 +27,70 @@ export function HubScreen({ initial, onSelect }: { initial: string; onSelect: (h
     onSelect(hubUrl)
   }
 
+  async function startHere() {
+    setError(null)
+    setStarting(true)
+    try {
+      const hub = await startHub()
+      onSelect(hub.url, true)
+    } catch (e) {
+      setError(String(e))
+      setStarting(false)
+    }
+  }
+
   return (
-    <Page title="Connexion au serveur">
-      <form onSubmit={submit} className="max-w-sm space-y-4">
-        <Field label="Adresse du serveur de l’école">
-          <input className={inputClass} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="192.168.1.10:3000" autoFocus />
-        </Field>
+    <Page title="Serveur de l’école">
+      <div className="max-w-md space-y-8">
+        {inTauri && (
+          <section className="space-y-2">
+            <h2 className="text-sm text-[var(--muted)]">Sur le réseau</h2>
+            {hubs.length === 0 && !discoveryError && <p className="text-sm text-[var(--muted)]">Recherche…</p>}
+            {discoveryError && <p className="text-sm text-[var(--muted)]">{discoveryError}</p>}
+            <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+              {hubs.map((hub) => (
+                <li key={hub.hub} className="flex items-center justify-between py-2.5 text-sm">
+                  <span>
+                    {hub.name}
+                    <span className="ml-2 text-[var(--muted)]">{hub.host}</span>
+                  </span>
+                  <button className={linkButtonClass} onClick={() => onSelect(hubUrlOf(hub))}>
+                    Choisir
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {inTauri && (
+          <section className="space-y-2">
+            <h2 className="text-sm text-[var(--muted)]">Cet appareil</h2>
+            <button className={buttonClass} onClick={startHere} disabled={starting}>
+              {starting ? 'Démarrage…' : 'Démarrer le serveur ici'}
+            </button>
+          </section>
+        )}
+
+        <section className="space-y-3">
+          {manual ? (
+            <form onSubmit={submit} className="space-y-3">
+              <Field label="Adresse du serveur">
+                <input className={inputClass} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="192.168.1.10:3210" autoFocus />
+              </Field>
+              <button className={buttonClass} type="submit">
+                Continuer
+              </button>
+            </form>
+          ) : (
+            <button className={linkButtonClass} onClick={() => setManual(true)}>
+              Saisir une adresse
+            </button>
+          )}
+        </section>
+
         <FormError message={error} />
-        <button className={buttonClass} type="submit">Continuer</button>
-      </form>
+      </div>
     </Page>
   )
 }

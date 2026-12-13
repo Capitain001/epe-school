@@ -92,6 +92,14 @@ pub fn next_backoff(prev: Duration, ran_for: Duration, initial: Duration, max: D
     }
 }
 
+/// Retire le préfixe `\\?\` des chemins Windows : Node et certains outils le gèrent mal.
+pub fn strip_verbatim(path: &std::path::Path) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
+        _ => path.to_path_buf(),
+    }
+}
+
 /// Port libre : `preferred` s'il l'est, sinon un port attribué par le système.
 pub fn pick_port(preferred: u16) -> std::io::Result<u16> {
     if TcpListener::bind(("0.0.0.0", preferred)).is_ok() {
@@ -121,6 +129,14 @@ mod tests {
     #[test]
     fn backoff_resets_after_stable_run() {
         assert_eq!(next_backoff(Duration::from_secs(30), STABLE_RUN, S, Duration::from_secs(30)), S);
+    }
+
+    #[test]
+    fn strip_verbatim_only_touches_drive_paths() {
+        use std::path::Path;
+        assert_eq!(strip_verbatim(Path::new(r"\\?\C:\app\hub")), PathBuf::from(r"C:\app\hub"));
+        assert_eq!(strip_verbatim(Path::new(r"\\?\UNC\srv\share")), PathBuf::from(r"\\?\UNC\srv\share"));
+        assert_eq!(strip_verbatim(Path::new("/usr/lib/hub")), PathBuf::from("/usr/lib/hub"));
     }
 
     #[test]

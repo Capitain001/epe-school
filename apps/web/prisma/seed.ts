@@ -6,6 +6,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaPGlite } from "pglite-prisma-adapter";
 import { openPgliteDatabase } from "../src/lib/database/openPgliteDatabase";
 import { resolveDatabaseDriver } from "../src/lib/database/resolveDatabaseDriver";
+import { ensureDefaultPlans } from "../src/lib/database/defaultPlans";
 
 const config = resolveDatabaseDriver(process.env);
 const pglite = config.driver === "pglite" ? openPgliteDatabase(config.dataDir) : null;
@@ -16,39 +17,7 @@ const prisma = new PrismaClient({ adapter });
 
 async function main() {
   // ─── Plans SaaS ────────────────────────────────────────────────────────────
-  const starter = await prisma.plan.upsert({
-    where: { code: "STARTER" },
-    update: {},
-    create: {
-      code: "STARTER",
-      name: "Starter",
-      priceMonthly: 0,
-      features: { maxStudents: 100, modules: ["academic", "attendance", "evaluation"] },
-    },
-  });
-  await prisma.plan.upsert({
-    where: { code: "STANDARD" },
-    update: {},
-    create: {
-      code: "STANDARD",
-      name: "Standard",
-      priceMonthly: 25000,
-      features: {
-        maxStudents: 500,
-        modules: ["academic", "attendance", "evaluation", "finance"],
-      },
-    },
-  });
-  await prisma.plan.upsert({
-    where: { code: "PREMIUM" },
-    update: {},
-    create: {
-      code: "PREMIUM",
-      name: "Premium",
-      priceMonthly: 60000,
-      features: { maxStudents: null, modules: ["*"] },
-    },
-  });
+  const starter = await ensureDefaultPlans(prisma);
 
   // ─── Organisation + École de démo ──────────────────────────────────────────
   const org = await prisma.organization.upsert({

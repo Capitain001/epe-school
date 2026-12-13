@@ -1,10 +1,27 @@
-// Le backend reste Next.js (hub ou cloud) : ce binaire n'embarque que la webview et des
-// plugins. Les commandes natives (découverte LAN, stockage sécurisé) viendront des crates/.
+// Le backend reste Next.js : cet appareil en héberge un (hub embarqué, voir hub.rs) ou se connecte
+// à un hub du réseau local / au cloud. Stockage sécurisé du jeton : à venir.
+mod hub;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
-        .run(tauri::generate_context!())
+        .manage(hub::HubRuntime::default())
+        .invoke_handler(tauri::generate_handler![
+            hub::discover_start,
+            hub::discover_stop,
+            hub::discovered_hubs,
+            hub::start_hub,
+            hub::stop_hub,
+            hub::hub_status,
+        ])
+        .build(tauri::generate_context!())
         .expect("erreur au lancement de l'application");
+
+    app.run(|handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            hub::shutdown(handle);
+        }
+    });
 }

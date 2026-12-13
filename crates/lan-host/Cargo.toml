@@ -11,3 +11,4 @@ path = "src/lib.rs"
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "process"] }
 lan-discovery = { path = "../lan-discovery" }
+getrandom = { version = "0.2", features = ["std"] }

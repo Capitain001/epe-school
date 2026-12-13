@@ -1,17 +1,46 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createApi } from './lib/api'
+import { startHub } from './lib/native'
 import { loadSession, saveSession, type StoredSession } from './lib/session'
 import { ClassroomsScreen } from './screens/ClassroomsScreen'
 import { HubScreen } from './screens/HubScreen'
 import { LoginScreen } from './screens/LoginScreen'
+import { buttonClass, FormError, Page } from './ui'
 
 export function App() {
   const [session, setSession] = useState<StoredSession | null>(loadSession)
+  const [localReady, setLocalReady] = useState(false)
+  const [localError, setLocalError] = useState<string | null>(null)
+  const needsLocal = !!session?.local
 
   function update(next: StoredSession | null) {
     saveSession(next)
     setSession(next)
   }
+
+  // Hub de cet appareil : relancé à l'ouverture (idempotent) ; le port peut avoir changé
+  useEffect(() => {
+    setLocalReady(false)
+    setLocalError(null)
+    if (!needsLocal) return
+    let cancelled = false
+    startHub().then(
+      (hub) => {
+        if (cancelled) return
+        setLocalReady(true)
+        setSession((current) => {
+          if (!current || current.hubUrl === hub.url) return current
+          const next = { ...current, hubUrl: hub.url }
+          saveSession(next)
+          return next
+        })
+      },
+      (error) => !cancelled && setLocalError(String(error)),
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [needsLocal])
 
   const api = useMemo(
     () =>
@@ -21,7 +50,25 @@ export function App() {
     [session],
   )
 
-  if (!session) return <HubScreen initial="" onSelect={(hubUrl) => update({ hubUrl, token: null, schoolId: null })} />
+  if (!session) return <HubScreen initial="" onSelect={(hubUrl, local) => update({ hubUrl, token: null, schoolId: null, local })} />
+
+  if (needsLocal && !localReady) {
+    return (
+      <Page title="Serveur de l’école">
+        {localError ? (
+          <div className="max-w-md space-y-4">
+            <FormError message={localError} />
+            <button className={buttonClass} onClick={() => update(null)}>
+              Changer de serveur
+            </button>
+          </div>
+        ) : (
+          <p className="text-sm text-[var(--muted)]">Démarrage…</p>
+        )}
+      </Page>
+    )
+  }
+
   if (!api) {
     return (
       <LoginScreen

@@ -2,7 +2,8 @@
 // avant la mise en production.
 const KEY = 'epe.session'
 
-export type StoredSession = { hubUrl: string; token: string | null; schoolId: string | null }
+// `local` : le hub tourne sur cet appareil (relancé au démarrage de l'application)
+export type StoredSession = { hubUrl: string; token: string | null; schoolId: string | null; local?: boolean }
 
 export function normalizeHubUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '')

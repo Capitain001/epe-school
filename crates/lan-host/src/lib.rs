@@ -4,6 +4,7 @@
 
 mod config;
 mod host;
+pub mod identity;
 
-pub use config::{next_backoff, pick_port, HostConfig};
+pub use config::{next_backoff, pick_port, strip_verbatim, HostConfig, DEFAULT_PORT};
 pub use host::{HostState, HubHost};

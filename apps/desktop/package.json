@@ -8,7 +8,9 @@
     "build": "vite build",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "ts:check": "tsc --noEmit"
+    "ts:check": "tsc --noEmit",
+    "hub:prepare": "node scripts/prepare-hub.mjs",
+    "tauri:build": "tauri build"
   },
   "dependencies": {
     "@epe/rpc": "workspace:*",
