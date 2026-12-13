@@ -1,0 +1,657 @@
+From 600451e7d3f1f843fd0814959004f868cd90d7e0 Mon Sep 17 00:00:00 2001
+From: claude <claude@example.com>
+Date: Sun, 13 Dec 2026 03:47:43 +0000
+Subject: [PATCH] feat(rpc): couche RPC HTTP, packages types et rpc, tests
+
+---
+ apps/web/.env.example                      |  3 +
+ apps/web/package.json                      |  6 +-
+ apps/web/src/app/api/rpc/[action]/route.ts | 18 +++++
+ apps/web/src/lib/rpc/actions.ts            | 77 ++++++++++++++++++++++
+ apps/web/src/lib/rpc/contract.ts           |  8 +++
+ apps/web/src/lib/rpc/handle.ts             | 70 ++++++++++++++++++++
+ apps/web/tests/rpcHandler.test.ts          | 61 +++++++++++++++++
+ bun.lock                                   | 22 +++++++
+ docs/tasks/tauri-lan.md                    |  2 +-
+ docs/techs/rpc.md                          | 16 +++++
+ packages/rpc/package.json                  | 13 ++++
+ packages/rpc/src/client.ts                 | 76 +++++++++++++++++++++
+ packages/rpc/src/index.ts                  |  1 +
+ packages/rpc/test/client.test.ts           | 50 ++++++++++++++
+ packages/rpc/tsconfig.json                 |  8 +++
+ packages/types/package.json                |  9 +++
+ packages/types/src/index.ts                |  1 +
+ packages/types/src/rpc.ts                  | 18 +++++
+ packages/types/tsconfig.json               |  8 +++
+ 19 files changed, 464 insertions(+), 3 deletions(-)
+ create mode 100644 apps/web/src/app/api/rpc/[action]/route.ts
+ create mode 100644 apps/web/src/lib/rpc/actions.ts
+ create mode 100644 apps/web/src/lib/rpc/contract.ts
+ create mode 100644 apps/web/src/lib/rpc/handle.ts
+ create mode 100644 apps/web/tests/rpcHandler.test.ts
+ create mode 100644 docs/techs/rpc.md
+ create mode 100644 packages/rpc/package.json
+ create mode 100644 packages/rpc/src/client.ts
+ create mode 100644 packages/rpc/src/index.ts
+ create mode 100644 packages/rpc/test/client.test.ts
+ create mode 100644 packages/rpc/tsconfig.json
+ create mode 100644 packages/types/package.json
+ create mode 100644 packages/types/src/index.ts
+ create mode 100644 packages/types/src/rpc.ts
+ create mode 100644 packages/types/tsconfig.json
+
+diff --git a/apps/web/.env.example b/apps/web/.env.example
+index 7df905a..a00fd6c 100644
+--- a/apps/web/.env.example
++++ b/apps/web/.env.example
+@@ -10,3 +10,6 @@ DIRECT_URL="postgresql://postgres:postgres@localhost:5432/epe_school?schema=publ
+ # Generate a unique secret with: node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+ BETTER_AUTH_SECRET=
+ BETTER_AUTH_URL=http://localhost:3000
++
++# Origines autoris?es pour le RPC (s?par?es par des virgules) ; les origines Tauri sont d?j? incluses
++RPC_ALLOWED_ORIGINS=
+diff --git a/apps/web/package.json b/apps/web/package.json
+index b8a1b40..4e9a667 100644
+--- a/apps/web/package.json
++++ b/apps/web/package.json
+@@ -33,7 +33,8 @@
+     "db:migrate": "prisma migrate dev",
+     "db:seed": "tsx --env-file=.env prisma/seed.ts",
+     "db:backfill-school-functions": "tsx --env-file=.env scripts/backfillSchoolFunctions.ts",
+-    "postinstall": "prisma generate"
++    "postinstall": "prisma generate",
++    "test:rpc": "node --experimental-strip-types --test tests/rpcHandler.test.ts"
+   },
+   "dependencies": {
+     "@base-ui/react": "^1.9.0",
+@@ -52,7 +53,8 @@
+     "server-only": "^0.0.1",
+     "shadcn": "^4.24.1",
+     "tw-animate-css": "^1.4.0",
+-    "valibot": "^1.6.0"
++    "valibot": "^1.6.0",
++    "@epe/types": "workspace:*"
+   },
+   "devDependencies": {
+     "@tailwindcss/turbopack": "4.3.3",
+diff --git a/apps/web/src/app/api/rpc/[action]/route.ts b/apps/web/src/app/api/rpc/[action]/route.ts
+new file mode 100644
+index 0000000..5770ccb
+--- /dev/null
++++ b/apps/web/src/app/api/rpc/[action]/route.ts
+@@ -0,0 +1,18 @@
++import { auth } from '@/lib/auth'
++import { ACTIONS, PUBLIC_ACTIONS } from '@/lib/rpc/actions'
++import { handleRpc, handleRpcPreflight, parseAllowedOrigins, type RpcOptions } from '@/lib/rpc/handle'
++
++const options: RpcOptions = {
++  registry: ACTIONS as unknown as RpcOptions['registry'],
++  publicActions: PUBLIC_ACTIONS,
++  allowedOrigins: parseAllowedOrigins(process.env.RPC_ALLOWED_ORIGINS),
++  authenticate: async (request) => !!(await auth.api.getSession({ headers: request.headers }))?.user.id,
++}
++
++export async function POST(request: Request, { params }: { params: Promise<{ action: string }> }) {
++  return handleRpc(request, (await params).action, options)
++}
++
++export async function OPTIONS(request: Request) {
++  return handleRpcPreflight(request, options)
++}
+diff --git a/apps/web/src/lib/rpc/actions.ts b/apps/web/src/lib/rpc/actions.ts
+new file mode 100644
+index 0000000..cdd6bc7
+--- /dev/null
++++ b/apps/web/src/lib/rpc/actions.ts
+@@ -0,0 +1,77 @@
++// Allowlist des Server Actions expos?es en HTTP (POST /api/rpc/<action>).
++// Une action absente d'ici n'est pas routable (404). Chaque action fait ses propres contr?les d'acc?s.
++// Ne jamais exposer une action qui accepterait un schoolId/r?le venant du client.
++
++import { createAcademicYearAction, updateAcademicYearAction, setCurrentAcademicYearAction, getAcademicYearsAction } from '@/services/academic-year/actions'
++import { createClassSubjectAction, updateClassSubjectAction, deleteClassSubjectAction, getClassSubjectsAction } from '@/services/class-subject/actions'
++import { createClassroomAction, updateClassroomAction, removeClassroomAction, getClassroomsAction } from '@/services/classroom/actions'
++import { createCycleAction, updateCycleAction, deleteCycleAction, getCyclesAction } from '@/services/cycle/actions'
++import { createEnrollmentAction, changeEnrollmentClassAction, withdrawEnrollmentAction, getEnrollmentsAction } from '@/services/enrollment/actions'
++import { createGradeLevelAction, updateGradeLevelAction, deleteGradeLevelAction, getGradeLevelsAction } from '@/services/grade-level/actions'
++import { createRoomAction, updateRoomAction, deleteRoomAction, getRoomsAction } from '@/services/room/actions'
++import { createSeriesAction, updateSeriesAction, deleteSeriesAction, getSeriesListAction } from '@/services/series/actions'
++import { createStudentAction, updateStudentAction, removeStudentAction, getStudentsAction, getStudentAction } from '@/services/student/actions'
++import { createSubjectAction, updateSubjectAction, deleteSubjectAction, getSubjectsAction } from '@/services/subject/actions'
++import { createTermAction, updateTermAction, deleteTermAction, getTermsAction } from '@/services/term/actions'
++
++export const ACTIONS = {
++  // academic-year
++  createAcademicYearAction,
++  updateAcademicYearAction,
++  setCurrentAcademicYearAction,
++  getAcademicYearsAction,
++  // class-subject
++  createClassSubjectAction,
++  updateClassSubjectAction,
++  deleteClassSubjectAction,
++  getClassSubjectsAction,
++  // classroom
++  createClassroomAction,
++  updateClassroomAction,
++  removeClassroomAction,
++  getClassroomsAction,
++  // cycle
++  createCycleAction,
++  updateCycleAction,
++  deleteCycleAction,
++  getCyclesAction,
++  // enrollment
++  createEnrollmentAction,
++  changeEnrollmentClassAction,
++  withdrawEnrollmentAction,
++  getEnrollmentsAction,
++  // grade-level
++  createGradeLevelAction,
++  updateGradeLevelAction,
++  deleteGradeLevelAction,
++  getGradeLevelsAction,
++  // room
++  createRoomAction,
++  updateRoomAction,
++  deleteRoomAction,
++  getRoomsAction,
++  // series
++  createSeriesAction,
++  updateSeriesAction,
++  deleteSeriesAction,
++  getSeriesListAction,
++  // student
++  createStudentAction,
++  updateStudentAction,
++  removeStudentAction,
++  getStudentsAction,
++  getStudentAction,
++  // subject
++  createSubjectAction,
++  updateSubjectAction,
++  deleteSubjectAction,
++  getSubjectsAction,
++  // term
++  createTermAction,
++  updateTermAction,
++  deleteTermAction,
++  getTermsAction,
++} as const
++
++/** Actions appelables sans session (aucune pour l'instant : tout est authentifi? par d?faut). */
++export const PUBLIC_ACTIONS: ReadonlySet<string> = new Set()
+diff --git a/apps/web/src/lib/rpc/contract.ts b/apps/web/src/lib/rpc/contract.ts
+new file mode 100644
+index 0000000..2cb6304
+--- /dev/null
++++ b/apps/web/src/lib/rpc/contract.ts
+@@ -0,0 +1,8 @@
++import type { ApiClientOf, ApiInput, ApiOutput } from '@epe/types'
++import type { ACTIONS } from './actions'
++
++/** Contrat typ? expos? aux clients (Tauri, etc.) : m?mes signatures que les actions serveur. */
++export type ApiClient = ApiClientOf<typeof ACTIONS>
++export type RpcActionName = keyof typeof ACTIONS
++export type RpcInput<K extends RpcActionName> = ApiInput<(typeof ACTIONS)[K]>
++export type RpcOutput<K extends RpcActionName> = ApiOutput<(typeof ACTIONS)[K]>
+diff --git a/apps/web/src/lib/rpc/handle.ts b/apps/web/src/lib/rpc/handle.ts
+new file mode 100644
+index 0000000..29184a3
+--- /dev/null
++++ b/apps/web/src/lib/rpc/handle.ts
+@@ -0,0 +1,70 @@
++// C?ur du transport RPC, volontairement sans d?pendance Next/Prisma (testable seul).
++
++export type RpcRegistry = Record<string, (input?: never) => Promise<unknown>>
++
++export type RpcOptions = {
++  registry: RpcRegistry
++  publicActions: ReadonlySet<string>
++  allowedOrigins: readonly string[]
++  /** Vrai si la requ?te porte une session valide (Bearer ou cookie). */
++  authenticate: (request: Request) => Promise<boolean>
++}
++
++const SERVER_ERROR = 'Erreur serveur'
++
++/** Origines propres aux webviews Tauri, toujours autoris?es ; le reste vient de RPC_ALLOWED_ORIGINS. */
++export const TAURI_ORIGINS = ['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost']
++
++export function parseAllowedOrigins(raw: string | undefined): string[] {
++  const extra = (raw ?? '').split(',').map((o) => o.trim()).filter(Boolean)
++  return [...TAURI_ORIGINS, ...extra]
++}
++
++function corsHeaders(request: Request, allowed: readonly string[]): Record<string, string> {
++  const origin = request.headers.get('origin')
++  if (!origin || !allowed.includes(origin)) return {}
++  return {
++    'Access-Control-Allow-Origin': origin,
++    'Access-Control-Allow-Headers': 'authorization, content-type, x-local-school-id',
++    'Access-Control-Allow-Methods': 'POST, OPTIONS',
++    Vary: 'Origin',
++  }
++}
++
++function json(body: unknown, status: number, cors: Record<string, string>) {
++  return Response.json(body, { status, headers: cors })
++}
++
++export function handleRpcPreflight(request: Request, options: Pick<RpcOptions, 'allowedOrigins'>) {
++  return new Response(null, { status: 204, headers: corsHeaders(request, options.allowedOrigins) })
++}
++
++export async function handleRpc(request: Request, action: string, options: RpcOptions) {
++  const cors = corsHeaders(request, options.allowedOrigins)
++
++  // hasOwn : ? constructor ?, ? toString ?? ne doivent jamais ?tre routables.
++  if (!Object.hasOwn(options.registry, action)) return json({ error: 'Action inconnue' }, 404, cors)
++
++  if (!options.publicActions.has(action) && !(await options.authenticate(request))) {
++    return json({ error: 'Non authentifi?' }, 401, cors)
++  }
++
++  let input: unknown
++  const text = await request.text()
++  if (text.length > 0) {
++    try {
++      input = JSON.parse(text)
++    } catch {
++      return json({ error: 'JSON invalide' }, 400, cors)
++    }
++  }
++
++  try {
++    const result = await options.registry[action](input as never)
++    const failed = !!result && typeof result === 'object' && 'error' in result
++    return json(result ?? null, failed ? 400 : 200, cors)
++  } catch (error) {
++    console.error('rpc', action, error)
++    return json({ error: SERVER_ERROR }, 500, cors)
++  }
++}
+diff --git a/apps/web/tests/rpcHandler.test.ts b/apps/web/tests/rpcHandler.test.ts
+new file mode 100644
+index 0000000..c891547
+--- /dev/null
++++ b/apps/web/tests/rpcHandler.test.ts
+@@ -0,0 +1,61 @@
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import { handleRpc, handleRpcPreflight, parseAllowedOrigins, type RpcOptions } from '../src/lib/rpc/handle.ts'
++
++const calls: unknown[] = []
++const options = (over: Partial<RpcOptions> = {}): RpcOptions => ({
++  registry: {
++    echoAction: async (input?: never) => (calls.push(input), { data: input }),
++    failAction: async () => ({ error: 'Refus?', code: 'FORBIDDEN' }),
++    boomAction: async () => { throw new Error('secret technique') },
++    openAction: async () => ({ data: 'public' }),
++  },
++  publicActions: new Set(['openAction']),
++  allowedOrigins: parseAllowedOrigins('https://hub.ecole.test'),
++  authenticate: async (r) => r.headers.get('authorization') === 'Bearer ok',
++  ...over,
++})
++const post = (body?: string, headers: Record<string, string> = {}) =>
++  new Request('http://x/api/rpc/a', { method: 'POST', body, headers })
++
++test('action inconnue ou h?rit?e de Object : 404', async () => {
++  assert.equal((await handleRpc(post(), 'nope', options())).status, 404)
++  assert.equal((await handleRpc(post(), 'constructor', options())).status, 404)
++})
++
++test('sans session valide : 401, action jamais ex?cut?e', async () => {
++  calls.length = 0
++  const res = await handleRpc(post('{"a":1}'), 'echoAction', options())
++  assert.equal(res.status, 401)
++  assert.equal(calls.length, 0)
++})
++
++test('action publique accessible sans session', async () => {
++  assert.equal((await handleRpc(post(), 'openAction', options())).status, 200)
++})
++
++test('entr?e JSON transmise telle quelle, corps vide = undefined', async () => {
++  calls.length = 0
++  const auth = { authorization: 'Bearer ok' }
++  const res = await handleRpc(post('{"a":1}', auth), 'echoAction', options())
++  assert.deepEqual(await res.json(), { data: { a: 1 } })
++  await handleRpc(post(undefined, auth), 'echoAction', options())
++  assert.deepEqual(calls, [{ a: 1 }, undefined])
++})
++
++test('JSON invalide : 400 ; erreur applicative : 400 ; exception : 500 sans fuite', async () => {
++  const auth = { authorization: 'Bearer ok' }
++  assert.equal((await handleRpc(post('{', auth), 'echoAction', options())).status, 400)
++  assert.equal((await handleRpc(post(undefined, auth), 'failAction', options())).status, 400)
++  const boom = await handleRpc(post(undefined, auth), 'boomAction', options())
++  assert.equal(boom.status, 500)
++  assert.equal(JSON.stringify(await boom.json()).includes('secret'), false)
++})
++
++test('CORS : origine Tauri et configur?e autoris?es, autre refus?e', () => {
++  const o = options()
++  const pre = (origin: string) => handleRpcPreflight(new Request('http://x', { method: 'OPTIONS', headers: { origin } }), o)
++  assert.equal(pre('tauri://localhost').headers.get('access-control-allow-origin'), 'tauri://localhost')
++  assert.equal(pre('https://hub.ecole.test').status, 204)
++  assert.equal(pre('https://evil.test').headers.get('access-control-allow-origin'), null)
++})
+diff --git a/bun.lock b/bun.lock
+index 8ec8762..f470b3b 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -55,6 +55,24 @@
+         "typescript": "^5.9.0",
+       },
+     },
++    "packages/rpc": {
++      "name": "@epe/rpc",
++      "version": "0.0.0",
++      "dependencies": {
++        "@epe/types": "workspace:*",
++      },
++      "devDependencies": {
++        "@types/node": "^22.0.0",
++        "typescript": "^5.9.0",
++      },
++    },
++    "packages/types": {
++      "name": "@epe/types",
++      "version": "0.0.0",
++      "devDependencies": {
++        "typescript": "^5.9.0",
++      },
++    },
+   },
+   "trustedDependencies": [
+     "sharp",
+@@ -165,6 +183,10 @@
+ 
+     "@epe/local-db": ["@epe/local-db@workspace:packages/local-db"],
+ 
++    "@epe/rpc": ["@epe/rpc@workspace:packages/rpc"],
++
++    "@epe/types": ["@epe/types@workspace:packages/types"],
++
+     "@epe/web": ["@epe/web@workspace:apps/web"],
+ 
+     "@esbuild/aix-ppc64": ["@esbuild/aix-ppc64@0.28.2", "", { "os": "aix", "cpu": "ppc64" }, "sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ=="],
+diff --git a/docs/tasks/tauri-lan.md b/docs/tasks/tauri-lan.md
+index 9ddcf8f..d87becb 100644
+--- a/docs/tasks/tauri-lan.md
++++ b/docs/tasks/tauri-lan.md
+@@ -53,7 +53,7 @@ Protocole : ids g?n?r?s c?t? client (UUID v7), op?rations idempotentes (`o
+ 
+ ## Phases
+ 1. ? Next 16.5.1 ; monorepo (`apps/web`, workspaces bun, turbo). Commandes ? lancer depuis `apps/web/` (les g?n?rateurs utilisent `process.cwd()`).
+-2. `packages/types` + registre RPC + route `/api/rpc/[action]` ; migrer `/api/sync/*` dessus.
++2. ? (CRUD) `packages/types` + `packages/rpc` + registre RPC (`docs/techs/rpc.md`) ; reste : migrer `/api/sync/*`. Ancien libell? : `packages/types` + registre RPC + route `/api/rpc/[action]` ; migrer `/api/sync/*` dessus.
+ 3. `apps/desktop` Tauri v2 (shell, auth, structure/?l?ves) via `packages/rpc`.
+ 4. Prototype hub PGlite (Prisma 7) puis crates `lan-discovery` et `lan-host` ; ?cran de connexion au hub.
+ 5. Remplacer `capacitorLocalDatabase.ts` (SQLite Tauri) et g?n?raliser l'outbox au-del? de l'appel (CRUD).
+diff --git a/docs/techs/rpc.md b/docs/techs/rpc.md
+new file mode 100644
+index 0000000..347e3d1
+--- /dev/null
++++ b/docs/techs/rpc.md
+@@ -0,0 +1,16 @@
++# RPC : backend Next.js ? clients (Tauri, apk)
++
++Les clients n'importent ni Prisma ni les server actions : ils appellent `POST /api/rpc/<action>` (JSON, `Authorization: Bearer`).
++
++| Fichier | R?le |
++|---|---|
++| `apps/web/src/lib/rpc/actions.ts` | Allowlist `ACTIONS` (45 actions) ; absente = 404 |
++| `apps/web/src/lib/rpc/handle.ts` | Transport pur : 404/401/400/500, CORS (origines Tauri + `RPC_ALLOWED_ORIGINS`) |
++| `apps/web/src/lib/rpc/contract.ts` | Type `ApiClient` d?riv? des signatures serveur |
++| `apps/web/src/app/api/rpc/[action]/route.ts` | Route Next ; session Better Auth (Bearer d?j? activ?) |
++| `packages/rpc` | `createRpcClient` : Bearer, refresh unique sur 401, `NetworkError`, dates ISO reconstruites |
++| `packages/types` | Types partag?s, sans Prisma |
++
++R?gles : une entr?e unique (objet) par action ; `schoolId` jamais lu du client (?cole active de la session) ; une action publique s'ajoute explicitement ? `PUBLIC_ACTIONS`. `NetworkError` signale ? h?te injoignable ? : le client ?crit alors dans l'outbox locale.
++
++Tests : `bun run test:rpc` (apps/web), `bun run test` (packages/rpc).
+diff --git a/packages/rpc/package.json b/packages/rpc/package.json
+new file mode 100644
+index 0000000..1575ebb
+--- /dev/null
++++ b/packages/rpc/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "@epe/rpc",
++  "version": "0.0.0",
++  "private": true,
++  "type": "module",
++  "exports": { ".": "./src/index.ts" },
++  "scripts": {
++    "test": "node --experimental-strip-types --test test/*.test.ts",
++    "ts:check": "tsc --noEmit"
++  },
++  "dependencies": { "@epe/types": "workspace:*" },
++  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.9.0" }
++}
+diff --git a/packages/rpc/src/client.ts b/packages/rpc/src/client.ts
+new file mode 100644
+index 0000000..ea51d6f
+--- /dev/null
++++ b/packages/rpc/src/client.ts
+@@ -0,0 +1,76 @@
++import { LOCAL_SCHOOL_HEADER, type ApiClientOf } from '@epe/types'
++
++/** ?chec r?seau (h?te injoignable, hors ligne) : l'appelant bascule alors sur l'outbox locale. */
++export class NetworkError extends Error {
++  constructor(message = 'H?te injoignable') {
++    super(message)
++    this.name = 'NetworkError'
++  }
++}
++
++export type RpcClientOptions = {
++  /** URL de base du backend (hub LAN ou cloud), sans slash final. */
++  baseUrl: string
++  /** Jeton Bearer courant (Better Auth). */
++  getToken: () => string | null | Promise<string | null>
++  /** Appel? apr?s un 401 : renvoie true si la session a ?t? rafra?chie (un seul nouvel essai). */
++  refreshSession?: () => Promise<boolean>
++  /** ?cole de la base locale, envoy?e en en-t?te pour d?tecter un changement d'?cole. */
++  getLocalSchoolId?: () => string | null
++  fetch?: typeof fetch
++}
++
++const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/
++
++/** JSON transmet les dates en cha?nes : on reconstruit les dates ISO UTC reconnues. */
++export function reviveDates<T>(value: T): T {
++  if (typeof value === 'string') return (ISO_DATE.test(value) ? new Date(value) : value) as T
++  if (Array.isArray(value)) return value.map(reviveDates) as T
++  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
++    const out: Record<string, unknown> = {}
++    for (const [k, v] of Object.entries(value)) out[k] = reviveDates(v)
++    return out as T
++  }
++  return value
++}
++
++type Failure = { error: string; code?: string }
++
++export function createRpcClient<A extends Record<string, (...args: never[]) => Promise<unknown>>>(
++  options: RpcClientOptions,
++): ApiClientOf<A> {
++  const doFetch = options.fetch ?? fetch
++
++  async function call(action: string, input: unknown, retried = false): Promise<unknown> {
++    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
++    const token = await options.getToken()
++    if (token) headers.Authorization = `Bearer ${token}`
++    const schoolId = options.getLocalSchoolId?.()
++    if (schoolId) headers[LOCAL_SCHOOL_HEADER] = schoolId
++
++    let response: Response
++    try {
++      response = await doFetch(`${options.baseUrl}/api/rpc/${encodeURIComponent(action)}`, {
++        method: 'POST',
++        headers,
++        body: input === undefined ? undefined : JSON.stringify(input),
++      })
++    } catch {
++      throw new NetworkError()
++    }
++
++    if (response.status === 401 && !retried && options.refreshSession) {
++      if (await options.refreshSession()) return call(action, input, true)
++    }
++
++    const body = (await response.json().catch(() => null)) as unknown
++    if (body && typeof body === 'object') return reviveDates(body)
++    const failure: Failure = { error: `R?ponse invalide (${response.status})` }
++    return failure
++  }
++
++  return new Proxy({} as ApiClientOf<A>, {
++    get: (_target, name) =>
++      typeof name === 'string' ? (input?: unknown) => call(name, input) : undefined,
++  })
++}
+diff --git a/packages/rpc/src/index.ts b/packages/rpc/src/index.ts
+new file mode 100644
+index 0000000..2fd994d
+--- /dev/null
++++ b/packages/rpc/src/index.ts
+@@ -0,0 +1 @@
++export * from './client.ts'
+diff --git a/packages/rpc/test/client.test.ts b/packages/rpc/test/client.test.ts
+new file mode 100644
+index 0000000..b7a74e5
+--- /dev/null
++++ b/packages/rpc/test/client.test.ts
+@@ -0,0 +1,50 @@
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import { createRpcClient, NetworkError, reviveDates } from '../src/client.ts'
++
++type Actions = { getThingsAction: (input: { id: string }) => Promise<{ data: { at: Date } }> }
++
++test('POST /api/rpc/<action> avec Bearer et en-t?te ?cole, dates reconstruites', async () => {
++  let seen: { url: string; init: RequestInit } | undefined
++  const client = createRpcClient<Actions>({
++    baseUrl: 'http://hub.local:3000',
++    getToken: () => 'tok',
++    getLocalSchoolId: () => 'school-1',
++    fetch: (async (url: string, init: RequestInit) => {
++      seen = { url, init }
++      return Response.json({ data: { at: '2026-12-13T10:00:00.000Z' } })
++    }) as typeof fetch,
++  })
++  const res = await client.getThingsAction({ id: 'a' })
++  assert.equal(seen?.url, 'http://hub.local:3000/api/rpc/getThingsAction')
++  const h = seen?.init.headers as Record<string, string>
++  assert.equal(h.Authorization, 'Bearer tok')
++  assert.equal(h['x-local-school-id'], 'school-1')
++  assert.ok(res.data.at instanceof Date)
++})
++
++test('un 401 d?clenche un seul rafra?chissement puis un nouvel essai', async () => {
++  let n = 0
++  let refreshed = 0
++  const client = createRpcClient<Actions>({
++    baseUrl: 'http://h',
++    getToken: () => 't',
++    refreshSession: async () => (refreshed++, true),
++    fetch: (async () => (++n === 1 ? Response.json({ error: 'x' }, { status: 401 }) : Response.json({ data: 1 }))) as typeof fetch,
++  })
++  assert.deepEqual(await client.getThingsAction({ id: 'a' }), { data: 1 })
++  assert.equal(refreshed, 1)
++})
++
++test('h?te injoignable : NetworkError', async () => {
++  const client = createRpcClient<Actions>({
++    baseUrl: 'http://h',
++    getToken: () => null,
++    fetch: (async () => { throw new TypeError('fetch failed') }) as typeof fetch,
++  })
++  await assert.rejects(client.getThingsAction({ id: 'a' }), NetworkError)
++})
++
++test('reviveDates ignore les cha?nes non ISO', () => {
++  assert.deepEqual(reviveDates({ a: 'texte', b: ['2026-01-01T00:00:00Z'] }).a, 'texte')
++})
+diff --git a/packages/rpc/tsconfig.json b/packages/rpc/tsconfig.json
+new file mode 100644
+index 0000000..b3d9cef
+--- /dev/null
++++ b/packages/rpc/tsconfig.json
+@@ -0,0 +1,8 @@
++{
++  "compilerOptions": {
++    "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
++    "strict": true, "noEmit": true, "allowImportingTsExtensions": true,
++    "skipLibCheck": true, "types": ["node"], "lib": ["ES2022", "DOM"]
++  },
++  "include": ["src", "test"]
++}
+diff --git a/packages/types/package.json b/packages/types/package.json
+new file mode 100644
+index 0000000..a1b6748
+--- /dev/null
++++ b/packages/types/package.json
+@@ -0,0 +1,9 @@
++{
++  "name": "@epe/types",
++  "version": "0.0.0",
++  "private": true,
++  "type": "module",
++  "exports": { ".": "./src/index.ts" },
++  "scripts": { "ts:check": "tsc --noEmit" },
++  "devDependencies": { "typescript": "^5.9.0" }
++}
+diff --git a/packages/types/src/index.ts b/packages/types/src/index.ts
+new file mode 100644
+index 0000000..dd71ec6
+--- /dev/null
++++ b/packages/types/src/index.ts
+@@ -0,0 +1 @@
++export * from './rpc.ts'
+diff --git a/packages/types/src/rpc.ts b/packages/types/src/rpc.ts
+new file mode 100644
+index 0000000..74001b5
+--- /dev/null
++++ b/packages/types/src/rpc.ts
+@@ -0,0 +1,18 @@
++// Contrat RPC partag? : aucun import Prisma ni serveur ici.
++
++/** Forme de retour conventionnelle des actions : { data } ou { error }. */
++export type RpcResult<T> = { data: T } | { error: string; code?: string }
++
++/** Registre d'actions : chaque action re?oit au plus un argument (objet d'entr?e). */
++export type RpcActionMap = Record<string, (input?: never) => Promise<unknown>>
++
++/** Client typ? d?riv? du registre serveur (m?mes signatures). */
++export type ApiClientOf<A extends Record<string, (...args: never[]) => Promise<unknown>>> = {
++  [K in keyof A]: A[K]
++}
++
++export type ApiInput<F> = F extends (input: infer I, ...rest: never[]) => unknown ? I : never
++export type ApiOutput<F> = F extends (...args: never[]) => Promise<infer R> ? R : never
++
++/** En-t?te indiquant l'?cole de la base locale de l'appareil (refus si l'?cole active diff?re). */
++export const LOCAL_SCHOOL_HEADER = 'x-local-school-id'
+diff --git a/packages/types/tsconfig.json b/packages/types/tsconfig.json
+new file mode 100644
+index 0000000..e3c248c
+--- /dev/null
++++ b/packages/types/tsconfig.json
+@@ -0,0 +1,8 @@
++{
++  "compilerOptions": {
++    "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
++    "strict": true, "noEmit": true, "allowImportingTsExtensions": true,
++    "skipLibCheck": true, "lib": ["ES2022", "DOM"]
++  },
++  "include": ["src"]
++}
+-- 
+2.43.0
+
