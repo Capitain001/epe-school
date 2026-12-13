@@ -1,6 +1,8 @@
-Applique le patch `lan-discovery-step6.patch` 
+Applique le patch `hub-sidecar-step8.patch` et valide l'étape 8 sur Windows :
 
-1. Vérifie `git status` et `git log -n 6 --oneline`, puis applique le patch avec `git am` (avec `--3way` si un conflit survient).
-2. Lance les tests de `crates/lan-discovery` (`cargo test -p lan-discovery`).
-3. Compile l'ensemble du workspace Cargo (`cargo check --workspace` ou `cargo build --workspace`) pour vérifier la résolution des dépendances et la mise à jour éventuelle de `Cargo.lock` (sans casser les versions nécessaires).
-4. Donne-moi le résultat exact des tests `lan-discovery`, de la compilation du workspace et de l'état de `Cargo.lock` / `git status`.
+1. Vérifie `git status` et `git log -n 6 --oneline`, puis applique `hub-sidecar-step8.patch` avec `git am` (avec `--3way` si un conflit survient).
+2. Vérifie la compilation Rust du workspace : `cargo check --workspace` (en vérifiant notamment la compilation de `hub.rs` et les nouvelles dépendances `getrandom` / `tokio`), et garde `Cargo.lock` mis à jour/commité s'il a changé.
+3. Dans `apps/desktop`, lance `bun install` et `bun run ts:check` (ainsi que `bun run ts:check` dans `apps/web`)`.
+4. Teste `bun run hub:prepare`
+5. Si `hub:prepare` passe, lance `bun run tauri:dev` et vérifie le démarrage du hub local (« Démarrer le serveur ici »), puis donne-moi le résultat exact de chaque étape.
+
