@@ -1,3 +1,4 @@
+import { hasData } from '@epe/types'
 import { Suspense } from 'react'
 import { StructureError, StructureLoading, StructureShell } from '@/components/structure/StructureShell'
 import { getAcademicYearsAction } from '@/services/academic-year'
@@ -10,14 +11,14 @@ async function StudentsContent() {
   if ('error' in students) return <StructureError title="Élèves" message={students.error ?? 'Données indisponibles.'} />
 
   // Les affectations se font dans les classes de l'année en cours.
-  const currentYear = 'data' in years ? years.data.find((year) => year.isCurrent) : undefined
+  const currentYear = hasData(years) ? years.data.find((year) => year.isCurrent) : undefined
   const classrooms = currentYear ? await getClassroomsAction(currentYear.id) : { data: [] }
 
   return (
     <StructureShell title="Élèves" description="Dossiers des élèves et classe de l’année en cours.">
       <StudentsManager
         students={students.data}
-        classrooms={'data' in classrooms ? classrooms.data : []}
+        classrooms={hasData(classrooms) ? classrooms.data : []}
         hasCurrentYear={!!currentYear}
       />
     </StructureShell>

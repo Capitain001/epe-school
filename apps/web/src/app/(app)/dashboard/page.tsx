@@ -1,3 +1,4 @@
+import { hasData } from '@epe/types'
 import { Check } from 'lucide-react'
 import Link from 'next/link'
 import { Suspense } from 'react'
@@ -29,7 +30,7 @@ async function DashboardContent() {
     getRoomsAction(),
   ])
 
-  const currentYear = 'data' in years ? years.data.find((year) => year.isCurrent)?.name : undefined
+  const currentYear = hasData(years) ? years.data.find((year) => year.isCurrent)?.name : undefined
   const figures = [
     { label: 'Élèves', value: count(students) },
     { label: 'Classes', value: count(classrooms) },

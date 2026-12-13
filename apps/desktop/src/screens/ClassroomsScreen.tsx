@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { createApi } from '../lib/api'
 import { NetworkError } from '@epe/rpc'
+import { hasData } from '@epe/types'
 import { linkButtonClass, Page } from '../ui'
 
 type Api = ReturnType<typeof createApi>
@@ -23,7 +24,7 @@ export function ClassroomsScreen({ api, onLogout }: { api: Api; onLogout: () => 
     <Page title="Classes" actions={<button className={linkButtonClass} onClick={onLogout}>Se déconnecter</button>}>
       {offline && <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>}
       {rows && 'error' in rows && <p className="text-sm text-red-600">{rows.error}</p>}
-      {rows && 'data' in rows && (
+      {rows && hasData(rows) && (
         <table className="w-full text-sm">
           <thead className="text-left text-[var(--muted)]">
             <tr><th className="py-2 font-normal">Classe</th><th className="font-normal">Niveau</th><th className="text-right font-normal">Effectif</th></tr>

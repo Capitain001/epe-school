@@ -16,3 +16,11 @@ export type ApiOutput<F> = F extends (...args: never[]) => Promise<infer R> ? R 
 
 /** En-tête indiquant l'école de la base locale de l'appareil (refus si l'école active diffère). */
 export const LOCAL_SCHOOL_HEADER = 'x-local-school-id'
+
+/**
+ * Garde de type pour les retours d'actions { data } | { error }.
+ * TS normalise les unions d'objets littéraux (`data?: undefined`), ce qui casse `'data' in r`.
+ */
+export function hasData<R>(result: R): result is Extract<R, { data: unknown }> {
+  return !!result && typeof result === 'object' && (result as { data?: unknown }).data !== undefined
+}
