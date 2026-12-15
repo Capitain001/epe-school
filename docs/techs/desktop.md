@@ -12,7 +12,7 @@ Aucun accès Prisma : elles parlent à un hub (LAN) ou au cloud.
 
 ## Écrans de l'application école
 
-`Shell` (navigation) puis `ClassroomsScreen`, `TeachersScreen` (création avec mot de passe provisoire affiché une fois, retrait), `TimetableScreen` (créneaux par classe, conflits signalés par le serveur). Données via `useApiData`.
+`Shell` (navigation) puis `ClassroomsScreen`, `TeachersScreen` (création avec mot de passe généré — affiché une fois — ou défini par l'école ; retrait), `TimetableScreen` (créneaux par classe, conflits signalés par le serveur), `AccessScreen` (comptes : première/dernière connexion, mot de passe à changer, blocage ; connexions récentes avec détails — heure exacte, appareil, IP, agent utilisateur — déconnexion d'une session, blocage d'appareil ; rafraîchi toutes les 20 s). Données via `useApiData`.
 
 ## Session
 

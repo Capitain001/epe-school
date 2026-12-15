@@ -5,7 +5,10 @@ import { prisma } from '@/lib/prisma'
 import type { AccountOutput } from '@/services/user/validation'
 
 /** null si l'email est déjà pris. */
-export async function createAccount({ email, password, firstName, lastName }: AccountOutput) {
+export async function createAccount(
+  { email, password, firstName, lastName }: AccountOutput,
+  options: { mustChangePassword?: boolean } = {},
+) {
   const normalizedEmail = email.trim().toLowerCase()
   const passwordHash = await hashPassword(password)
 
@@ -17,6 +20,7 @@ export async function createAccount({ email, password, firstName, lastName }: Ac
           name: `${firstName} ${lastName}`,
           firstName,
           lastName,
+          mustChangePassword: options.mustChangePassword ?? false,
         },
         select: { id: true },
       })

@@ -21,7 +21,9 @@ const selectClass =
 
 function LoginForm() {
   const router = useRouter()
-  const next = resolveSafeNextPath(useSearchParams().get('next'))
+  const params = useSearchParams()
+  const next = resolveSafeNextPath(params.get('next'))
+  const changed = params.get('changed') === '1'
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [schools, setSchools] = useState<ActiveSchool[]>([])
@@ -32,13 +34,20 @@ function LoginForm() {
     const form = new FormData(event.currentTarget)
     setPending(true)
     setError(null)
-    const { error: signInError } = await authClient.signIn.email({
+    const { data: signedIn, error: signInError } = await authClient.signIn.email({
       email: String(form.get('email')).trim().toLowerCase(),
       password: String(form.get('password')),
     })
     if (signInError) {
-      setError('Email ou mot de passe incorrect')
+      // 403 : refus de l'école (compte ou appareil bloqué), son message est destiné à l'utilisateur.
+      setError(signInError.status === 403 && signInError.message ? signInError.message : 'Email ou mot de passe incorrect')
       setPending(false)
+      return
+    }
+
+    // Mot de passe provisoire ou fixé par l'école : à remplacer avant toute chose.
+    if ((signedIn?.user as { mustChangePassword?: boolean } | undefined)?.mustChangePassword) {
+      router.replace('/change-password')
       return
     }
 
@@ -124,6 +133,7 @@ function LoginForm() {
         <form onSubmit={onSubmit} className="grid gap-5">
           <Field id="email" label="Email" type="email" autoComplete="email" required />
           <Field id="password" label="Mot de passe" type="password" autoComplete="current-password" required />
+          {changed && !error && <p className="text-sm text-muted-foreground">Mot de passe changé : reconnectez-vous.</p>}
           <FormError message={error} />
           <button type="submit" className={buttonClass} disabled={pending}>
             {pending ? 'Connexion…' : 'Se connecter'}

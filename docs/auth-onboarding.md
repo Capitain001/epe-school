@@ -36,3 +36,12 @@ qui ne sont pas hébergés sur Vercel.
   de créer un compte avec le courriel prévu par l'invitation.
 - `/members/invite` crée un lien à copier ou partager; aucun courriel n'est
   envoyé tant qu'un canal email n'est pas configuré.
+
+## Comptes créés par l'école : mot de passe, première connexion, suivi (étape 13)
+
+- **Création directe d'un enseignant** (`createTeacherAction`) : `passwordMode` `GENERATED` (aléatoire, rendu une fois) ou `FIXED` (défini par l'école, jamais renvoyé). Dans les deux cas `User.mustChangePassword = true`.
+- **Changement obligatoire** : tant que le drapeau est levé, `authAccess` (RPC, synchro) et le choix de l'école (`/api/session/active-school`) répondent 403 « Changement de mot de passe requis ». Seule `POST /api/session/change-password` lève le drapeau : mot de passe actuel exigé, nouveau mot de passe différent (8 à 128 caractères), et **toutes les autres sessions du compte sont fermées** (le mot de passe provisoire a pu servir ailleurs). Clients : `ChangePasswordScreen` (applications Tauri), page `/change-password` (web).
+- **Suivi des connexions, côté serveur** : les hooks Better Auth `session.create.before/after` (`lib/auth.ts`) refusent la connexion d'un compte ou d'un appareil bloqué (403 + message), puis écrivent `UserDevice` + `UserSession` (appareil, IP, agent utilisateur). Si l'écriture échoue, la session est retirée. Le client annonce l'appareil par `x-device-*` ; sans ces en-têtes l'appareil est déduit de l'agent utilisateur.
+- **Leviers de l'école** (droit `USER`) : voir les comptes et connexions (`getAccountActivityAction`, `getRecentLoginsAction`), couper une session (`revokeUserSessionAction`), bloquer/débloquer un appareil (`blockUserDeviceAction`, `unblockUserDeviceAction`), bloquer/débloquer un compte (`blockMemberAction`, `unblockMemberAction` : `UserSchool` `SUSPENDED` + sessions de l'école coupées). Garde-fous : pas d'action sur son propre compte ; les comptes ADMIN/DIRECTOR ne se bloquent pas depuis cet écran. Chaque action est journalisée dans `AuditLog` (`details.event`).
+- Non couvert : tentatives de connexion échouées, verrouillage après essais, réinitialisation du mot de passe par l'école, réglage d'école pour imposer un mode par défaut.
+

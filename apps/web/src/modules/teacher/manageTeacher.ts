@@ -6,19 +6,30 @@ import { AppError } from '@/utils/server/error'
 import { createAccount } from '@/modules/registration/createAccount'
 import { activateTeacher, removeTeacherRecord } from '@/services/teacher/server'
 import { generateTemporaryPassword } from '@/services/teacher/policy'
+import { validatePasswordShape } from '@/services/user/policy'
 import { countTeacherTimetableSlots } from '@/services/timetable-slot/server'
 import { activateUserSchool, deactivateUserSchool } from '@/services/user-school/server'
 import { deleteJustCreatedUser } from '@/services/user/server'
 import type { CreateTeacherOutput } from '@/services/teacher/validation'
 
 /**
- * Compte + appartenance à l'école + fiche enseignant. Le mot de passe est généré ici et rendu une seule
- * fois à l'appelant : il n'est ni stocké en clair ni journalisé. Un courriel déjà connu n'est pas rattaché
+ * Compte + appartenance à l'école + fiche enseignant. Mot de passe aléatoire (rendu une seule fois à
+ * l'appelant) ou fixé par l'école ; dans les deux cas jamais stocké en clair ni journalisé. Un courriel déjà connu n'est pas rattaché
  * en silence (ce serait ouvrir l'école à un compte tiers) : il passe par une invitation.
  */
 export async function registerTeacher(schoolId: string, input: CreateTeacherOutput) {
-  const temporaryPassword = generateTemporaryPassword()
-  const created = await createAccount({ ...input, password: temporaryPassword })
+  const { passwordMode, password: fixedPassword, ...person } = input
+  let password: string
+  if (passwordMode === 'FIXED') {
+    const problem = validatePasswordShape(fixedPassword ?? '')
+    if (problem) throw new AppError({ message: problem, code: ERROR_CODES.BAD_REQUEST })
+    password = fixedPassword!
+  } else {
+    password = generateTemporaryPassword()
+  }
+
+  // Quelle que soit la méthode, l'enseignant devra choisir son propre mot de passe à la première connexion.
+  const created = await createAccount({ ...person, password }, { mustChangePassword: true })
   if (!created) {
     throw new AppError({
       message: 'Un compte existe déjà avec ce courriel : invitez cette personne depuis les membres',
@@ -38,7 +49,8 @@ export async function registerTeacher(schoolId: string, input: CreateTeacherOutp
   }
 
   await invalidateEvent('TEACHER_CREATED', schoolId)
-  return { id: teacherId, ...input, temporaryPassword }
+  // Un mot de passe fixé par l'école n'est pas renvoyé : l'école le connaît déjà.
+  return { id: teacherId, ...person, passwordMode, temporaryPassword: passwordMode === 'GENERATED' ? password : null }
 }
 
 /** Retire l'enseignant de l'école (compte conservé). Refusé tant qu'il a des créneaux. */

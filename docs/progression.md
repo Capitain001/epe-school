@@ -6,6 +6,7 @@
 - **Fait** : service `academic-year` + page `/academic-years`
 - **Fait** : moteur de synchro d'appel (`attendance-sync`, `/api/sync/attendance`, `/api/sync/roster`) — sans écran
 - **Fait** : services `student` et `enrollment` + gestion des élèves et affectation/changement/retrait de classe depuis `/students`
+- **Fait** : suivi des connexions et blocage (services `user-session`, `user-device`, écran Accès) + mot de passe à changer à la première connexion
 - **Fait** : services `teacher` et `timetable-slot` complets (création directe d'enseignant, emploi du temps avec contrôle des chevauchements) + écrans Enseignants et Emploi du temps dans `apps/desktop`
 - **Fait (couche DB seulement, sans actions ni cache)** : `attendance`, `invitation`, `user-function`
 - **Fait** : Étape 0 (contraintes DB, gabarit de service, granularité un modèle = un service, `seed:demo`)

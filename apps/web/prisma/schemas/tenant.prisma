@@ -137,6 +137,8 @@ model User {
   sex           Sex?
   dateOfBirth   DateTime?
   status        UserStatus @default(ACTIVE)
+  // Mot de passe défini par l'école (aléatoire ou fixe) : à remplacer à la première connexion.
+  mustChangePassword Boolean @default(false)
   settings      Json?
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt

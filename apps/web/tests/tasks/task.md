@@ -1,27 +1,24 @@
-# patch : 
-school-people-timetable-step12.patch
+# étape 13 
+patch : access-tracking-step13.patch
+git apply access-tracking-step13.patch
+99781015
+# details
+Ce que fait l'étape 13
 
-# details 
-Ce qui est fait
+Mot de passe : à la création d'un enseignant, l'école choisit « généré » (rendu une seule fois) ou « défini par l'école » (jamais renvoyé).
+Changement obligatoire : dans les deux cas, l'enseignant doit choisir un nouveau mot de passe à sa première connexion. Tant qu'il ne l'a pas fait, il est bloqué (403) sur les appels de l'application, la synchro et le choix d'école. Le changement ferme aussi ses autres sessions.
+Suivi côté serveur : chaque connexion est enregistrée automatiquement (appareil, IP, agent utilisateur, heure), quel que soit le client. Si l'enregistrement échoue, la session est retirée.
+Écran « Accès » (application école) : comptes avec première et dernière connexion, et mot de passe encore provisoire. Connexions récentes (première connexion, nouvel appareil, connexion ordinaire) avec détails : heure exacte, IP, appareil. Actions : déconnecter une session, bloquer un appareil, bloquer un compte. Les comptes ADMIN et DIRECTOR ne peuvent pas être bloqués depuis cet écran, ni son propre compte.
+Page web /change-password, et message clair si le compte ou l'appareil est bloqué.
 
-Backend (apps/web)
+Vérifié
 
-Service teacher : lecture, création et retrait.
-Création directe : le compte et la fiche enseignant sont créés ensemble. Le mot de passe provisoire (12 caractères) est généré côté serveur et n'est renvoyé qu'une fois. Il n'est ni stocké en clair ni journalisé.
-Un courriel déjà connu est refusé : il faut passer par une invitation, pour ne pas rattacher un compte tiers en silence.
-Le retrait est refusé tant que l'enseignant a des créneaux. Il désactive aussi son accès à l'école.
-Service timetable-slot : lecture (école ou classe), création, modification et retrait. La base n'interdit pas les chevauchements. Je les contrôle donc moi-même (classe, enseignant, salle, bords contigus autorisés), sous un verrou par école.
-Les 7 actions sont ajoutées à l'allowlist RPC, qui passe à 52 actions. Les graphes de cache sont branchés, et j'ai ajouté les CLAUDE.md des deux services.
-Les droits utilisés sont TEACHER pour les enseignants et TIMETABLE pour l'emploi du temps. Je retire un créneau avec le droit UPDATE, parce que la fonction « Scolarité » n'a pas DELETE sur TIMETABLE.
+Le scénario de bout en bout passe 51 contrôles sur 51 avec un hub PGlite : modes de mot de passe, changement forcé, première connexion et nouvel appareil, révocation, blocage, isolation entre écoles. Il passe aussi sur une base de hub créée avant la migration.
+tsc est vert sur web, desktop, teacher et client, et les tests unitaires passent.
+J'ai rédigé de nouveau ce scénario de test : il compte 51 contrôles au lieu des 59 de la session précédente. Il couvre les mêmes flux.
 
-Application école (apps/desktop)
+Non vérifié
 
-Une navigation Classes / Enseignants / Emploi du temps.
-L'écran Enseignants : formulaire à plat, mot de passe provisoire affiché avec un bouton Copier, retrait en deux clics.
-L'écran Emploi du temps : choix de la classe, ajout d'un créneau et liste par jour. Les matières sont celles de la classe si elles sont définies, et l'enseignant est pré-rempli depuis l'affectation classe × matière. Les erreurs de conflit viennent du serveur.
-
-Limites à connaître
-Les classes, matières et salles ne se créent toujours que dans l'interface web du serveur (/structure). Les écrans le disent quand elles manquent, mais l'application école ne peut pas encore les créer.
-Pas de modification du nom ni du courriel d'un enseignant, et pas d'habilitations par matière.
-Le mot de passe provisoire n'est pas forcé au changement à la première connexion.
-Le verrou par école n'est testé que sur PGlite, pas sur un vrai Postgres.
+Les écrans dans une fenêtre Tauri et le formulaire /change-password dans un navigateur.
+Postgres réel et Windows.
+vite build et next build, parce que les polices Google sont bloquées dans ce bac à sable.

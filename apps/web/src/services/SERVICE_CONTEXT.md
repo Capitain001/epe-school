@@ -27,6 +27,8 @@ service dans `src/services/*`. Adapté d'attendancy-sys (référence technique).
 | `Student`, `Enrollment`, `Guardian`, `GuardianStudent` | Student (`student`) |
 | `Invitation` | Invitation (`invitation`) |
 | `Teacher`, `TeacherSubject` | Teacher (`teacher`) — profil créé par la tx d'acceptation d'invitation ou par `modules/teacher/manageTeacher` (création directe depuis l'école) |
+| `UserSession` | UserSession (`user-session`) — écrit par le hook Better Auth `session.create.after` |
+| `UserDevice` | UserDevice (`user-device`) — créé/mis à jour à chaque connexion |
 | `TimetableSlot` | TimetableSlot (`timetable-slot`) — chevauchements classe/enseignant/salle contrôlés dans la transaction d'écriture (aucune contrainte SQL) |
 | `Attendance` | Attendance (`attendance`) |
 | `Evaluation`, `Grade` | Evaluation (`evaluation`) |

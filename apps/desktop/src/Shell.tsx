@@ -5,6 +5,7 @@ export const VIEWS = [
   { id: 'classrooms', label: 'Classes' },
   { id: 'teachers', label: 'Enseignants' },
   { id: 'timetable', label: 'Emploi du temps' },
+  { id: 'access', label: 'Accès' },
 ] as const
 
 export type ViewId = (typeof VIEWS)[number]['id']
@@ -24,7 +25,7 @@ export function Shell({
   return (
     <Page
       title={current.label}
-      wide={view === 'timetable'}
+      wide={view === 'timetable' || view === 'access'}
       actions={
         <button className={linkButtonClass} onClick={onLogout}>
           Se déconnecter

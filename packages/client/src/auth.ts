@@ -1,3 +1,4 @@
+import { deviceHeaders } from './device.ts'
 import { httpFetch } from './http.ts'
 
 type Result<T> = { data: T } | { error: string }
@@ -6,19 +7,48 @@ export type School = { id: string; name: string }
 const json = { 'Content-Type': 'application/json' }
 
 export type SignedInAccount = { token: string; userId: string }
+export type SignIn = SignedInAccount & { mustChangePassword: boolean }
 
-/** Connexion Better Auth : le jeton Bearer est renvoyé dans l'en-tête `set-auth-token`. */
-export async function signIn(hubUrl: string, email: string, password: string): Promise<Result<SignedInAccount>> {
+/**
+ * Connexion Better Auth : le jeton Bearer est renvoyé dans l'en-tête `set-auth-token`. L'appareil est annoncé
+ * (en-têtes `x-device-*`) ; un refus de l'école (compte ou appareil bloqué) arrive en 403 avec son message.
+ */
+export async function signIn(hubUrl: string, email: string, password: string, app: string): Promise<Result<SignIn>> {
   try {
     const res = await httpFetch(`${hubUrl}/api/auth/sign-in/email`, {
       method: 'POST',
-      headers: json,
+      headers: { ...json, ...deviceHeaders(app) },
       body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
     })
+    if (res.status === 403) {
+      const body = (await res.json().catch(() => null)) as { message?: string } | null
+      return { error: body?.message ?? 'Connexion refusée par l’école' }
+    }
     const token = res.headers.get('set-auth-token')
     if (!res.ok || !token) return { error: 'Email ou mot de passe incorrect' }
-    const { user } = (await res.json()) as { user: { id: string } }
-    return { data: { token, userId: user.id } }
+    const { user } = (await res.json()) as { user: { id: string; mustChangePassword?: boolean } }
+    return { data: { token, userId: user.id, mustChangePassword: user.mustChangePassword === true } }
+  } catch {
+    return { error: 'Hôte injoignable' }
+  }
+}
+
+/** Remplace le mot de passe provisoire ou fixé par l'école ; le serveur ferme les autres sessions du compte. */
+export async function changePassword(
+  hubUrl: string,
+  token: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<Result<true>> {
+  try {
+    const res = await httpFetch(`${hubUrl}/api/session/change-password`, {
+      method: 'POST',
+      headers: { ...json, Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    })
+    if (res.ok) return { data: true }
+    const body = (await res.json().catch(() => null)) as { error?: string } | null
+    return { error: body?.error ?? 'Changement refusé' }
   } catch {
     return { error: 'Hôte injoignable' }
   }

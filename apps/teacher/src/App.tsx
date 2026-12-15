@@ -45,6 +45,7 @@ export function App() {
     return (
       <LoginScreen
         hubUrl={session.hubUrl}
+        appName="Enseignant"
         onChangeHub={() => update(null)}
         onReady={(account, schoolId) => update({ ...session, ...account, schoolId })}
       />

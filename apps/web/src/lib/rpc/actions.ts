@@ -13,6 +13,9 @@ import { createSeriesAction, updateSeriesAction, deleteSeriesAction, getSeriesLi
 import { createStudentAction, updateStudentAction, removeStudentAction, getStudentsAction, getStudentAction } from '@/services/student/actions'
 import { createSubjectAction, updateSubjectAction, deleteSubjectAction, getSubjectsAction } from '@/services/subject/actions'
 import { createTeacherAction, removeTeacherAction, getTeachersAction } from '@/services/teacher/actions'
+import { getRecentLoginsAction, getAccountActivityAction, revokeUserSessionAction } from '@/services/user-session/actions'
+import { blockUserDeviceAction, unblockUserDeviceAction } from '@/services/user-device/actions'
+import { blockMemberAction, unblockMemberAction } from '@/services/user-school/actions'
 import { createTimetableSlotAction, updateTimetableSlotAction, removeTimetableSlotAction, getTimetableSlotsAction } from '@/services/timetable-slot/actions'
 import { createTermAction, updateTermAction, deleteTermAction, getTermsAction } from '@/services/term/actions'
 
@@ -82,6 +85,14 @@ export const ACTIONS = {
   updateTimetableSlotAction,
   removeTimetableSlotAction,
   getTimetableSlotsAction,
+  // user-session / user-device / user-school (suivi des connexions et blocage)
+  getRecentLoginsAction,
+  getAccountActivityAction,
+  revokeUserSessionAction,
+  blockUserDeviceAction,
+  unblockUserDeviceAction,
+  blockMemberAction,
+  unblockMemberAction,
 } as const
 
 /** Actions appelables sans session (aucune pour l'instant : tout est authentifié par défaut). */

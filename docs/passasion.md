@@ -34,7 +34,7 @@ Point de sauvegarde : à coller en début de nouvelle session, **à mettre à jo
 - **Découverte du hub** : balise UDP (reprise d'`attendancy`). La balise ne donne accès à rien : le jeton Better Auth reste obligatoire. Adresse du hub = adresse source du datagramme.
 
 ## 5. État du code
-Les étapes 1 à 10 sont appliquées et validées par le propriétaire. L'étape 11 (`teacher-app-step11`) est validée. L'étape 12 (`school-people-timetable-step12`, enseignants et emploi du temps dans l'application école) est livrée en patch, à valider.
+Les étapes 1 à 10 sont appliquées et validées par le propriétaire. L'étape 11 (`teacher-app-step11`) est validée. L'étape 12 (`school-people-timetable-step12`) est validée. L'étape 13 (`access-tracking-step13`, mot de passe à choisir et suivi des connexions) est livrée en patch, à valider.
 
 Structure actuelle :
 
@@ -88,12 +88,19 @@ Fait et vérifié :
   - Interface : `Shell` (Classes, Enseignants, Emploi du temps), `TeachersScreen`, `TimetableScreen`, hook `useApiData` ; `Page` accepte `wide`.
   - Vérifié : `tsc` vert (web, desktop, teacher), `vite build`, `test:rpc`, `test:timetable-rules` (6), et un scénario de bout en bout sur hub PGlite (`next dev`) : 32 contrôles (création, doublons, conflits, droits, isolation entre écoles, retrait, accès coupé) et 5 créations simultanées identiques → 1 seule acceptée. La feuille d'appel (`/api/sync/roster`) d'un enseignant créé par ces écrans contient ses créneaux, sans `seed:demo`. **Non vérifié** : écrans ouverts dans une fenêtre Tauri, verrou sur un vrai Postgres, Windows.
 
+- **Étape 13 (`access-tracking-step13`, patch livré)** : mots de passe des comptes créés par l'école et suivi des connexions.
+  - Création d'enseignant : mode `GENERATED` (aléatoire) ou `FIXED` (défini par l'école). Dans les deux cas `User.mustChangePassword` (migration `20261215000000_must_change_password`), levé uniquement par `POST /api/session/change-password` (mot de passe actuel, nouveau différent, autres sessions fermées). Tant que le drapeau est levé : 403 sur `authAccess`, la synchro et le choix de l'école. Écran `ChangePasswordScreen` (packages/client, donc application école ET enseignant) et page web `/change-password`.
+  - Suivi côté serveur : hooks Better Auth `session.create.before/after` → refus des comptes/appareils bloqués, écriture de `UserDevice` + `UserSession` (échec d'écriture = session retirée). Services `user-session`, `user-device` ; modules `login-tracking`, `member-access`. Le client annonce l'appareil (`x-device-id/os/type/app`, `packages/client/src/device.ts`).
+  - Application école : écran **Accès** (comptes avec première/dernière connexion et mot de passe à changer ; connexions récentes avec détails ; déconnecter une session, bloquer un appareil, bloquer un compte). 7 actions RPC de plus (59 au total). Présentation extraite en fonctions pures testées (`apps/desktop/src/lib/accessView.ts`).
+  - Vérifié : `tsc` vert (web, desktop, teacher, client), tests unitaires (`test:login-tracking` 6, desktop 5, client 10, `test:rpc` 7, `test:timetable-rules` 6), scénario de bout en bout sur hub PGlite (`next dev`) : 51 contrôles (modes de mot de passe, changement forcé sur RPC/synchro/choix d'école, première connexion / nouvel appareil, révocation, blocage d'appareil et de compte, isolation entre écoles), rejoué aussi sur un hub dont la base préexistait sans la migration. Pages web `/login` et `/change-password` répondent 200. **Non vérifié** : écrans dans une fenêtre Tauri, formulaire `/change-password` dans un navigateur, Postgres réel, Windows, `vite build` et `next build` (polices Google bloquées dans le bac à sable).
+
 ## 6. Pièges et limites connus
 - L'application enseignant garde l'adresse IP du hub : si elle change, il faut se déconnecter (en ligne) puis rechoisir le serveur.
 - `apps/desktop/dist/` est toujours commité (à retirer du suivi git).
 - La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).
 - Classes, matières et salles ne se créent toujours que dans l'interface web du serveur (`/structure`) : l'application école ne sait pas les créer.
-- Enseignants : pas de modification du nom ou du courriel, pas d'habilitations (`TeacherSubject`), pas de changement de mot de passe forcé à la première connexion.
+- Enseignants : pas de modification du nom ou du courriel, pas d'habilitations (`TeacherSubject`).
+- Suivi des connexions : l'identifiant d'appareil vient du client (repérage, pas preuve) ; l'IP dépend de ce que le serveur reçoit (127.0.0.1 en local, absente derrière certains proxys) ; `lastActivityAt` n'est mis à jour qu'au choix de l'école ; les tentatives échouées ne sont pas tracées ; pas de réinitialisation de mot de passe par l'école.
 - **PGlite (une seule connexion)** : dans un `prisma.$transaction`, ne jamais appeler `prisma` hors de `tx` (ni un autre service) ; la requête attend la fin de la transaction et bloque jusqu'au délai de 5 s. Faire ces contrôles avant la transaction.
 - Le verrou consultatif de l'emploi du temps n'est testé que sur PGlite.
 - Seule la date du jour est appelable ; les effectifs doivent avoir été chargés en ligne auparavant.
@@ -115,7 +122,7 @@ Fait et vérifié :
 - Balise UDP : non testée sur de vrais appareils (point d'accès Android, Windows, pare-feu Windows qui peut bloquer l'écoute UDP).
 
 ## 7. Prochaines étapes
-1. **Valider l'étape 12 chez le propriétaire** (ouvrir les écrans dans Tauri).
+1. **Valider l'étape 13 chez le propriétaire** (écrans Enseignants et Accès dans Tauri, première connexion avec changement de mot de passe sur l'application enseignant).
 2. **Lot 2, suite** : tuteurs (`guardian`, `guardian-student`), habilitations `teacher-subject`, professeur principal ; écrans de structure (classes, matières, salles) dans l'application école.
 3. **Application enseignant** : retrouver le hub par son identifiant quand son IP change ; chiffrement de la base locale.
 4. **Synchro, suite** : journal `seq` et pull par curseur, notes hors ligne, repli hub → cloud, tests de conflits.

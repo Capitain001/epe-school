@@ -1,17 +1,22 @@
 import { useState } from 'react'
-import { getSchools, setActiveSchool, signIn, type School, type SignedInAccount } from '../auth.ts'
+import { changePassword, getSchools, setActiveSchool, signIn, type School, type SignedInAccount } from '../auth.ts'
+import { ChangePasswordScreen } from './ChangePasswordScreen.tsx'
 import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui.tsx'
 
 type Props = {
   hubUrl: string
   onChangeHub: () => void
   onReady: (account: SignedInAccount, schoolId: string) => void
+  /** Nom de l'application, annoncé au serveur avec l'appareil (visible par l'école). */
+  appName: string
 }
 
-export function LoginScreen({ hubUrl, onChangeHub, onReady }: Props) {
+export function LoginScreen({ hubUrl, onChangeHub, onReady, appName }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [auth, setAuth] = useState<{ account: SignedInAccount; schools: School[] } | null>(null)
+  // Première connexion : le jeton existe mais ne sert à rien tant que le mot de passe n'a pas été changé.
+  const [pendingChange, setPendingChange] = useState<{ account: SignedInAccount; currentPassword: string } | null>(null)
 
   async function activate(account: SignedInAccount, schoolId: string) {
     const res = await setActiveSchool(hubUrl, account.token, schoolId)
@@ -19,22 +24,47 @@ export function LoginScreen({ hubUrl, onChangeHub, onReady }: Props) {
     onReady(account, schoolId)
   }
 
+  async function chooseSchool(account: SignedInAccount) {
+    const schools = await getSchools(hubUrl, account.token)
+    if ('error' in schools) return setError(schools.error)
+    if (schools.data.length === 0) return setError('Aucune école associée à ce compte')
+    if (schools.data.length === 1) return activate(account, schools.data[0]!.id)
+    setAuth({ account, schools: schools.data })
+  }
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
+    const password = String(form.get('password'))
     setPending(true)
     setError(null)
-    const login = await signIn(hubUrl, String(form.get('email')), String(form.get('password')))
+    const login = await signIn(hubUrl, String(form.get('email')), password, appName)
     if ('error' in login) {
       setPending(false)
       return setError(login.error)
     }
-    const schools = await getSchools(hubUrl, login.data.token)
+    const { mustChangePassword, ...account } = login.data
+    if (mustChangePassword) {
+      setPending(false)
+      return setPendingChange({ account, currentPassword: password })
+    }
+    await chooseSchool(account)
     setPending(false)
-    if ('error' in schools) return setError(schools.error)
-    if (schools.data.length === 0) return setError('Aucune école associée à ce compte')
-    if (schools.data.length === 1) return activate(login.data, schools.data[0]!.id)
-    setAuth({ account: login.data, schools: schools.data })
+  }
+
+  if (pendingChange) {
+    return (
+      <ChangePasswordScreen
+        onCancel={() => setPendingChange(null)}
+        onSubmit={async (next) => {
+          const res = await changePassword(hubUrl, pendingChange.account.token, pendingChange.currentPassword, next)
+          if ('error' in res) return res.error
+          setPendingChange(null)
+          await chooseSchool(pendingChange.account)
+          return null
+        }}
+      />
+    )
   }
 
   if (auth) {

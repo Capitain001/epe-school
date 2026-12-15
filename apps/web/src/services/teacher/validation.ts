@@ -7,6 +7,8 @@ export const createTeacherSchema = v.object({
   firstName: personName,
   lastName: personName,
   email: v.pipe(v.string(), v.trim(), v.toLowerCase(), v.email('Email invalide')),
+  passwordMode: v.optional(v.picklist(['GENERATED', 'FIXED'], 'Mode de mot de passe invalide'), 'GENERATED'),
+  password: v.optional(v.string()),
 } satisfies Record<keyof CreateTeacherData, unknown>)
 
 export type CreateTeacherInput = v.InferInput<typeof createTeacherSchema>

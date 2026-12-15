@@ -9,6 +9,8 @@ export async function authAccess(options: SchoolAccessOptions = {}) {
   const session = await auth.api.getSession({ headers: await headers() })
   if (!session?.user.id) return { error: 'Non authentifié', status: 401 as const }
 
+  if (session.user.mustChangePassword) return { error: 'Changement de mot de passe requis', status: 403 as const }
+
   const schoolId = session.session.activeSchoolId
   if (!schoolId) return { error: 'Aucune école active', status: 403 as const }
 

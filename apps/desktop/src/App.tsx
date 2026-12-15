@@ -8,6 +8,7 @@ import { createApi } from './lib/api'
 import { startHub, stopHub } from './lib/native'
 import { Shell, type ViewId } from './Shell'
 import { ClassroomsScreen } from './screens/ClassroomsScreen'
+import { AccessScreen } from './screens/AccessScreen'
 import { TeachersScreen } from './screens/TeachersScreen'
 import { TimetableScreen } from './screens/TimetableScreen'
 
@@ -98,6 +99,7 @@ export function App() {
     return (
       <LoginScreen
         hubUrl={session.hubUrl}
+        appName="École"
         onChangeHub={() => update(null)}
         onReady={(account, schoolId) => update({ ...session, ...account, schoolId })}
       />
@@ -108,6 +110,7 @@ export function App() {
       {view === 'classrooms' && <ClassroomsScreen api={api} />}
       {view === 'teachers' && <TeachersScreen api={api} />}
       {view === 'timetable' && <TimetableScreen api={api} />}
+      {view === 'access' && <AccessScreen api={api} />}
     </Shell>
   )
 }

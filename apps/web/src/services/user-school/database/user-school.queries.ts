@@ -95,3 +95,27 @@ export async function getActiveSchoolPersonnel(schoolId: string) {
       ),
     )
 }
+
+/** Rôles d'un utilisateur dans l'école, quel que soit leur statut (pour savoir sur qui l'on agit). */
+export async function getUserRolesInSchool(schoolId: string, userId: string) {
+  const rows = await prisma.userSchool.findMany({ where: { schoolId, userId }, select: { role: true } })
+  return rows.map((row) => row.role)
+}
+
+/** Membres actifs ou bloqués de l'école (les retirés n'apparaissent plus). */
+export async function getSchoolMemberships(schoolId: string) {
+  return prisma.userSchool.findMany({
+    where: { schoolId, status: { in: ['ACTIVE', 'SUSPENDED'] } },
+    select: {
+      role: true,
+      status: true,
+      user: { select: { id: true, firstName: true, lastName: true, email: true, mustChangePassword: true } },
+    },
+  })
+}
+
+/** Statuts de toutes les appartenances d'un utilisateur (garde à la connexion). */
+export async function getUserMembershipStatuses(userId: string) {
+  const rows = await prisma.userSchool.findMany({ where: { userId }, select: { status: true } })
+  return rows.map((row) => row.status)
+}

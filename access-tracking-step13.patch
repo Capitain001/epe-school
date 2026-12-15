@@ -1,0 +1,2428 @@
+diff --git a/apps/desktop/package.json b/apps/desktop/package.json
+index fcaaee3..2955b28 100644
+--- a/apps/desktop/package.json
++++ b/apps/desktop/package.json
+@@ -9,6 +9,7 @@
+     "tauri": "tauri",
+     "tauri:dev": "tauri dev",
+     "ts:check": "tsc --noEmit",
++    "test": "bun test src",
+     "hub:prepare": "node scripts/prepare-hub.mjs",
+     "tauri:build": "tauri build"
+   },
+diff --git a/apps/desktop/src/App.tsx b/apps/desktop/src/App.tsx
+index d44d523..14d21d1 100644
+--- a/apps/desktop/src/App.tsx
++++ b/apps/desktop/src/App.tsx
+@@ -8,6 +8,7 @@ import { createApi } from './lib/api'
+ import { startHub, stopHub } from './lib/native'
+ import { Shell, type ViewId } from './Shell'
+ import { ClassroomsScreen } from './screens/ClassroomsScreen'
++import { AccessScreen } from './screens/AccessScreen'
+ import { TeachersScreen } from './screens/TeachersScreen'
+ import { TimetableScreen } from './screens/TimetableScreen'
+ 
+@@ -98,6 +99,7 @@ export function App() {
+     return (
+       <LoginScreen
+         hubUrl={session.hubUrl}
++        appName="École"
+         onChangeHub={() => update(null)}
+         onReady={(account, schoolId) => update({ ...session, ...account, schoolId })}
+       />
+@@ -108,6 +110,7 @@ export function App() {
+       {view === 'classrooms' && <ClassroomsScreen api={api} />}
+       {view === 'teachers' && <TeachersScreen api={api} />}
+       {view === 'timetable' && <TimetableScreen api={api} />}
++      {view === 'access' && <AccessScreen api={api} />}
+     </Shell>
+   )
+ }
+diff --git a/apps/desktop/src/Shell.tsx b/apps/desktop/src/Shell.tsx
+index 5f41f88..9bf8783 100644
+--- a/apps/desktop/src/Shell.tsx
++++ b/apps/desktop/src/Shell.tsx
+@@ -5,6 +5,7 @@ export const VIEWS = [
+   { id: 'classrooms', label: 'Classes' },
+   { id: 'teachers', label: 'Enseignants' },
+   { id: 'timetable', label: 'Emploi du temps' },
++  { id: 'access', label: 'Accès' },
+ ] as const
+ 
+ export type ViewId = (typeof VIEWS)[number]['id']
+@@ -24,7 +25,7 @@ export function Shell({
+   return (
+     <Page
+       title={current.label}
+-      wide={view === 'timetable'}
++      wide={view === 'timetable' || view === 'access'}
+       actions={
+         <button className={linkButtonClass} onClick={onLogout}>
+           Se déconnecter
+diff --git a/apps/desktop/src/lib/accessView.test.ts b/apps/desktop/src/lib/accessView.test.ts
+new file mode 100644
+index 0000000..355d30b
+--- /dev/null
++++ b/apps/desktop/src/lib/accessView.test.ts
+@@ -0,0 +1,37 @@
++import { expect, test } from 'bun:test'
++import {
++  buildMemberConfirmKey,
++  describeDevice,
++  describePerson,
++  describeRoles,
++  describeSessionState,
++  hasUnblockableRole,
++} from './accessView'
++
++test('rôles : libellés et comptes non bloquables', () => {
++  expect(describeRoles(['TEACHER', 'PERSONNEL'])).toBe('Enseignant, Personnel')
++  expect(describeRoles(['AUTRE'])).toBe('AUTRE')
++  expect(hasUnblockableRole(['TEACHER', 'DIRECTOR'])).toBe(true)
++  expect(hasUnblockableRole(['TEACHER'])).toBe(false)
++})
++
++test('personne : nom complet, à défaut courriel', () => {
++  expect(describePerson({ firstName: 'Kossi', lastName: 'Mensah', email: 'k@epe.test' })).toBe('Mensah Kossi')
++  expect(describePerson({ firstName: null, lastName: null, email: 'k@epe.test' })).toBe('k@epe.test')
++})
++
++test('état de session : libellé avec motif de coupure', () => {
++  expect(describeSessionState('ACTIVE', null)).toBe('En cours')
++  expect(describeSessionState('ENDED', null)).toBe('Terminée')
++  expect(describeSessionState('REVOKED', 'ADMIN_REVOKED')).toBe('Coupée (par l’école)')
++  expect(describeSessionState('REVOKED', null)).toBe('Coupée')
++})
++
++test('appareil : parties inconnues omises', () => {
++  expect(describeDevice({ type: 'DESKTOP', os: 'Windows', browser: null })).toBe('Ordinateur · Windows')
++  expect(describeDevice({ type: 'XYZ', os: null, browser: null })).toBe('Appareil')
++})
++
++test('clé de confirmation propre au membre', () => {
++  expect(buildMemberConfirmKey('abc')).toBe('member-abc')
++})
+diff --git a/apps/desktop/src/lib/accessView.ts b/apps/desktop/src/lib/accessView.ts
+new file mode 100644
+index 0000000..e3c0ffb
+--- /dev/null
++++ b/apps/desktop/src/lib/accessView.ts
+@@ -0,0 +1,55 @@
++// Présentation des comptes et connexions de l'écran Accès (fonctions pures, testables sans interface).
++
++export type LoginKindCode = 'FIRST_LOGIN' | 'NEW_DEVICE' | 'LOGIN'
++
++export const ROLE_LABELS: Record<string, string> = {
++  ADMIN: 'Administrateur',
++  DIRECTOR: 'Direction',
++  PERSONNEL: 'Personnel',
++  TEACHER: 'Enseignant',
++  PARENT: 'Parent',
++  STUDENT: 'Élève',
++}
++
++export const LOGIN_KIND_LABELS: Record<LoginKindCode, string> = {
++  FIRST_LOGIN: 'Première connexion',
++  NEW_DEVICE: 'Nouvel appareil',
++  LOGIN: 'Connexion',
++}
++
++export const DEVICE_TYPE_LABELS: Record<string, string> = {
++  DESKTOP: 'Ordinateur',
++  MOBILE: 'Téléphone',
++  TABLET: 'Tablette',
++  UNKNOWN: 'Appareil',
++}
++
++const REVOKE_REASON_LABELS: Record<string, string> = {
++  ADMIN_REVOKED: 'par l’école',
++  PASSWORD_CHANGE: 'mot de passe changé',
++  USER_LOGOUT: 'déconnexion',
++}
++
++/** Rôles non bloquables depuis cet écran (le serveur le refuse aussi). */
++const UNBLOCKABLE_ROLES = ['ADMIN', 'DIRECTOR']
++
++export const hasUnblockableRole = (roles: string[]) => roles.some((role) => UNBLOCKABLE_ROLES.includes(role))
++
++export const describeRoles = (roles: string[]) => roles.map((role) => ROLE_LABELS[role] ?? role).join(', ')
++
++export function describePerson(user: { firstName: string | null; lastName: string | null; email: string }) {
++  return [user.lastName, user.firstName].filter(Boolean).join(' ') || user.email
++}
++
++export function describeSessionState(state: 'ACTIVE' | 'ENDED' | 'REVOKED', revokedReason: string | null) {
++  if (state === 'ACTIVE') return 'En cours'
++  if (state === 'ENDED') return 'Terminée'
++  return `Coupée${revokedReason ? ` (${REVOKE_REASON_LABELS[revokedReason] ?? revokedReason})` : ''}`
++}
++
++/** « Ordinateur · Windows · Chrome », sans les parties inconnues. */
++export function describeDevice(device: { type: string; os: string | null; browser: string | null }) {
++  return [DEVICE_TYPE_LABELS[device.type] ?? DEVICE_TYPE_LABELS.UNKNOWN, device.os, device.browser].filter(Boolean).join(' · ')
++}
++
++export const buildMemberConfirmKey = (userId: string) => `member-${userId}`
+diff --git a/apps/desktop/src/lib/format.ts b/apps/desktop/src/lib/format.ts
+new file mode 100644
+index 0000000..5a7a0a9
+--- /dev/null
++++ b/apps/desktop/src/lib/format.ts
+@@ -0,0 +1,9 @@
++const date = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })
++const time = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' })
++const exact = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'full', timeStyle: 'medium' })
++
++/** « 15/12/2026 08:30 » */
++export const formatDateTime = (iso: string) => `${date.format(new Date(iso))} ${time.format(new Date(iso))}`
++
++/** « mardi 15 décembre 2026 à 08:30:12 » : l'heure exacte, pour les détails. */
++export const formatExact = (iso: string) => exact.format(new Date(iso))
+diff --git a/apps/desktop/src/screens/AccessScreen.tsx b/apps/desktop/src/screens/AccessScreen.tsx
+new file mode 100644
+index 0000000..e0d51c6
+--- /dev/null
++++ b/apps/desktop/src/screens/AccessScreen.tsx
+@@ -0,0 +1,228 @@
++import { Fragment, useEffect, useState } from 'react'
++import { hasData } from '@epe/types'
++import { dangerLinkClass, FormError, linkButtonClass } from '@epe/client/ui'
++import type { createApi } from '../lib/api'
++import {
++  buildMemberConfirmKey,
++  describeDevice,
++  describePerson,
++  describeRoles,
++  describeSessionState,
++  hasUnblockableRole,
++  LOGIN_KIND_LABELS,
++} from '../lib/accessView'
++import { formatDateTime, formatExact } from '../lib/format'
++import { failureMessage, useApiData } from '../lib/useApiData'
++
++type Api = ReturnType<typeof createApi>
++
++const REFRESH_INTERVAL_MS = 20_000
++
++export function AccessScreen({ api }: { api: Api }) {
++  const accounts = useApiData(() => api.getAccountActivityAction(), [api])
++  const logins = useApiData(() => api.getRecentLoginsAction(), [api])
++  const [openId, setOpenId] = useState<string | null>(null)
++  const [confirm, setConfirm] = useState<string | null>(null)
++  const [error, setError] = useState<string | null>(null)
++
++  // Suivi quasi en direct : l'école voit les connexions sans avoir à rafraîchir.
++  useEffect(() => {
++    const timer = setInterval(() => {
++      accounts.reload()
++      logins.reload()
++    }, REFRESH_INTERVAL_MS)
++    return () => clearInterval(timer)
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [])
++
++  async function applyChange(change: () => Promise<{ data?: unknown; error?: string }>) {
++    setError(null)
++    try {
++      const res = await change()
++      if (res.error) setError(res.error)
++    } catch (e) {
++      setError(failureMessage(e))
++    } finally {
++      setConfirm(null)
++      accounts.reload()
++      logins.reload()
++    }
++  }
++
++  const accountRows = accounts.result && hasData(accounts.result) ? accounts.result.data : null
++  const loginRows = logins.result && hasData(logins.result) ? logins.result.data : null
++
++  return (
++    <div className="space-y-10">
++      <FormError message={error} />
++      {(accounts.offline || logins.offline) && <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>}
++
++      <section>
++        <h2 className="mb-2 text-sm font-medium">Comptes</h2>
++        {accountRows && accountRows.length === 0 && <p className="text-sm text-[var(--muted)]">Aucun compte.</p>}
++        {accountRows && accountRows.length > 0 && (
++          <table className="w-full text-sm">
++            <thead className="text-left text-[var(--muted)]">
++              <tr>
++                <th className="py-2 font-normal">Compte</th>
++                <th className="font-normal">Accès</th>
++                <th className="font-normal">Première connexion</th>
++                <th className="font-normal">Dernière connexion</th>
++                <th className="font-normal">Sessions</th>
++                <th />
++              </tr>
++            </thead>
++            <tbody>
++              {accountRows.map((account) => {
++                const confirmKey = buildMemberConfirmKey(account.userId)
++                return (
++                  <tr key={account.userId} className="border-t border-[var(--border)] align-top">
++                    <td className="py-2">
++                      {describePerson(account)}
++                      <div className="text-[var(--muted)]">{describeRoles(account.roles)}</div>
++                    </td>
++                    <td>{account.blocked ? 'Bloqué' : 'Actif'}</td>
++                    <td>
++                      {account.firstLoginAt ? formatDateTime(account.firstLoginAt) : 'Jamais connecté'}
++                      {account.mustChangePassword && <div className="text-[var(--muted)]">mot de passe à changer</div>}
++                    </td>
++                    <td>{account.lastLoginAt ? formatDateTime(account.lastLoginAt) : '—'}</td>
++                    <td>{account.openSessions}</td>
++                    <td className="text-right">
++                      {hasUnblockableRole(account.roles) ? null : account.blocked ? (
++                        <button
++                          className={linkButtonClass}
++                          onClick={() => applyChange(() => api.unblockMemberAction({ userId: account.userId }))}
++                        >
++                          Débloquer
++                        </button>
++                      ) : confirm === confirmKey ? (
++                        <span className="space-x-3">
++                          <button
++                            className={dangerLinkClass}
++                            onClick={() => applyChange(() => api.blockMemberAction({ userId: account.userId }))}
++                          >
++                            Confirmer
++                          </button>
++                          <button className={linkButtonClass} onClick={() => setConfirm(null)}>
++                            Annuler
++                          </button>
++                        </span>
++                      ) : (
++                        <button className={dangerLinkClass} onClick={() => setConfirm(confirmKey)}>
++                          Bloquer
++                        </button>
++                      )}
++                    </td>
++                  </tr>
++                )
++              })}
++            </tbody>
++          </table>
++        )}
++      </section>
++
++      <section>
++        <h2 className="mb-2 text-sm font-medium">Connexions récentes</h2>
++        {loginRows && loginRows.length === 0 && <p className="text-sm text-[var(--muted)]">Aucune connexion enregistrée.</p>}
++        {loginRows && loginRows.length > 0 && (
++          <table className="w-full text-sm">
++            <thead className="text-left text-[var(--muted)]">
++              <tr>
++                <th className="py-2 font-normal">Date</th>
++                <th className="font-normal">Compte</th>
++                <th className="font-normal">Événement</th>
++                <th className="font-normal">Appareil</th>
++                <th className="font-normal">État</th>
++                <th />
++              </tr>
++            </thead>
++            <tbody>
++              {loginRows.map((login) => {
++                const isOpen = openId === login.id
++                const mayAct = !hasUnblockableRole(login.roles)
++                return (
++                  <Fragment key={login.id}>
++                    <tr className="border-t border-[var(--border)]">
++                      <td className="py-2 tabular-nums">{formatDateTime(login.createdAt)}</td>
++                      <td>{describePerson(login)}</td>
++                      <td className={login.kind === 'LOGIN' ? '' : 'font-medium'}>{LOGIN_KIND_LABELS[login.kind]}</td>
++                      <td>
++                        {describeDevice(login.device)}
++                        {login.device.blocked && <span className="text-[var(--muted)]"> (bloqué)</span>}
++                      </td>
++                      <td>{describeSessionState(login.state, login.revokedReason)}</td>
++                      <td className="text-right">
++                        <button className={linkButtonClass} onClick={() => setOpenId(isOpen ? null : login.id)}>
++                          {isOpen ? 'Masquer' : 'Détails'}
++                        </button>
++                      </td>
++                    </tr>
++                    {isOpen && (
++                      <tr>
++                        <td colSpan={6} className="pb-4">
++                          <dl className="grid max-w-3xl grid-cols-[11rem_1fr] gap-x-4 gap-y-1 border-l-2 border-[var(--border)] pl-4">
++                            <dt className="text-[var(--muted)]">Heure exacte</dt>
++                            <dd>{formatExact(login.createdAt)}</dd>
++                            <dt className="text-[var(--muted)]">Dernière activité</dt>
++                            <dd>{formatExact(login.lastActivityAt)}</dd>
++                            {login.revokedAt && (
++                              <>
++                                <dt className="text-[var(--muted)]">Coupée le</dt>
++                                <dd>{formatExact(login.revokedAt)}</dd>
++                              </>
++                            )}
++                            <dt className="text-[var(--muted)]">Adresse IP</dt>
++                            <dd>{login.ipAddress ?? 'Non communiquée'}</dd>
++                            <dt className="text-[var(--muted)]">Appareil</dt>
++                            <dd>{describeDevice(login.device)}</dd>
++                            <dt className="text-[var(--muted)]">Vu pour la première fois</dt>
++                            <dd>{formatExact(login.device.firstSeenAt)}</dd>
++                            <dt className="text-[var(--muted)]">Vu pour la dernière fois</dt>
++                            <dd>
++                              {formatExact(login.device.lastSeenAt)}
++                              {login.device.lastIpAddress ? ` · ${login.device.lastIpAddress}` : ''}
++                            </dd>
++                            <dt className="text-[var(--muted)]">Agent utilisateur</dt>
++                            <dd className="break-all">{login.userAgent ?? '—'}</dd>
++                          </dl>
++                          {mayAct && (
++                            <div className="mt-3 flex gap-5 pl-4">
++                              {login.state === 'ACTIVE' && (
++                                <button
++                                  className={dangerLinkClass}
++                                  onClick={() => applyChange(() => api.revokeUserSessionAction({ sessionId: login.id }))}
++                                >
++                                  Déconnecter cette session
++                                </button>
++                              )}
++                              {login.device.blocked ? (
++                                <button
++                                  className={linkButtonClass}
++                                  onClick={() => applyChange(() => api.unblockUserDeviceAction({ deviceId: login.device.id }))}
++                                >
++                                  Débloquer l’appareil
++                                </button>
++                              ) : (
++                                <button
++                                  className={dangerLinkClass}
++                                  onClick={() => applyChange(() => api.blockUserDeviceAction({ deviceId: login.device.id }))}
++                                >
++                                  Bloquer l’appareil
++                                </button>
++                              )}
++                            </div>
++                          )}
++                        </td>
++                      </tr>
++                    )}
++                  </Fragment>
++                )
++              })}
++            </tbody>
++          </table>
++        )}
++      </section>
++    </div>
++  )
++}
+diff --git a/apps/desktop/src/screens/TeachersScreen.tsx b/apps/desktop/src/screens/TeachersScreen.tsx
+index c82554f..c049127 100644
+--- a/apps/desktop/src/screens/TeachersScreen.tsx
++++ b/apps/desktop/src/screens/TeachersScreen.tsx
+@@ -6,14 +6,16 @@ import { failureMessage, useApiData } from '../lib/useApiData'
+ 
+ type Api = ReturnType<typeof createApi>
+ 
+-const emptyForm = { firstName: '', lastName: '', email: '' }
++const emptyForm = { firstName: '', lastName: '', email: '', password: '' }
++type PasswordMode = 'GENERATED' | 'FIXED'
+ 
+ export function TeachersScreen({ api }: { api: Api }) {
+   const teachers = useApiData(() => api.getTeachersAction(), [api])
+   const [form, setForm] = useState(emptyForm)
+   const [busy, setBusy] = useState(false)
+   const [error, setError] = useState<string | null>(null)
+-  const [created, setCreated] = useState<{ name: string; email: string; password: string } | null>(null)
++  const [passwordMode, setPasswordMode] = useState<PasswordMode>('GENERATED')
++  const [created, setCreated] = useState<{ name: string; email: string; password: string | null } | null>(null)
+   const [confirmId, setConfirmId] = useState<string | null>(null)
+   const [copied, setCopied] = useState(false)
+ 
+@@ -27,7 +29,10 @@ export function TeachersScreen({ api }: { api: Api }) {
+     setCreated(null)
+     setCopied(false)
+     try {
+-      const res = await api.createTeacherAction(form)
++      const { password, ...person } = form
++      const res = await api.createTeacherAction(
++        passwordMode === 'FIXED' ? { ...person, passwordMode: 'FIXED', password } : { ...person, passwordMode: 'GENERATED' },
++      )
+       if (hasData(res)) {
+         setCreated({
+           name: `${res.data.firstName} ${res.data.lastName}`,
+@@ -82,6 +87,31 @@ export function TeachersScreen({ api }: { api: Api }) {
+             <input className={inputClass} type="email" value={form.email} onChange={set('email')} required />
+           </Field>
+         </div>
++        <fieldset className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
++          <label className="flex items-center gap-2">
++            <input type="radio" checked={passwordMode === 'GENERATED'} onChange={() => setPasswordMode('GENERATED')} />
++            Mot de passe généré
++          </label>
++          <label className="flex items-center gap-2">
++            <input type="radio" checked={passwordMode === 'FIXED'} onChange={() => setPasswordMode('FIXED')} />
++            Mot de passe défini par l’école
++          </label>
++        </fieldset>
++        {passwordMode === 'FIXED' && (
++          <div className="max-w-xs">
++            <Field label="Mot de passe (8 caractères minimum)">
++              <input
++                className={inputClass}
++                type="text"
++                autoComplete="off"
++                minLength={8}
++                value={form.password}
++                onChange={set('password')}
++                required
++              />
++            </Field>
++          </div>
++        )}
+         <FormError message={error} />
+         <button className={buttonClass} disabled={busy}>
+           Ajouter l’enseignant
+@@ -90,14 +120,23 @@ export function TeachersScreen({ api }: { api: Api }) {
+ 
+       {created && (
+         <div className="space-y-1 border-l-2 border-[var(--foreground)] pl-4 text-sm">
+-          <p>
+-            {created.name} ({created.email}) peut se connecter avec ce mot de passe provisoire :
+-          </p>
+-          <p className="font-mono text-base">{created.password}</p>
+-          <p className="text-[var(--muted)]">Il ne sera plus affiché : transmettez-le maintenant.</p>
+-          <button type="button" className={linkButtonClass} onClick={() => copyPassword(created.password)}>
+-            {copied ? 'Copié' : 'Copier'}
+-          </button>
++          {created.password ? (
++            <>
++              <p>
++                {created.name} ({created.email}) peut se connecter avec ce mot de passe provisoire :
++              </p>
++              <p className="font-mono text-base">{created.password}</p>
++              <p className="text-[var(--muted)]">Il ne sera plus affiché : transmettez-le maintenant.</p>
++              <button type="button" className={linkButtonClass} onClick={() => copyPassword(created.password!)}>
++                {copied ? 'Copié' : 'Copier'}
++              </button>
++            </>
++          ) : (
++            <p>
++              {created.name} ({created.email}) peut se connecter avec le mot de passe que vous avez défini.
++            </p>
++          )}
++          <p className="text-[var(--muted)]">Il devra en choisir un nouveau à sa première connexion.</p>
+         </div>
+       )}
+ 
+diff --git a/apps/teacher/src/App.tsx b/apps/teacher/src/App.tsx
+index 724e243..99d8b0f 100644
+--- a/apps/teacher/src/App.tsx
++++ b/apps/teacher/src/App.tsx
+@@ -45,6 +45,7 @@ export function App() {
+     return (
+       <LoginScreen
+         hubUrl={session.hubUrl}
++        appName="Enseignant"
+         onChangeHub={() => update(null)}
+         onReady={(account, schoolId) => update({ ...session, ...account, schoolId })}
+       />
+diff --git a/apps/web/package.json b/apps/web/package.json
+index 4fd3bfa..e1b89a2 100644
+--- a/apps/web/package.json
++++ b/apps/web/package.json
+@@ -28,6 +28,7 @@
+     "test:structure-rules": "node --experimental-strip-types --test tests/structureRules.test.ts",
+     "test:academic-year": "node --experimental-strip-types --test tests/academicYear.test.ts",
+     "test:enrollment-policy": "node --experimental-strip-types --test tests/enrollmentPolicy.test.ts",
++    "test:login-tracking": "node --experimental-strip-types --test tests/loginTracking.test.ts",
+     "test:timetable-rules": "node --experimental-strip-types --test tests/timetableRules.test.ts",
+     "test:student-policy": "node --experimental-strip-types --test tests/studentPolicy.test.ts",
+     "test:auth-rules": "bun run test:attendance-rules && bun run test:invitation-rules && bun run test:post-auth-redirect && bun run test:personnel-functions",
+diff --git a/apps/web/prisma/migrations/20261215000000_must_change_password/migration.sql b/apps/web/prisma/migrations/20261215000000_must_change_password/migration.sql
+new file mode 100644
+index 0000000..7005113
+--- /dev/null
++++ b/apps/web/prisma/migrations/20261215000000_must_change_password/migration.sql
+@@ -0,0 +1,2 @@
++-- AlterTable
++ALTER TABLE "public"."User" ADD COLUMN "mustChangePassword" BOOLEAN NOT NULL DEFAULT false;
+diff --git a/apps/web/prisma/schemas/tenant.prisma b/apps/web/prisma/schemas/tenant.prisma
+index 3642cfc..bb640ae 100644
+--- a/apps/web/prisma/schemas/tenant.prisma
++++ b/apps/web/prisma/schemas/tenant.prisma
+@@ -137,6 +137,8 @@ model User {
+   sex           Sex?
+   dateOfBirth   DateTime?
+   status        UserStatus @default(ACTIVE)
++  // Mot de passe défini par l'école (aléatoire ou fixe) : à remplacer à la première connexion.
++  mustChangePassword Boolean @default(false)
+   settings      Json?
+   createdAt     DateTime   @default(now())
+   updatedAt     DateTime   @updatedAt
+diff --git a/apps/web/src/app/api/session/active-school/route.ts b/apps/web/src/app/api/session/active-school/route.ts
+index 0af7bec..4f7d2a5 100644
+--- a/apps/web/src/app/api/session/active-school/route.ts
++++ b/apps/web/src/app/api/session/active-school/route.ts
+@@ -5,6 +5,7 @@ import { auth } from '@/lib/auth'
+ import { handleCorsPreflight, withCorsHeaders } from '@/lib/cors'
+ import { getActiveUserSchools } from '@/services/user-school/server'
+ import { updateSessionActiveSchool } from '@/services/session/server'
++import { attachUserSessionToSchool } from '@/services/user-session/server'
+ 
+ const activeSchoolSchema = v.object({ schoolId: v.pipe(v.string(), v.uuid()) })
+ const cors = { methods: 'GET, POST, OPTIONS' }
+@@ -23,6 +24,10 @@ export async function POST(request: Request) {
+   const session = await auth.api.getSession({ headers: await headers() })
+   if (!session) return withCorsHeaders(request, Response.json({ error: 'Non authentifié' }, { status: 401 }), cors)
+ 
++  if (session.user.mustChangePassword) {
++    return withCorsHeaders(request, Response.json({ error: 'Changement de mot de passe requis' }, { status: 403 }), cors)
++  }
++
+   const parsed = v.safeParse(activeSchoolSchema, await request.json().catch(() => null))
+   if (!parsed.success) return withCorsHeaders(request, Response.json({ error: 'Données invalides' }, { status: 400 }), cors)
+ 
+@@ -32,5 +37,6 @@ export async function POST(request: Request) {
+     return withCorsHeaders(request, Response.json({ error: 'Accès refusé' }, { status: 403 }), cors)
+   }
+   await updateSessionActiveSchool(session.session.id, session.user.id, schoolId)
++  await attachUserSessionToSchool(session.session.id, session.user.id, schoolId)
+   return withCorsHeaders(request, Response.json({ schoolId }), cors)
+ }
+diff --git a/apps/web/src/app/api/session/change-password/route.ts b/apps/web/src/app/api/session/change-password/route.ts
+new file mode 100644
+index 0000000..35efa8e
+--- /dev/null
++++ b/apps/web/src/app/api/session/change-password/route.ts
+@@ -0,0 +1,48 @@
++import * as v from 'valibot'
++import { headers } from 'next/headers'
++import { auth } from '@/lib/auth'
++import { handleCorsPreflight, withCorsHeaders } from '@/lib/cors'
++import { findOtherAuthSessionIds, deleteAuthSessions } from '@/services/session/server'
++import { setMustChangePassword } from '@/services/user/server'
++import { validatePasswordChange } from '@/services/user/policy'
++import { markUserSessionsRevoked } from '@/services/user-session/server'
++
++const cors = { methods: 'POST, OPTIONS' }
++const schema = v.object({ currentPassword: v.string(), newPassword: v.string() })
++
++export async function OPTIONS(request: Request) {
++  return handleCorsPreflight(request, cors)
++}
++
++/**
++ * Seul chemin qui lève « mot de passe à changer ». Il exige le mot de passe actuel, un nouveau mot de passe
++ * différent, et ferme les autres sessions du compte (le mot de passe provisoire a pu servir ailleurs).
++ */
++export async function POST(request: Request) {
++  const reply = (body: unknown, status = 200) => withCorsHeaders(request, Response.json(body, { status }), cors)
++
++  const session = await auth.api.getSession({ headers: await headers() })
++  if (!session) return reply({ error: 'Non authentifié' }, 401)
++
++  const parsed = v.safeParse(schema, await request.json().catch(() => null))
++  if (!parsed.success) return reply({ error: 'Données invalides' }, 400)
++  const { currentPassword, newPassword } = parsed.output
++
++  const problem = validatePasswordChange(currentPassword, newPassword)
++  if (problem) return reply({ error: problem }, 400)
++
++  try {
++    await auth.api.changePassword({
++      headers: await headers(),
++      body: { currentPassword, newPassword, revokeOtherSessions: false },
++    })
++  } catch {
++    return reply({ error: 'Mot de passe actuel incorrect' }, 400)
++  }
++
++  await setMustChangePassword(session.user.id, false)
++  const others = await findOtherAuthSessionIds(session.user.id, session.session.id)
++  await deleteAuthSessions(others)
++  await markUserSessionsRevoked(others, 'PASSWORD_CHANGE')
++  return reply({ ok: true })
++}
+diff --git a/apps/web/src/app/change-password/page.tsx b/apps/web/src/app/change-password/page.tsx
+new file mode 100644
+index 0000000..6295f45
+--- /dev/null
++++ b/apps/web/src/app/change-password/page.tsx
+@@ -0,0 +1,55 @@
++'use client'
++
++import { useRouter } from 'next/navigation'
++import { useState } from 'react'
++import { authClient } from '@/lib/auth-client'
++import { AuthLayout } from '@/components/auth/AuthLayout'
++import { Field, FormError } from '@/components/auth/Field'
++
++const buttonClass =
++  'inline-flex h-10 items-center justify-center rounded-xs bg-foreground px-4 text-sm font-medium text-background disabled:pointer-events-none disabled:opacity-50'
++
++/** Première connexion : le mot de passe donné par l'école doit être remplacé. */
++export default function ChangePasswordPage() {
++  const router = useRouter()
++  const [error, setError] = useState<string | null>(null)
++  const [pending, setPending] = useState(false)
++
++  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
++    event.preventDefault()
++    const form = new FormData(event.currentTarget)
++    const next = String(form.get('newPassword'))
++    if (next !== String(form.get('confirm'))) return setError('Les deux mots de passe ne correspondent pas')
++
++    setPending(true)
++    setError(null)
++    const response = await fetch('/api/session/change-password', {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/json' },
++      body: JSON.stringify({ currentPassword: String(form.get('currentPassword')), newPassword: next }),
++    })
++    if (!response.ok) {
++      const body = (await response.json().catch(() => null)) as { error?: string } | null
++      setError(response.status === 401 ? 'Session expirée : reconnectez-vous.' : (body?.error ?? 'Changement refusé'))
++      setPending(false)
++      return
++    }
++    // Reconnexion avec le nouveau mot de passe : choix de l'école et suivi de connexion comme d'habitude.
++    await authClient.signOut()
++    router.replace('/login?changed=1')
++  }
++
++  return (
++    <AuthLayout title="Choisissez votre mot de passe" description="Le mot de passe reçu de l’école est provisoire.">
++      <form onSubmit={onSubmit} className="grid gap-5">
++        <Field id="currentPassword" label="Mot de passe actuel" type="password" autoComplete="current-password" required />
++        <Field id="newPassword" label="Nouveau mot de passe" type="password" autoComplete="new-password" minLength={8} required />
++        <Field id="confirm" label="Confirmer" type="password" autoComplete="new-password" required />
++        <FormError message={error} />
++        <button type="submit" className={buttonClass} disabled={pending}>
++          {pending ? 'Enregistrement…' : 'Enregistrer'}
++        </button>
++      </form>
++    </AuthLayout>
++  )
++}
+diff --git a/apps/web/src/app/login/page.tsx b/apps/web/src/app/login/page.tsx
+index 693c178..fa9e866 100644
+--- a/apps/web/src/app/login/page.tsx
++++ b/apps/web/src/app/login/page.tsx
+@@ -21,7 +21,9 @@ const selectClass =
+ 
+ function LoginForm() {
+   const router = useRouter()
+-  const next = resolveSafeNextPath(useSearchParams().get('next'))
++  const params = useSearchParams()
++  const next = resolveSafeNextPath(params.get('next'))
++  const changed = params.get('changed') === '1'
+   const [error, setError] = useState<string | null>(null)
+   const [pending, setPending] = useState(false)
+   const [schools, setSchools] = useState<ActiveSchool[]>([])
+@@ -32,16 +34,23 @@ function LoginForm() {
+     const form = new FormData(event.currentTarget)
+     setPending(true)
+     setError(null)
+-    const { error: signInError } = await authClient.signIn.email({
++    const { data: signedIn, error: signInError } = await authClient.signIn.email({
+       email: String(form.get('email')).trim().toLowerCase(),
+       password: String(form.get('password')),
+     })
+     if (signInError) {
+-      setError('Email ou mot de passe incorrect')
++      // 403 : refus de l'école (compte ou appareil bloqué), son message est destiné à l'utilisateur.
++      setError(signInError.status === 403 && signInError.message ? signInError.message : 'Email ou mot de passe incorrect')
+       setPending(false)
+       return
+     }
+ 
++    // Mot de passe provisoire ou fixé par l'école : à remplacer avant toute chose.
++    if ((signedIn?.user as { mustChangePassword?: boolean } | undefined)?.mustChangePassword) {
++      router.replace('/change-password')
++      return
++    }
++
+     if (next.startsWith('/invitation/')) {
+       router.replace(next)
+       return
+@@ -124,6 +133,7 @@ function LoginForm() {
+         <form onSubmit={onSubmit} className="grid gap-5">
+           <Field id="email" label="Email" type="email" autoComplete="email" required />
+           <Field id="password" label="Mot de passe" type="password" autoComplete="current-password" required />
++          {changed && !error && <p className="text-sm text-muted-foreground">Mot de passe changé : reconnectez-vous.</p>}
+           <FormError message={error} />
+           <button type="submit" className={buttonClass} disabled={pending}>
+             {pending ? 'Connexion…' : 'Se connecter'}
+diff --git a/apps/web/src/lib/auth.ts b/apps/web/src/lib/auth.ts
+index 81f2eec..aa4a094 100644
+--- a/apps/web/src/lib/auth.ts
++++ b/apps/web/src/lib/auth.ts
+@@ -3,10 +3,20 @@ import "server-only";
+ 
+ import { betterAuth } from "better-auth";
+ import { prismaAdapter } from "better-auth/adapters/prisma";
++import { APIError } from "better-auth/api";
+ import { bearer } from "better-auth/plugins";
++import { getLoginRefusal } from "@/modules/login-tracking/guardLogin";
++import { recordLogin } from "@/modules/login-tracking/recordLogin";
++import { deleteAuthSessions } from "@/services/session/server";
+ import { prisma } from "@/lib/prisma";
+ import { parseAllowedOrigins } from "@/lib/rpc/handle";
+ 
++// Les hooks reçoivent le contexte de la requête de connexion : on y lit les en-têtes d'appareil.
++function requestHeaders(context: unknown): Headers {
++  const ctx = context as { request?: { headers?: Headers }; headers?: Headers } | null;
++  return ctx?.request?.headers ?? ctx?.headers ?? new Headers();
++}
++
+ const baseURL =
+   process.env.BETTER_AUTH_URL ??
+   process.env.NEXT_PUBLIC_SITE_URL ??
+@@ -33,6 +43,28 @@ export const auth = betterAuth({
+       firstName: { type: "string", required: false },
+       lastName: { type: "string", required: false },
+       avatarUrl: { type: "string", required: false },
++      // Posé par l'école à la création d'un compte ; levé uniquement par /api/session/change-password.
++      mustChangePassword: { type: "boolean", required: false, input: false, defaultValue: false },
++    },
++  },
++  databaseHooks: {
++    session: {
++      create: {
++        // Chaque ouverture de session est vérifiée puis journalisée côté serveur, quel que soit le client.
++        before: async (session, context) => {
++          const refusal = await getLoginRefusal(session.userId, session.userAgent ?? null, requestHeaders(context));
++          if (refusal) throw new APIError("FORBIDDEN", { message: refusal });
++        },
++        after: async (session, context) => {
++          try {
++            await recordLogin(session, requestHeaders(context));
++          } catch (error) {
++            // Pas de connexion sans trace : la session qui vient d'être créée est retirée.
++            await deleteAuthSessions([session.id]);
++            throw error;
++          }
++        },
++      },
+     },
+   },
+   session: {
+diff --git a/apps/web/src/lib/rpc/actions.ts b/apps/web/src/lib/rpc/actions.ts
+index 853cfeb..8f1d315 100644
+--- a/apps/web/src/lib/rpc/actions.ts
++++ b/apps/web/src/lib/rpc/actions.ts
+@@ -13,6 +13,9 @@ import { createSeriesAction, updateSeriesAction, deleteSeriesAction, getSeriesLi
+ import { createStudentAction, updateStudentAction, removeStudentAction, getStudentsAction, getStudentAction } from '@/services/student/actions'
+ import { createSubjectAction, updateSubjectAction, deleteSubjectAction, getSubjectsAction } from '@/services/subject/actions'
+ import { createTeacherAction, removeTeacherAction, getTeachersAction } from '@/services/teacher/actions'
++import { getRecentLoginsAction, getAccountActivityAction, revokeUserSessionAction } from '@/services/user-session/actions'
++import { blockUserDeviceAction, unblockUserDeviceAction } from '@/services/user-device/actions'
++import { blockMemberAction, unblockMemberAction } from '@/services/user-school/actions'
+ import { createTimetableSlotAction, updateTimetableSlotAction, removeTimetableSlotAction, getTimetableSlotsAction } from '@/services/timetable-slot/actions'
+ import { createTermAction, updateTermAction, deleteTermAction, getTermsAction } from '@/services/term/actions'
+ 
+@@ -82,6 +85,14 @@ export const ACTIONS = {
+   updateTimetableSlotAction,
+   removeTimetableSlotAction,
+   getTimetableSlotsAction,
++  // user-session / user-device / user-school (suivi des connexions et blocage)
++  getRecentLoginsAction,
++  getAccountActivityAction,
++  revokeUserSessionAction,
++  blockUserDeviceAction,
++  unblockUserDeviceAction,
++  blockMemberAction,
++  unblockMemberAction,
+ } as const
+ 
+ /** Actions appelables sans session (aucune pour l'instant : tout est authentifié par défaut). */
+diff --git a/apps/web/src/lib/rpc/handle.ts b/apps/web/src/lib/rpc/handle.ts
+index 349a25a..1ed70af 100644
+--- a/apps/web/src/lib/rpc/handle.ts
++++ b/apps/web/src/lib/rpc/handle.ts
+@@ -34,7 +34,7 @@ export function corsHeaders(
+   if (!origin || !allowed.includes(origin)) return {}
+   const headers: Record<string, string> = {
+     'Access-Control-Allow-Origin': origin,
+-    'Access-Control-Allow-Headers': 'authorization, content-type, x-local-school-id',
++    'Access-Control-Allow-Headers': 'authorization, content-type, x-local-school-id, x-device-id, x-device-os, x-device-type, x-device-app',
+     'Access-Control-Allow-Methods': config.methods ?? 'POST, OPTIONS',
+     Vary: 'Origin',
+   }
+diff --git a/apps/web/src/modules/login-tracking/guardLogin.ts b/apps/web/src/modules/login-tracking/guardLogin.ts
+new file mode 100644
+index 0000000..dc4fc5c
+--- /dev/null
++++ b/apps/web/src/modules/login-tracking/guardLogin.ts
+@@ -0,0 +1,19 @@
++import 'server-only'
++import { findUserDevice } from '@/services/user-device/server'
++import { readDeviceInfo } from '@/services/user-device/policy'
++import { getUserMembershipStatuses } from '@/services/user-school/server'
++
++type HeaderReader = { get(name: string): string | null }
++
++export const BLOCKED_ACCOUNT_MESSAGE = 'Ce compte a été bloqué par l’école'
++export const BLOCKED_DEVICE_MESSAGE = 'Cet appareil a été bloqué par l’école'
++
++/** Message de refus à la connexion, ou null. Un compte n'est refusé que s'il n'a plus aucun accès actif. */
++export async function getLoginRefusal(userId: string, userAgent: string | null, headers: HeaderReader) {
++  const statuses = await getUserMembershipStatuses(userId)
++  if (statuses.length > 0 && !statuses.includes('ACTIVE') && statuses.includes('SUSPENDED')) return BLOCKED_ACCOUNT_MESSAGE
++
++  const device = await findUserDevice(userId, readDeviceInfo(headers, userAgent).deviceId)
++  if (device?.revokedAt) return BLOCKED_DEVICE_MESSAGE
++  return null
++}
+diff --git a/apps/web/src/modules/login-tracking/readActivity.ts b/apps/web/src/modules/login-tracking/readActivity.ts
+new file mode 100644
+index 0000000..edefe3c
+--- /dev/null
++++ b/apps/web/src/modules/login-tracking/readActivity.ts
+@@ -0,0 +1,84 @@
++import 'server-only'
++import { getAuthSessionExpiries, countOpenAuthSessionsByUser } from '@/services/session/server'
++import { getFirstLoginTimes, getFirstLoginTimesByDevice, getLoginStatsByUser, getSchoolUserSessions } from '@/services/user-session/server'
++import { getSchoolMemberships } from '@/services/user-school/server'
++import { classifyLogin, resolveSessionState } from '@/services/user-session/policy'
++
++const iso = (date: Date | null) => (date ? date.toISOString() : null)
++
++/** Connexions récentes de l'école, de la plus récente à la plus ancienne. */
++export async function getRecentLogins(schoolId: string, limit = 100) {
++  const rows = await getSchoolUserSessions(schoolId, limit)
++  const [expiries, firstTimes, firstOnDevice] = await Promise.all([
++    getAuthSessionExpiries(rows.flatMap((row) => (row.authSessionId ? [row.authSessionId] : []))),
++    getFirstLoginTimes([...new Set(rows.map((row) => row.userId))]),
++    getFirstLoginTimesByDevice([...new Set(rows.map((row) => row.device.id))]),
++  ])
++  const now = new Date()
++
++  return rows.map((row) => ({
++    id: row.id,
++    userId: row.userId,
++    firstName: row.user.firstName,
++    lastName: row.user.lastName,
++    email: row.user.email,
++    roles: row.user.schools.map((membership) => membership.role),
++    kind: classifyLogin({
++      isFirstLoginOfUser: firstTimes.get(row.userId)?.getTime() === row.createdAt.getTime(),
++      isFirstOnDevice: firstOnDevice.get(row.device.id)?.getTime() === row.createdAt.getTime(),
++    }),
++    state: resolveSessionState({
++      revokedAt: row.revokedAt,
++      authSessionExpiresAt: row.authSessionId ? (expiries.get(row.authSessionId) ?? null) : null,
++      now,
++    }),
++    createdAt: row.createdAt.toISOString(),
++    lastActivityAt: row.lastActivityAt.toISOString(),
++    revokedAt: iso(row.revokedAt),
++    revokedReason: row.revokedReason,
++    ipAddress: row.ipAddress,
++    userAgent: row.userAgent,
++    device: {
++      id: row.device.id,
++      label: row.device.label,
++      type: row.device.deviceType,
++      os: row.device.os,
++      browser: row.device.browser,
++      firstSeenAt: row.device.firstSeenAt.toISOString(),
++      lastSeenAt: row.device.lastSeenAt.toISOString(),
++      lastIpAddress: row.device.lastIpAddress,
++      blocked: row.device.revokedAt !== null,
++    },
++  }))
++}
++
++/** Un compte par membre de l'école : accès, première/dernière connexion, mot de passe encore provisoire. */
++export async function getAccountActivity(schoolId: string) {
++  const memberships = await getSchoolMemberships(schoolId)
++  const byUser = new Map<string, { user: (typeof memberships)[number]['user']; roles: string[]; hasActive: boolean }>()
++  for (const { role, status, user } of memberships) {
++    const entry = byUser.get(user.id) ?? { user, roles: [], hasActive: false }
++    entry.roles.push(role)
++    entry.hasActive ||= status === 'ACTIVE'
++    byUser.set(user.id, entry)
++  }
++
++  const ids = [...byUser.keys()]
++  const [stats, open] = await Promise.all([getLoginStatsByUser(ids, schoolId), countOpenAuthSessionsByUser(ids, schoolId)])
++
++  return [...byUser.values()]
++    .map(({ user, roles, hasActive }) => ({
++      userId: user.id,
++      firstName: user.firstName,
++      lastName: user.lastName,
++      email: user.email,
++      roles,
++      blocked: !hasActive,
++      mustChangePassword: user.mustChangePassword,
++      firstLoginAt: iso(stats.get(user.id)?.first ?? null),
++      lastLoginAt: iso(stats.get(user.id)?.last ?? null),
++      loginCount: stats.get(user.id)?.count ?? 0,
++      openSessions: open.get(user.id) ?? 0,
++    }))
++    .sort((a, b) => `${a.lastName ?? ''} ${a.firstName ?? ''}`.localeCompare(`${b.lastName ?? ''} ${b.firstName ?? ''}`, 'fr'))
++}
+diff --git a/apps/web/src/modules/login-tracking/recordLogin.ts b/apps/web/src/modules/login-tracking/recordLogin.ts
+new file mode 100644
+index 0000000..5b88688
+--- /dev/null
++++ b/apps/web/src/modules/login-tracking/recordLogin.ts
+@@ -0,0 +1,26 @@
++import 'server-only'
++import { createUserSession } from '@/services/user-session/server'
++import { upsertUserDevice } from '@/services/user-device/server'
++import { readDeviceInfo } from '@/services/user-device/policy'
++
++type HeaderReader = { get(name: string): string | null }
++type NewSession = { id: string; userId: string; ipAddress?: string | null; userAgent?: string | null; expiresAt?: Date | null }
++
++/** Appelé par Better Auth à CHAQUE ouverture de session : le suivi ne dépend pas du client. */
++export async function recordLogin(session: NewSession, headers: HeaderReader) {
++  const ipAddress = session.ipAddress ?? null
++  const userAgent = session.userAgent ?? null
++  const device = await upsertUserDevice({
++    ...readDeviceInfo(headers, userAgent),
++    userId: session.userId,
++    ipAddress,
++  })
++  await createUserSession({
++    userId: session.userId,
++    deviceId: device.id,
++    ipAddress,
++    userAgent,
++    authSessionId: session.id,
++    expiresAt: session.expiresAt ?? null,
++  })
++}
+diff --git a/apps/web/src/modules/member-access/manageAccess.ts b/apps/web/src/modules/member-access/manageAccess.ts
+new file mode 100644
+index 0000000..fd19361
+--- /dev/null
++++ b/apps/web/src/modules/member-access/manageAccess.ts
+@@ -0,0 +1,74 @@
++import 'server-only'
++import { ERROR_CODES } from '@/config'
++import { AppError } from '@/utils/server/error'
++import { deleteAuthSessions, findAuthSessionIdsOfUserInSchool } from '@/services/session/server'
++import {
++  findUserSessionInSchool,
++  getOpenAuthSessionIdsOfDevice,
++  markUserSessionsRevoked,
++} from '@/services/user-session/server'
++import { findUserDeviceInSchool, setUserDeviceBlocked } from '@/services/user-device/server'
++import { getUserRolesInSchool, setMembershipsBlocked } from '@/services/user-school/server'
++
++/**
++ * Garde commune : on n'agit pas sur son propre compte, et les comptes ADMIN / DIRECTOR ne se bloquent pas
++ * depuis cet écran (verrouiller la direction hors de son école serait irrécupérable).
++ */
++async function assertMayRestrict(callerId: string, schoolId: string, targetUserId: string) {
++  if (callerId === targetUserId) {
++    throw new AppError({ message: 'Vous ne pouvez pas agir sur votre propre compte', code: ERROR_CODES.CONFLICT })
++  }
++  const roles = await getUserRolesInSchool(schoolId, targetUserId)
++  if (roles.length === 0) throw new AppError({ message: 'Compte introuvable', code: ERROR_CODES.NOT_FOUND })
++  if (roles.some((role) => role === 'ADMIN' || role === 'DIRECTOR')) {
++    throw new AppError({ message: 'Ce compte ne peut pas être bloqué depuis cet écran', code: ERROR_CODES.FORBIDDEN })
++  }
++}
++
++async function cutSessions(authSessionIds: string[]) {
++  await deleteAuthSessions(authSessionIds)
++  await markUserSessionsRevoked(authSessionIds, 'ADMIN_REVOKED')
++}
++
++/** Suspend l'accès à l'école et déconnecte immédiatement toutes les sessions de ce membre sur elle. */
++export async function blockMember(callerId: string, schoolId: string, userId: string) {
++  await assertMayRestrict(callerId, schoolId, userId)
++  await setMembershipsBlocked(schoolId, userId, true)
++  await cutSessions(await findAuthSessionIdsOfUserInSchool(userId, schoolId))
++  return { userId }
++}
++
++export async function unblockMember(schoolId: string, userId: string) {
++  const roles = await getUserRolesInSchool(schoolId, userId)
++  if (roles.length === 0) throw new AppError({ message: 'Compte introuvable', code: ERROR_CODES.NOT_FOUND })
++  await setMembershipsBlocked(schoolId, userId, false)
++  return { userId }
++}
++
++/** Déconnecte une session précise (le compte et l'appareil restent autorisés). */
++export async function revokeSession(callerId: string, schoolId: string, userSessionId: string) {
++  const session = await findUserSessionInSchool(userSessionId, schoolId)
++  if (!session) throw new AppError({ message: 'Connexion introuvable', code: ERROR_CODES.NOT_FOUND })
++  if (session.userId === callerId) {
++    throw new AppError({ message: 'Vous ne pouvez pas agir sur votre propre compte', code: ERROR_CODES.CONFLICT })
++  }
++  if (session.authSessionId) await cutSessions([session.authSessionId])
++  return { id: session.id }
++}
++
++/** Bloque l'appareil : ses sessions sont coupées et il ne peut plus ouvrir de session pour ce compte. */
++export async function blockDevice(callerId: string, schoolId: string, deviceRowId: string) {
++  const device = await findUserDeviceInSchool(deviceRowId, schoolId)
++  if (!device) throw new AppError({ message: 'Appareil introuvable', code: ERROR_CODES.NOT_FOUND })
++  await assertMayRestrict(callerId, schoolId, device.userId)
++  await setUserDeviceBlocked(device.id, true)
++  await cutSessions(await getOpenAuthSessionIdsOfDevice(device.id))
++  return { id: device.id }
++}
++
++export async function unblockDevice(schoolId: string, deviceRowId: string) {
++  const device = await findUserDeviceInSchool(deviceRowId, schoolId)
++  if (!device) throw new AppError({ message: 'Appareil introuvable', code: ERROR_CODES.NOT_FOUND })
++  await setUserDeviceBlocked(device.id, false)
++  return { id: device.id }
++}
+diff --git a/apps/web/src/modules/registration/createAccount.ts b/apps/web/src/modules/registration/createAccount.ts
+index 4fdb3a6..23ffb14 100644
+--- a/apps/web/src/modules/registration/createAccount.ts
++++ b/apps/web/src/modules/registration/createAccount.ts
+@@ -5,7 +5,10 @@ import { prisma } from '@/lib/prisma'
+ import type { AccountOutput } from '@/services/user/validation'
+ 
+ /** null si l'email est déjà pris. */
+-export async function createAccount({ email, password, firstName, lastName }: AccountOutput) {
++export async function createAccount(
++  { email, password, firstName, lastName }: AccountOutput,
++  options: { mustChangePassword?: boolean } = {},
++) {
+   const normalizedEmail = email.trim().toLowerCase()
+   const passwordHash = await hashPassword(password)
+ 
+@@ -17,6 +20,7 @@ export async function createAccount({ email, password, firstName, lastName }: Ac
+           name: `${firstName} ${lastName}`,
+           firstName,
+           lastName,
++          mustChangePassword: options.mustChangePassword ?? false,
+         },
+         select: { id: true },
+       })
+diff --git a/apps/web/src/modules/teacher/manageTeacher.ts b/apps/web/src/modules/teacher/manageTeacher.ts
+index e5f3a6b..f494a07 100644
+--- a/apps/web/src/modules/teacher/manageTeacher.ts
++++ b/apps/web/src/modules/teacher/manageTeacher.ts
+@@ -6,19 +6,30 @@ import { AppError } from '@/utils/server/error'
+ import { createAccount } from '@/modules/registration/createAccount'
+ import { activateTeacher, removeTeacherRecord } from '@/services/teacher/server'
+ import { generateTemporaryPassword } from '@/services/teacher/policy'
++import { validatePasswordShape } from '@/services/user/policy'
+ import { countTeacherTimetableSlots } from '@/services/timetable-slot/server'
+ import { activateUserSchool, deactivateUserSchool } from '@/services/user-school/server'
+ import { deleteJustCreatedUser } from '@/services/user/server'
+ import type { CreateTeacherOutput } from '@/services/teacher/validation'
+ 
+ /**
+- * Compte + appartenance à l'école + fiche enseignant. Le mot de passe est généré ici et rendu une seule
+- * fois à l'appelant : il n'est ni stocké en clair ni journalisé. Un courriel déjà connu n'est pas rattaché
++ * Compte + appartenance à l'école + fiche enseignant. Mot de passe aléatoire (rendu une seule fois à
++ * l'appelant) ou fixé par l'école ; dans les deux cas jamais stocké en clair ni journalisé. Un courriel déjà connu n'est pas rattaché
+  * en silence (ce serait ouvrir l'école à un compte tiers) : il passe par une invitation.
+  */
+ export async function registerTeacher(schoolId: string, input: CreateTeacherOutput) {
+-  const temporaryPassword = generateTemporaryPassword()
+-  const created = await createAccount({ ...input, password: temporaryPassword })
++  const { passwordMode, password: fixedPassword, ...person } = input
++  let password: string
++  if (passwordMode === 'FIXED') {
++    const problem = validatePasswordShape(fixedPassword ?? '')
++    if (problem) throw new AppError({ message: problem, code: ERROR_CODES.BAD_REQUEST })
++    password = fixedPassword!
++  } else {
++    password = generateTemporaryPassword()
++  }
++
++  // Quelle que soit la méthode, l'enseignant devra choisir son propre mot de passe à la première connexion.
++  const created = await createAccount({ ...person, password }, { mustChangePassword: true })
+   if (!created) {
+     throw new AppError({
+       message: 'Un compte existe déjà avec ce courriel : invitez cette personne depuis les membres',
+@@ -38,7 +49,8 @@ export async function registerTeacher(schoolId: string, input: CreateTeacherOutp
+   }
+ 
+   await invalidateEvent('TEACHER_CREATED', schoolId)
+-  return { id: teacherId, ...input, temporaryPassword }
++  // Un mot de passe fixé par l'école n'est pas renvoyé : l'école le connaît déjà.
++  return { id: teacherId, ...person, passwordMode, temporaryPassword: passwordMode === 'GENERATED' ? password : null }
+ }
+ 
+ /** Retire l'enseignant de l'école (compte conservé). Refusé tant qu'il a des créneaux. */
+diff --git a/apps/web/src/services/SERVICE_CONTEXT.md b/apps/web/src/services/SERVICE_CONTEXT.md
+index cf694d4..bf45f92 100644
+--- a/apps/web/src/services/SERVICE_CONTEXT.md
++++ b/apps/web/src/services/SERVICE_CONTEXT.md
+@@ -27,6 +27,8 @@ service dans `src/services/*`. Adapté d'attendancy-sys (référence technique).
+ | `Student`, `Enrollment`, `Guardian`, `GuardianStudent` | Student (`student`) |
+ | `Invitation` | Invitation (`invitation`) |
+ | `Teacher`, `TeacherSubject` | Teacher (`teacher`) — profil créé par la tx d'acceptation d'invitation ou par `modules/teacher/manageTeacher` (création directe depuis l'école) |
++| `UserSession` | UserSession (`user-session`) — écrit par le hook Better Auth `session.create.after` |
++| `UserDevice` | UserDevice (`user-device`) — créé/mis à jour à chaque connexion |
+ | `TimetableSlot` | TimetableSlot (`timetable-slot`) — chevauchements classe/enseignant/salle contrôlés dans la transaction d'écriture (aucune contrainte SQL) |
+ | `Attendance` | Attendance (`attendance`) |
+ | `Evaluation`, `Grade` | Evaluation (`evaluation`) |
+diff --git a/apps/web/src/services/auth/permission/access.ts b/apps/web/src/services/auth/permission/access.ts
+index 67f71e0..3926eb9 100644
+--- a/apps/web/src/services/auth/permission/access.ts
++++ b/apps/web/src/services/auth/permission/access.ts
+@@ -9,6 +9,8 @@ export async function authAccess(options: SchoolAccessOptions = {}) {
+   const session = await auth.api.getSession({ headers: await headers() })
+   if (!session?.user.id) return { error: 'Non authentifié', status: 401 as const }
+ 
++  if (session.user.mustChangePassword) return { error: 'Changement de mot de passe requis', status: 403 as const }
++
+   const schoolId = session.session.activeSchoolId
+   if (!schoolId) return { error: 'Aucune école active', status: 403 as const }
+ 
+diff --git a/apps/web/src/services/session/database/index.ts b/apps/web/src/services/session/database/index.ts
+index 7afd553..2d033d4 100644
+--- a/apps/web/src/services/session/database/index.ts
++++ b/apps/web/src/services/session/database/index.ts
+@@ -1 +1,2 @@
++export * from './session.queries'
+ export * from './session.mutations'
+diff --git a/apps/web/src/services/session/database/session.mutations.ts b/apps/web/src/services/session/database/session.mutations.ts
+index dc30e65..e5e9fd2 100644
+--- a/apps/web/src/services/session/database/session.mutations.ts
++++ b/apps/web/src/services/session/database/session.mutations.ts
+@@ -8,3 +8,10 @@ export async function updateSessionActiveSchool(sessionId: string, userId: strin
+     select: { id: true },
+   })
+ }
++
++/** Coupe des sessions : le jeton correspondant cesse immédiatement d'être accepté. */
++export async function deleteAuthSessions(ids: string[]) {
++  if (ids.length === 0) return 0
++  const { count } = await prisma.session.deleteMany({ where: { id: { in: ids } } })
++  return count
++}
+diff --git a/apps/web/src/services/session/database/session.queries.ts b/apps/web/src/services/session/database/session.queries.ts
+new file mode 100644
+index 0000000..a90216b
+--- /dev/null
++++ b/apps/web/src/services/session/database/session.queries.ts
+@@ -0,0 +1,30 @@
++import { prisma } from '@/lib/prisma'
++
++/** Date d'expiration des sessions d'authentification encore présentes (absente = terminée). */
++export async function getAuthSessionExpiries(ids: string[]) {
++  if (ids.length === 0) return new Map<string, Date>()
++  const rows = await prisma.session.findMany({ where: { id: { in: ids } }, select: { id: true, expiresAt: true } })
++  return new Map(rows.map((row) => [row.id, row.expiresAt]))
++}
++
++/** Sessions ouvertes (non expirées) par utilisateur sur cette école. */
++export async function countOpenAuthSessionsByUser(userIds: string[], schoolId: string) {
++  if (userIds.length === 0) return new Map<string, number>()
++  const rows = await prisma.session.groupBy({
++    by: ['userId'],
++    where: { userId: { in: userIds }, activeSchoolId: schoolId, expiresAt: { gt: new Date() } },
++    _count: { _all: true },
++  })
++  return new Map(rows.map((row) => [row.userId, row._count._all]))
++}
++
++export async function findAuthSessionIdsOfUserInSchool(userId: string, schoolId: string) {
++  const rows = await prisma.session.findMany({ where: { userId, activeSchoolId: schoolId }, select: { id: true } })
++  return rows.map((row) => row.id)
++}
++
++/** Toutes les sessions d'un utilisateur sauf une (utile après un changement de mot de passe). */
++export async function findOtherAuthSessionIds(userId: string, exceptSessionId: string) {
++  const rows = await prisma.session.findMany({ where: { userId, id: { not: exceptSessionId } }, select: { id: true } })
++  return rows.map((row) => row.id)
++}
+diff --git a/apps/web/src/services/teacher/CLAUDE.md b/apps/web/src/services/teacher/CLAUDE.md
+index aaf7f89..8c4b130 100644
+--- a/apps/web/src/services/teacher/CLAUDE.md
++++ b/apps/web/src/services/teacher/CLAUDE.md
+@@ -24,7 +24,7 @@ Deux entrées : l'acceptation d'une invitation (`modules/invitation`) et la cré
+ | `types.ts` | DTOs et types du domaine |
+ | `validation.ts` | Schémas Valibot |
+ ## Règles propres au service
+-- Création directe : le mot de passe provisoire (12 caractères, sans caractères ambigus) est généré côté serveur et rendu **une seule fois** dans la réponse de `createTeacherAction` ; jamais stocké en clair, jamais journalisé (l'audit ne porte que l'id).
++- Création directe, deux modes (`passwordMode`) : `GENERATED` (défaut) — mot de passe de 12 caractères sans caractères ambigus, généré côté serveur et rendu **une seule fois** ; `FIXED` — mot de passe défini par l'école (8 à 128 caractères), jamais renvoyé. Dans les deux cas : `User.mustChangePassword = true`, jamais stocké en clair, jamais journalisé (l'audit ne porte que l'id).
+ - Un courriel déjà connu est refusé (pas de rattachement silencieux d'un compte tiers) : passer par une invitation.
+ - Retrait = soft delete de `Teacher` + `UserSchool` TEACHER passé `INACTIVE` (le compte reste), dans une seule transaction. Refusé tant que l'enseignant a des créneaux (`countTeacherTimetableSlots`).
+ - `activateTeacher` et `removeTeacherRecord` prennent un `tx` et n'invalident pas le cache : l'orchestrateur le fait après le commit.
+diff --git a/apps/web/src/services/teacher/types.ts b/apps/web/src/services/teacher/types.ts
+index b5e9cc5..c3fcd16 100644
+--- a/apps/web/src/services/teacher/types.ts
++++ b/apps/web/src/services/teacher/types.ts
+@@ -5,4 +5,7 @@ export type CreateTeacherData = {
+   firstName: string
+   lastName: string
+   email: string
++  /** GENERATED : mot de passe aléatoire rendu une fois ; FIXED : mot de passe défini par l'école. */
++  passwordMode: 'GENERATED' | 'FIXED'
++  password?: string
+ }
+diff --git a/apps/web/src/services/teacher/validation.ts b/apps/web/src/services/teacher/validation.ts
+index be68e04..f92b51d 100644
+--- a/apps/web/src/services/teacher/validation.ts
++++ b/apps/web/src/services/teacher/validation.ts
+@@ -7,6 +7,8 @@ export const createTeacherSchema = v.object({
+   firstName: personName,
+   lastName: personName,
+   email: v.pipe(v.string(), v.trim(), v.toLowerCase(), v.email('Email invalide')),
++  passwordMode: v.optional(v.picklist(['GENERATED', 'FIXED'], 'Mode de mot de passe invalide'), 'GENERATED'),
++  password: v.optional(v.string()),
+ } satisfies Record<keyof CreateTeacherData, unknown>)
+ 
+ export type CreateTeacherInput = v.InferInput<typeof createTeacherSchema>
+diff --git a/apps/web/src/services/user-device/CLAUDE.md b/apps/web/src/services/user-device/CLAUDE.md
+new file mode 100644
+index 0000000..56c372a
+--- /dev/null
++++ b/apps/web/src/services/user-device/CLAUDE.md
+@@ -0,0 +1,23 @@
++# UserDevice (user-device)
++
++Service du modèle `UserDevice` : appareil persistant d'un compte — norme : skills/service-module-pattern/SKILL.md.
++
++## Règles propres au service
++- Les clients annoncent `x-device-id` (généré une fois et conservé sur l'appareil), `x-device-os`, `x-device-type`, `x-device-app`. Sans identifiant, l'appareil est déduit de l'agent utilisateur.
++- ⚠ Ces valeurs viennent du client : elles servent à repérer et trier les appareils, pas à prouver une identité. Le vrai verrou reste le blocage du compte (`UserSchool` suspendu).
++- Un appareil bloqué (`revokedAt`) voit ses sessions coupées et ne peut plus ouvrir de session pour ce compte. Le blocage est propre à un compte (clé `userId` + `deviceId`).
++
++## Fichiers
++
++| Fichier | Rôle |
++|---------|------|
++| `actions/index.ts` | Barrel exports des actions |
++| `actions/user-device.mutations.ts` | Écritures serveur (Validation + AuthGuard) |
++| `database/index.ts` | Barrel interne (non exporté) |
++| `database/user-device.mutations.ts` | Requêtes Prisma (tryConstraint + invalidateEvent) |
++| `database/user-device.queries.ts` | Requêtes Prisma (lectures avec cache) |
++| `index.ts` | Point d'entrée du service (export actions + types) |
++| `policy.ts` | Règles d'autorisation métier |
++| `server.ts` | Fichier interne |
++| `types.ts` | DTOs et types du domaine |
++| `validation.ts` | Schémas Valibot |
+diff --git a/apps/web/src/services/user-device/actions/index.ts b/apps/web/src/services/user-device/actions/index.ts
+new file mode 100644
+index 0000000..909e0c1
+--- /dev/null
++++ b/apps/web/src/services/user-device/actions/index.ts
+@@ -0,0 +1 @@
++export * from './user-device.mutations'
+diff --git a/apps/web/src/services/user-device/actions/user-device.mutations.ts b/apps/web/src/services/user-device/actions/user-device.mutations.ts
+new file mode 100644
+index 0000000..b0bf155
+--- /dev/null
++++ b/apps/web/src/services/user-device/actions/user-device.mutations.ts
+@@ -0,0 +1,42 @@
++'use server'
++
++import * as v from 'valibot'
++import { authAccess } from '@/services/auth'
++import { logAuditAsync } from '@/services/audit-log/server'
++import { buildError } from '@/utils/server/error'
++import { blockDevice, unblockDevice } from '@/modules/member-access/manageAccess'
++import { userDeviceIdSchema, type UserDeviceIdInput } from '../validation'
++
++async function changeDeviceBlockedState(input: UserDeviceIdInput, block: boolean) {
++  const auth = await authAccess({ permission: { resource: 'USER', action: 'UPDATE' } })
++  if (!auth.data) return { error: auth.error }
++
++  const parsed = v.safeParse(userDeviceIdSchema, input)
++  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
++
++  try {
++    const { deviceId } = parsed.output
++    const data = block
++      ? await blockDevice(auth.data.user.id, auth.data.schoolId, deviceId)
++      : await unblockDevice(auth.data.schoolId, deviceId)
++    logAuditAsync({
++      userId: auth.data.user.id,
++      schoolId: auth.data.schoolId,
++      action: 'UPDATE',
++      resource: 'USER_DEVICE',
++      resourceId: data.id,
++      details: { event: block ? 'DEVICE_BLOCKED' : 'DEVICE_UNBLOCKED' },
++    })
++    return { data }
++  } catch (error) {
++    return buildError(error)
++  }
++}
++
++export async function blockUserDeviceAction(input: UserDeviceIdInput) {
++  return changeDeviceBlockedState(input, true)
++}
++
++export async function unblockUserDeviceAction(input: UserDeviceIdInput) {
++  return changeDeviceBlockedState(input, false)
++}
+diff --git a/apps/web/src/services/user-device/database/index.ts b/apps/web/src/services/user-device/database/index.ts
+new file mode 100644
+index 0000000..6f3b079
+--- /dev/null
++++ b/apps/web/src/services/user-device/database/index.ts
+@@ -0,0 +1,2 @@
++export * from './user-device.queries'
++export * from './user-device.mutations'
+diff --git a/apps/web/src/services/user-device/database/user-device.mutations.ts b/apps/web/src/services/user-device/database/user-device.mutations.ts
+new file mode 100644
+index 0000000..632f7ed
+--- /dev/null
++++ b/apps/web/src/services/user-device/database/user-device.mutations.ts
+@@ -0,0 +1,21 @@
++import { prisma } from '@/lib/prisma'
++import type { DeviceInfo } from '../policy'
++
++/** Crée l'appareil à sa première connexion, sinon met à jour sa dernière apparition. */
++export async function upsertUserDevice(data: DeviceInfo & { userId: string; ipAddress: string | null }) {
++  const { userId, deviceId, deviceType, os, browser, ipAddress } = data
++  return prisma.userDevice.upsert({
++    where: { userId_deviceId: { userId, deviceId } },
++    create: { userId, deviceId, deviceType, os, browser, lastIpAddress: ipAddress },
++    update: { lastSeenAt: new Date(), lastIpAddress: ipAddress, deviceType, os, browser },
++    select: { id: true, revokedAt: true, firstSeenAt: true },
++  })
++}
++
++export async function setUserDeviceBlocked(deviceRowId: string, blocked: boolean) {
++  return prisma.userDevice.update({
++    where: { id: deviceRowId },
++    data: { revokedAt: blocked ? new Date() : null },
++    select: { id: true },
++  })
++}
+diff --git a/apps/web/src/services/user-device/database/user-device.queries.ts b/apps/web/src/services/user-device/database/user-device.queries.ts
+new file mode 100644
+index 0000000..0e43baf
+--- /dev/null
++++ b/apps/web/src/services/user-device/database/user-device.queries.ts
+@@ -0,0 +1,16 @@
++import { prisma } from '@/lib/prisma'
++
++export async function findUserDevice(userId: string, deviceId: string) {
++  return prisma.userDevice.findUnique({
++    where: { userId_deviceId: { userId, deviceId } },
++    select: { id: true, revokedAt: true },
++  })
++}
++
++/** Appareil d'un membre de l'école (null si l'appareil n'appartient pas à un de ses membres). */
++export async function findUserDeviceInSchool(deviceRowId: string, schoolId: string) {
++  return prisma.userDevice.findFirst({
++    where: { id: deviceRowId, user: { schools: { some: { schoolId } } } },
++    select: { id: true, userId: true, revokedAt: true },
++  })
++}
+diff --git a/apps/web/src/services/user-device/index.ts b/apps/web/src/services/user-device/index.ts
+new file mode 100644
+index 0000000..05fb20a
+--- /dev/null
++++ b/apps/web/src/services/user-device/index.ts
+@@ -0,0 +1,2 @@
++export * from './actions'
++export * from './types'
+diff --git a/apps/web/src/services/user-device/policy.ts b/apps/web/src/services/user-device/policy.ts
+new file mode 100644
+index 0000000..cf839b3
+--- /dev/null
++++ b/apps/web/src/services/user-device/policy.ts
+@@ -0,0 +1,67 @@
++// Identification d'un appareil à partir des en-têtes de la connexion (testable sans base de données).
++import { createHash } from 'node:crypto'
++
++export type DeviceKind = 'DESKTOP' | 'MOBILE' | 'TABLET' | 'UNKNOWN'
++
++export type DeviceInfo = {
++  deviceId: string
++  deviceType: DeviceKind
++  os: string | null
++  browser: string | null
++  app: string | null
++}
++
++type HeaderReader = { get(name: string): string | null }
++
++const SAFE = /[^\w .:\-+()/]/g
++const clean = (value: string | null | undefined, max: number) => {
++  const trimmed = (value ?? '').replace(SAFE, '').trim().slice(0, max)
++  return trimmed || null
++}
++
++export function parseOs(userAgent: string | null) {
++  if (!userAgent) return null
++  if (/windows/i.test(userAgent)) return 'Windows'
++  if (/android/i.test(userAgent)) return 'Android'
++  if (/iphone|ipad|ipod/i.test(userAgent)) return 'iOS'
++  if (/mac os x|macintosh/i.test(userAgent)) return 'macOS'
++  if (/linux|x11/i.test(userAgent)) return 'Linux'
++  return null
++}
++
++export function parseBrowser(userAgent: string | null) {
++  if (!userAgent) return null
++  if (/tauri/i.test(userAgent)) return 'Application'
++  if (/edg\//i.test(userAgent)) return 'Edge'
++  if (/firefox\//i.test(userAgent)) return 'Firefox'
++  if (/chrome\//i.test(userAgent)) return 'Chrome'
++  if (/safari\//i.test(userAgent)) return 'Safari'
++  return null
++}
++
++export function parseDeviceKind(userAgent: string | null): DeviceKind {
++  if (!userAgent) return 'UNKNOWN'
++  if (/ipad|tablet/i.test(userAgent)) return 'TABLET'
++  if (/mobi|iphone|android/i.test(userAgent)) return 'MOBILE'
++  return 'DESKTOP'
++}
++
++const KINDS: readonly DeviceKind[] = ['DESKTOP', 'MOBILE', 'TABLET', 'UNKNOWN']
++
++/**
++ * Les clients de l'école annoncent `x-device-id` (persistant sur l'appareil), `x-device-os`, `x-device-type`
++ * et `x-device-app`. Ces valeurs viennent du client : elles servent à repérer les appareils, pas à prouver
++ * quoi que ce soit. Sans identifiant, l'appareil est déduit de l'agent utilisateur.
++ */
++export function readDeviceInfo(headers: HeaderReader, userAgent: string | null): DeviceInfo {
++  const announced = clean(headers.get('x-device-id'), 64)
++  const fallback = `ua-${createHash('sha256').update(userAgent ?? 'unknown').digest('hex').slice(0, 16)}`
++  const kind = (headers.get('x-device-type') ?? '').toUpperCase() as DeviceKind
++  return {
++    deviceId: announced ?? fallback,
++    deviceType: KINDS.includes(kind) ? kind : parseDeviceKind(userAgent),
++    os: clean(headers.get('x-device-os'), 40) ?? parseOs(userAgent),
++    browser: parseBrowser(userAgent),
++    app: clean(headers.get('x-device-app'), 40),
++  }
++}
+diff --git a/apps/web/src/services/user-device/server.ts b/apps/web/src/services/user-device/server.ts
+new file mode 100644
+index 0000000..d7b9fb0
+--- /dev/null
++++ b/apps/web/src/services/user-device/server.ts
+@@ -0,0 +1,3 @@
++import 'server-only'
++
++export * from './database'
+diff --git a/apps/web/src/services/user-device/types.ts b/apps/web/src/services/user-device/types.ts
+new file mode 100644
+index 0000000..03af0d7
+--- /dev/null
++++ b/apps/web/src/services/user-device/types.ts
+@@ -0,0 +1 @@
++export type { DeviceInfo, DeviceKind } from './policy'
+diff --git a/apps/web/src/services/user-device/validation.ts b/apps/web/src/services/user-device/validation.ts
+new file mode 100644
+index 0000000..f037dc3
+--- /dev/null
++++ b/apps/web/src/services/user-device/validation.ts
+@@ -0,0 +1,4 @@
++import * as v from 'valibot'
++
++export const userDeviceIdSchema = v.object({ deviceId: v.pipe(v.string(), v.uuid('Identifiant invalide')) })
++export type UserDeviceIdInput = v.InferInput<typeof userDeviceIdSchema>
+diff --git a/apps/web/src/services/user-school/actions/index.ts b/apps/web/src/services/user-school/actions/index.ts
+new file mode 100644
+index 0000000..fdebf9d
+--- /dev/null
++++ b/apps/web/src/services/user-school/actions/index.ts
+@@ -0,0 +1 @@
++export * from './user-school.mutations'
+diff --git a/apps/web/src/services/user-school/actions/user-school.mutations.ts b/apps/web/src/services/user-school/actions/user-school.mutations.ts
+new file mode 100644
+index 0000000..8edec1f
+--- /dev/null
++++ b/apps/web/src/services/user-school/actions/user-school.mutations.ts
+@@ -0,0 +1,42 @@
++'use server'
++
++import * as v from 'valibot'
++import { authAccess } from '@/services/auth'
++import { logAuditAsync } from '@/services/audit-log/server'
++import { buildError } from '@/utils/server/error'
++import { blockMember, unblockMember } from '@/modules/member-access/manageAccess'
++import { memberIdSchema, type MemberIdInput } from '../validation'
++
++async function changeMemberBlockedState(input: MemberIdInput, block: boolean) {
++  const auth = await authAccess({ permission: { resource: 'USER', action: 'UPDATE' } })
++  if (!auth.data) return { error: auth.error }
++
++  const parsed = v.safeParse(memberIdSchema, input)
++  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
++
++  try {
++    const { userId } = parsed.output
++    const data = block
++      ? await blockMember(auth.data.user.id, auth.data.schoolId, userId)
++      : await unblockMember(auth.data.schoolId, userId)
++    logAuditAsync({
++      userId: auth.data.user.id,
++      schoolId: auth.data.schoolId,
++      action: 'UPDATE',
++      resource: 'USER',
++      resourceId: userId,
++      details: { event: block ? 'MEMBER_BLOCKED' : 'MEMBER_UNBLOCKED' },
++    })
++    return { data }
++  } catch (error) {
++    return buildError(error)
++  }
++}
++
++export async function blockMemberAction(input: MemberIdInput) {
++  return changeMemberBlockedState(input, true)
++}
++
++export async function unblockMemberAction(input: MemberIdInput) {
++  return changeMemberBlockedState(input, false)
++}
+diff --git a/apps/web/src/services/user-school/database/user-school.mutations.ts b/apps/web/src/services/user-school/database/user-school.mutations.ts
+index 82ef6e5..a5c1122 100644
+--- a/apps/web/src/services/user-school/database/user-school.mutations.ts
++++ b/apps/web/src/services/user-school/database/user-school.mutations.ts
+@@ -1,3 +1,4 @@
++import { prisma } from '@/lib/prisma'
+ import type { Prisma } from '@/generated/prisma/client'
+ 
+ type Membership = Pick<Prisma.UserSchoolUncheckedCreateInput, 'userId' | 'schoolId' | 'role' | 'isMain'>
+@@ -22,3 +23,12 @@ export async function deactivateUserSchool(
+     data: { status: 'INACTIVE' },
+   })
+ }
++
++/** Bloque (ACTIVE → SUSPENDED) ou débloque (SUSPENDED → ACTIVE) un membre ; les rôles retirés restent retirés. */
++export async function setMembershipsBlocked(schoolId: string, userId: string, blocked: boolean) {
++  const { count } = await prisma.userSchool.updateMany({
++    where: { schoolId, userId, status: blocked ? 'ACTIVE' : 'SUSPENDED' },
++    data: { status: blocked ? 'SUSPENDED' : 'ACTIVE' },
++  })
++  return count
++}
+diff --git a/apps/web/src/services/user-school/database/user-school.queries.ts b/apps/web/src/services/user-school/database/user-school.queries.ts
+index e33dca1..dd0addf 100644
+--- a/apps/web/src/services/user-school/database/user-school.queries.ts
++++ b/apps/web/src/services/user-school/database/user-school.queries.ts
+@@ -95,3 +95,27 @@ export async function getActiveSchoolPersonnel(schoolId: string) {
+       ),
+     )
+ }
++
++/** Rôles d'un utilisateur dans l'école, quel que soit leur statut (pour savoir sur qui l'on agit). */
++export async function getUserRolesInSchool(schoolId: string, userId: string) {
++  const rows = await prisma.userSchool.findMany({ where: { schoolId, userId }, select: { role: true } })
++  return rows.map((row) => row.role)
++}
++
++/** Membres actifs ou bloqués de l'école (les retirés n'apparaissent plus). */
++export async function getSchoolMemberships(schoolId: string) {
++  return prisma.userSchool.findMany({
++    where: { schoolId, status: { in: ['ACTIVE', 'SUSPENDED'] } },
++    select: {
++      role: true,
++      status: true,
++      user: { select: { id: true, firstName: true, lastName: true, email: true, mustChangePassword: true } },
++    },
++  })
++}
++
++/** Statuts de toutes les appartenances d'un utilisateur (garde à la connexion). */
++export async function getUserMembershipStatuses(userId: string) {
++  const rows = await prisma.userSchool.findMany({ where: { userId }, select: { status: true } })
++  return rows.map((row) => row.status)
++}
+diff --git a/apps/web/src/services/user-school/index.ts b/apps/web/src/services/user-school/index.ts
+new file mode 100644
+index 0000000..9fef387
+--- /dev/null
++++ b/apps/web/src/services/user-school/index.ts
+@@ -0,0 +1 @@
++export * from './actions'
+diff --git a/apps/web/src/services/user-school/validation.ts b/apps/web/src/services/user-school/validation.ts
+new file mode 100644
+index 0000000..b1ebc12
+--- /dev/null
++++ b/apps/web/src/services/user-school/validation.ts
+@@ -0,0 +1,4 @@
++import * as v from 'valibot'
++
++export const memberIdSchema = v.object({ userId: v.pipe(v.string(), v.uuid('Identifiant invalide')) })
++export type MemberIdInput = v.InferInput<typeof memberIdSchema>
+diff --git a/apps/web/src/services/user-session/CLAUDE.md b/apps/web/src/services/user-session/CLAUDE.md
+new file mode 100644
+index 0000000..423b819
+--- /dev/null
++++ b/apps/web/src/services/user-session/CLAUDE.md
+@@ -0,0 +1,27 @@
++# UserSession (user-session)
++
++Service du modèle `UserSession` : historique des connexions, une ligne par session ouverte — norme : skills/service-module-pattern/SKILL.md.
++
++## Règles propres au service
++- Le suivi est écrit côté serveur par le hook Better Auth `session.create.after` (`modules/login-tracking/recordLogin.ts`) : aucune connexion n'échappe à l'école, quel que soit le client. Si l'écriture échoue, la session créée est retirée (pas de connexion sans trace).
++- Une connexion est visible par une école si `schoolId` est cette école, ou si elle n'est pas encore rattachée (`null`) et que l'utilisateur est membre. Le rattachement se fait au choix de l'école (`/api/session/active-school`).
++- État calculé à la lecture : `REVOKED` (coupée par l'école ou par un changement de mot de passe, avec motif), `ACTIVE` (session d'authentification encore valide), sinon `ENDED` (déconnexion, expiration).
++- Type : `FIRST_LOGIN` (première connexion du compte), `NEW_DEVICE` (première connexion sur cet appareil), `LOGIN`.
++- Lectures non cachées (suivi en direct). Aucun secret n'est stocké : ni mot de passe, ni jeton.
++- ⚠ `lastActivityAt` n'est mis à jour qu'au choix de l'école, pas à chaque appel.
++
++## Fichiers
++
++| Fichier | Rôle |
++|---------|------|
++| `actions/index.ts` | Barrel exports des actions |
++| `actions/user-session.mutations.ts` | Écritures serveur (Validation + AuthGuard) |
++| `actions/user-session.queries.ts` | Lectures serveur exposées au frontend |
++| `database/index.ts` | Barrel interne (non exporté) |
++| `database/user-session.mutations.ts` | Requêtes Prisma (tryConstraint + invalidateEvent) |
++| `database/user-session.queries.ts` | Requêtes Prisma (lectures avec cache) |
++| `index.ts` | Point d'entrée du service (export actions + types) |
++| `policy.ts` | Règles d'autorisation métier |
++| `server.ts` | Fichier interne |
++| `types.ts` | DTOs et types du domaine |
++| `validation.ts` | Schémas Valibot |
+diff --git a/apps/web/src/services/user-session/actions/index.ts b/apps/web/src/services/user-session/actions/index.ts
+new file mode 100644
+index 0000000..ac3af70
+--- /dev/null
++++ b/apps/web/src/services/user-session/actions/index.ts
+@@ -0,0 +1,2 @@
++export * from './user-session.queries'
++export * from './user-session.mutations'
+diff --git a/apps/web/src/services/user-session/actions/user-session.mutations.ts b/apps/web/src/services/user-session/actions/user-session.mutations.ts
+new file mode 100644
+index 0000000..7b29c8b
+--- /dev/null
++++ b/apps/web/src/services/user-session/actions/user-session.mutations.ts
+@@ -0,0 +1,31 @@
++'use server'
++
++import * as v from 'valibot'
++import { authAccess } from '@/services/auth'
++import { logAuditAsync } from '@/services/audit-log/server'
++import { buildError } from '@/utils/server/error'
++import { revokeSession } from '@/modules/member-access/manageAccess'
++import { userSessionIdSchema, type UserSessionIdInput } from '../validation'
++
++export async function revokeUserSessionAction(input: UserSessionIdInput) {
++  const auth = await authAccess({ permission: { resource: 'USER', action: 'UPDATE' } })
++  if (!auth.data) return { error: auth.error }
++
++  const parsed = v.safeParse(userSessionIdSchema, input)
++  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
++
++  try {
++    const data = await revokeSession(auth.data.user.id, auth.data.schoolId, parsed.output.sessionId)
++    logAuditAsync({
++      userId: auth.data.user.id,
++      schoolId: auth.data.schoolId,
++      action: 'UPDATE',
++      resource: 'USER_SESSION',
++      resourceId: data.id,
++      details: { event: 'SESSION_REVOKED' },
++    })
++    return { data }
++  } catch (error) {
++    return buildError(error)
++  }
++}
+diff --git a/apps/web/src/services/user-session/actions/user-session.queries.ts b/apps/web/src/services/user-session/actions/user-session.queries.ts
+new file mode 100644
+index 0000000..301aeb0
+--- /dev/null
++++ b/apps/web/src/services/user-session/actions/user-session.queries.ts
+@@ -0,0 +1,26 @@
++'use server'
++
++import { authAccess } from '@/services/auth'
++import { buildError } from '@/utils/server/error'
++import { getAccountActivity, getRecentLogins } from '@/modules/login-tracking/readActivity'
++
++// Pas de cache : le suivi des connexions doit refléter l'instant.
++export async function getRecentLoginsAction() {
++  const auth = await authAccess({ permission: { resource: 'USER', action: 'READ' } })
++  if (!auth.data) return { error: auth.error }
++  try {
++    return { data: await getRecentLogins(auth.data.schoolId) }
++  } catch (error) {
++    return buildError(error)
++  }
++}
++
++export async function getAccountActivityAction() {
++  const auth = await authAccess({ permission: { resource: 'USER', action: 'READ' } })
++  if (!auth.data) return { error: auth.error }
++  try {
++    return { data: await getAccountActivity(auth.data.schoolId) }
++  } catch (error) {
++    return buildError(error)
++  }
++}
+diff --git a/apps/web/src/services/user-session/database/index.ts b/apps/web/src/services/user-session/database/index.ts
+new file mode 100644
+index 0000000..ac3af70
+--- /dev/null
++++ b/apps/web/src/services/user-session/database/index.ts
+@@ -0,0 +1,2 @@
++export * from './user-session.queries'
++export * from './user-session.mutations'
+diff --git a/apps/web/src/services/user-session/database/user-session.mutations.ts b/apps/web/src/services/user-session/database/user-session.mutations.ts
+new file mode 100644
+index 0000000..681d284
+--- /dev/null
++++ b/apps/web/src/services/user-session/database/user-session.mutations.ts
+@@ -0,0 +1,29 @@
++import { prisma } from '@/lib/prisma'
++
++export async function createUserSession(data: {
++  userId: string
++  deviceId: string
++  ipAddress: string | null
++  userAgent: string | null
++  authSessionId: string
++  expiresAt: Date | null
++}) {
++  return prisma.userSession.create({ data, select: { id: true } })
++}
++
++/** Rattache la connexion à l'école choisie (appelé quand l'utilisateur sélectionne son école). */
++export async function attachUserSessionToSchool(authSessionId: string, userId: string, schoolId: string) {
++  await prisma.userSession.updateMany({
++    where: { authSessionId, userId },
++    data: { schoolId, lastActivityAt: new Date() },
++  })
++}
++
++/** Marque comme coupées par l'école les connexions dont la session d'authentification vient d'être supprimée. */
++export async function markUserSessionsRevoked(authSessionIds: string[], reason: 'ADMIN_REVOKED' | 'PASSWORD_CHANGE') {
++  if (authSessionIds.length === 0) return
++  await prisma.userSession.updateMany({
++    where: { authSessionId: { in: authSessionIds }, revokedAt: null },
++    data: { status: 'REVOKED', revokedAt: new Date(), revokedReason: reason },
++  })
++}
+diff --git a/apps/web/src/services/user-session/database/user-session.queries.ts b/apps/web/src/services/user-session/database/user-session.queries.ts
+new file mode 100644
+index 0000000..5c17d29
+--- /dev/null
++++ b/apps/web/src/services/user-session/database/user-session.queries.ts
+@@ -0,0 +1,95 @@
++import { prisma } from '@/lib/prisma'
++
++// Visible par l'école : connexions faites sur elle, ou pas encore rattachées à une école pour un de ses membres.
++const inSchool = (schoolId: string) => ({
++  OR: [{ schoolId }, { schoolId: null, user: { schools: { some: { schoolId } } } }],
++})
++
++export async function getSchoolUserSessions(schoolId: string, limit: number) {
++  return prisma.userSession.findMany({
++    where: inSchool(schoolId),
++    orderBy: { createdAt: 'desc' },
++    take: limit,
++    select: {
++      id: true,
++      userId: true,
++      ipAddress: true,
++      userAgent: true,
++      authSessionId: true,
++      createdAt: true,
++      lastActivityAt: true,
++      revokedAt: true,
++      revokedReason: true,
++      user: {
++        select: {
++          firstName: true,
++          lastName: true,
++          email: true,
++          schools: { where: { schoolId }, select: { role: true, status: true } },
++        },
++      },
++      device: {
++        select: {
++          id: true,
++          label: true,
++          deviceType: true,
++          os: true,
++          browser: true,
++          firstSeenAt: true,
++          lastSeenAt: true,
++          lastIpAddress: true,
++          revokedAt: true,
++        },
++      },
++    },
++  })
++}
++
++/** Première connexion de chaque utilisateur, toutes écoles confondues. */
++export async function getFirstLoginTimes(userIds: string[]) {
++  if (userIds.length === 0) return new Map<string, Date>()
++  const rows = await prisma.userSession.groupBy({
++    by: ['userId'],
++    where: { userId: { in: userIds } },
++    _min: { createdAt: true },
++  })
++  return new Map(rows.flatMap((row) => (row._min.createdAt ? [[row.userId, row._min.createdAt] as const] : [])))
++}
++
++/** Première connexion sur chaque appareil (clé : id de l'appareil). */
++export async function getFirstLoginTimesByDevice(deviceRowIds: string[]) {
++  if (deviceRowIds.length === 0) return new Map<string, Date>()
++  const rows = await prisma.userSession.groupBy({
++    by: ['deviceId'],
++    where: { deviceId: { in: deviceRowIds } },
++    _min: { createdAt: true },
++  })
++  return new Map(rows.flatMap((row) => (row._min.createdAt ? [[row.deviceId, row._min.createdAt] as const] : [])))
++}
++
++export async function getLoginStatsByUser(userIds: string[], schoolId: string) {
++  if (userIds.length === 0) return new Map<string, { first: Date | null; last: Date | null; count: number }>()
++  const rows = await prisma.userSession.groupBy({
++    by: ['userId'],
++    where: { userId: { in: userIds }, ...inSchool(schoolId) },
++    _min: { createdAt: true },
++    _max: { createdAt: true },
++    _count: { _all: true },
++  })
++  return new Map(rows.map((row) => [row.userId, { first: row._min.createdAt, last: row._max.createdAt, count: row._count._all }]))
++}
++
++export async function findUserSessionInSchool(id: string, schoolId: string) {
++  return prisma.userSession.findFirst({
++    where: { id, ...inSchool(schoolId) },
++    select: { id: true, userId: true, authSessionId: true, revokedAt: true },
++  })
++}
++
++export async function getOpenAuthSessionIdsOfDevice(deviceRowId: string) {
++  const rows = await prisma.userSession.findMany({
++    where: { deviceId: deviceRowId, revokedAt: null, authSessionId: { not: null } },
++    select: { authSessionId: true },
++  })
++  return rows.flatMap((row) => (row.authSessionId ? [row.authSessionId] : []))
++}
+diff --git a/apps/web/src/services/user-session/index.ts b/apps/web/src/services/user-session/index.ts
+new file mode 100644
+index 0000000..05fb20a
+--- /dev/null
++++ b/apps/web/src/services/user-session/index.ts
+@@ -0,0 +1,2 @@
++export * from './actions'
++export * from './types'
+diff --git a/apps/web/src/services/user-session/policy.ts b/apps/web/src/services/user-session/policy.ts
+new file mode 100644
+index 0000000..dd3a21b
+--- /dev/null
++++ b/apps/web/src/services/user-session/policy.ts
+@@ -0,0 +1,21 @@
++// Lecture d'une connexion par l'école (règles pures, testables sans base de données).
++
++export type LoginKind = 'FIRST_LOGIN' | 'NEW_DEVICE' | 'LOGIN'
++export type SessionState = 'ACTIVE' | 'ENDED' | 'REVOKED'
++
++/** Première connexion du compte, première sur cet appareil (nouvel appareil), ou connexion ordinaire. */
++export function classifyLogin(input: { isFirstLoginOfUser: boolean; isFirstOnDevice: boolean }): LoginKind {
++  if (input.isFirstLoginOfUser) return 'FIRST_LOGIN'
++  if (input.isFirstOnDevice) return 'NEW_DEVICE'
++  return 'LOGIN'
++}
++
++/**
++ * REVOKED : coupée par l'école. Sinon ACTIVE tant que la session d'authentification existe et n'a pas
++ * expiré ; une déconnexion, une expiration ou un changement de mot de passe la rend ENDED.
++ */
++export function resolveSessionState(input: { revokedAt: Date | null; authSessionExpiresAt: Date | null; now: Date }): SessionState {
++  if (input.revokedAt) return 'REVOKED'
++  if (input.authSessionExpiresAt && input.authSessionExpiresAt > input.now) return 'ACTIVE'
++  return 'ENDED'
++}
+diff --git a/apps/web/src/services/user-session/server.ts b/apps/web/src/services/user-session/server.ts
+new file mode 100644
+index 0000000..d7b9fb0
+--- /dev/null
++++ b/apps/web/src/services/user-session/server.ts
+@@ -0,0 +1,3 @@
++import 'server-only'
++
++export * from './database'
+diff --git a/apps/web/src/services/user-session/types.ts b/apps/web/src/services/user-session/types.ts
+new file mode 100644
+index 0000000..0fc9dce
+--- /dev/null
++++ b/apps/web/src/services/user-session/types.ts
+@@ -0,0 +1 @@
++export type { LoginKind, SessionState } from './policy'
+diff --git a/apps/web/src/services/user-session/validation.ts b/apps/web/src/services/user-session/validation.ts
+new file mode 100644
+index 0000000..eccd307
+--- /dev/null
++++ b/apps/web/src/services/user-session/validation.ts
+@@ -0,0 +1,4 @@
++import * as v from 'valibot'
++
++export const userSessionIdSchema = v.object({ sessionId: v.pipe(v.string(), v.uuid('Identifiant invalide')) })
++export type UserSessionIdInput = v.InferInput<typeof userSessionIdSchema>
+diff --git a/apps/web/src/services/user/database/user.mutations.ts b/apps/web/src/services/user/database/user.mutations.ts
+index f6e88f9..cb62610 100644
+--- a/apps/web/src/services/user/database/user.mutations.ts
++++ b/apps/web/src/services/user/database/user.mutations.ts
+@@ -4,3 +4,7 @@ import { prisma } from '@/lib/prisma'
+ export async function deleteJustCreatedUser(userId: string) {
+   await prisma.user.delete({ where: { id: userId }, select: { id: true } })
+ }
++
++export async function setMustChangePassword(userId: string, mustChangePassword: boolean) {
++  await prisma.user.update({ where: { id: userId }, data: { mustChangePassword }, select: { id: true } })
++}
+diff --git a/apps/web/src/services/user/policy.ts b/apps/web/src/services/user/policy.ts
+new file mode 100644
+index 0000000..e6bc1d5
+--- /dev/null
++++ b/apps/web/src/services/user/policy.ts
+@@ -0,0 +1,19 @@
++// Règles pures sur les mots de passe (testables sans base de données).
++
++export const PASSWORD_MIN_LENGTH = 8
++export const PASSWORD_MAX_LENGTH = 128
++
++/** Message d'erreur, ou null si le mot de passe est acceptable. */
++export function validatePasswordShape(password: string) {
++  if (password.length < PASSWORD_MIN_LENGTH) return `Le mot de passe doit contenir au moins ${PASSWORD_MIN_LENGTH} caractères`
++  if (password.length > PASSWORD_MAX_LENGTH) return `Le mot de passe ne peut pas dépasser ${PASSWORD_MAX_LENGTH} caractères`
++  return null
++}
++
++/** Le nouveau mot de passe doit réellement remplacer l'ancien (provisoire ou fixé par l'école). */
++export function validatePasswordChange(currentPassword: string, newPassword: string) {
++  const shape = validatePasswordShape(newPassword)
++  if (shape) return shape
++  if (newPassword === currentPassword) return 'Le nouveau mot de passe doit être différent de l’actuel'
++  return null
++}
+diff --git a/apps/web/tests/loginTracking.test.ts b/apps/web/tests/loginTracking.test.ts
+new file mode 100644
+index 0000000..a4daf29
+--- /dev/null
++++ b/apps/web/tests/loginTracking.test.ts
+@@ -0,0 +1,57 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { validatePasswordChange, validatePasswordShape } from '../src/services/user/policy.ts'
++import { parseBrowser, parseDeviceKind, parseOs, readDeviceInfo } from '../src/services/user-device/policy.ts'
++import { classifyLogin, resolveSessionState } from '../src/services/user-session/policy.ts'
++
++const headers = (values: Record<string, string>) => ({ get: (name: string) => values[name.toLowerCase()] ?? null })
++
++test('mot de passe : longueur et différence avec l’actuel', () => {
++  assert.equal(validatePasswordShape('12345678'), null)
++  assert.match(validatePasswordShape('1234567') ?? '', /au moins 8/)
++  assert.match(validatePasswordShape('x'.repeat(129)) ?? '', /dépasser 128/)
++  assert.equal(validatePasswordChange('ancien-mdp', 'nouveau-mdp'), null)
++  assert.match(validatePasswordChange('meme-mdp-1', 'meme-mdp-1') ?? '', /différent/)
++  assert.match(validatePasswordChange('ancien-mdp', 'court') ?? '', /au moins 8/)
++})
++
++test('appareil : identifiant annoncé, valeurs nettoyées', () => {
++  const info = readDeviceInfo(headers({ 'x-device-id': 'abc-123', 'x-device-os': 'Windows 11', 'x-device-type': 'desktop', 'x-device-app': 'École<script>' }), 'Mozilla/5.0')
++  assert.equal(info.deviceId, 'abc-123')
++  assert.equal(info.deviceType, 'DESKTOP')
++  assert.equal(info.os, 'Windows 11')
++  assert.equal(info.app, 'colescript') // caractères hors liste retirés
++})
++
++test('appareil : sans identifiant, déduit de l’agent utilisateur (stable)', () => {
++  const ua = 'Mozilla/5.0 (Linux; Android 14) Mobile Chrome/120'
++  const a = readDeviceInfo(headers({}), ua)
++  assert.match(a.deviceId, /^ua-[0-9a-f]{16}$/)
++  assert.equal(a.deviceId, readDeviceInfo(headers({}), ua).deviceId)
++  assert.notEqual(a.deviceId, readDeviceInfo(headers({}), 'autre').deviceId)
++  assert.equal(a.deviceType, 'MOBILE')
++  assert.equal(a.os, 'Android')
++  assert.equal(parseBrowser(ua), 'Chrome')
++})
++
++test('agent utilisateur : systèmes et types', () => {
++  assert.equal(parseOs('Mozilla/5.0 (Windows NT 10.0) Edg/120'), 'Windows')
++  assert.equal(parseBrowser('Mozilla/5.0 (Windows NT 10.0) Edg/120'), 'Edge')
++  assert.equal(parseDeviceKind('Mozilla/5.0 (iPad; CPU OS 17)'), 'TABLET')
++  assert.equal(parseDeviceKind(null), 'UNKNOWN')
++})
++
++test('connexion : première, nouvel appareil, ordinaire', () => {
++  assert.equal(classifyLogin({ isFirstLoginOfUser: true, isFirstOnDevice: true }), 'FIRST_LOGIN')
++  assert.equal(classifyLogin({ isFirstLoginOfUser: false, isFirstOnDevice: true }), 'NEW_DEVICE')
++  assert.equal(classifyLogin({ isFirstLoginOfUser: false, isFirstOnDevice: false }), 'LOGIN')
++})
++
++test('état de session : révoquée, active, terminée', () => {
++  const now = new Date('2026-12-15T08:00:00Z')
++  const future = new Date('2026-12-16T08:00:00Z')
++  assert.equal(resolveSessionState({ revokedAt: now, authSessionExpiresAt: future, now }), 'REVOKED')
++  assert.equal(resolveSessionState({ revokedAt: null, authSessionExpiresAt: future, now }), 'ACTIVE')
++  assert.equal(resolveSessionState({ revokedAt: null, authSessionExpiresAt: null, now }), 'ENDED')
++  assert.equal(resolveSessionState({ revokedAt: null, authSessionExpiresAt: new Date('2026-12-14T08:00:00Z'), now }), 'ENDED')
++})
+diff --git a/docs/auth-onboarding.md b/docs/auth-onboarding.md
+index 762bcfa..acab821 100644
+--- a/docs/auth-onboarding.md
++++ b/docs/auth-onboarding.md
+@@ -36,3 +36,12 @@ qui ne sont pas hébergés sur Vercel.
+   de créer un compte avec le courriel prévu par l'invitation.
+ - `/members/invite` crée un lien à copier ou partager; aucun courriel n'est
+   envoyé tant qu'un canal email n'est pas configuré.
++
++## Comptes créés par l'école : mot de passe, première connexion, suivi (étape 13)
++
++- **Création directe d'un enseignant** (`createTeacherAction`) : `passwordMode` `GENERATED` (aléatoire, rendu une fois) ou `FIXED` (défini par l'école, jamais renvoyé). Dans les deux cas `User.mustChangePassword = true`.
++- **Changement obligatoire** : tant que le drapeau est levé, `authAccess` (RPC, synchro) et le choix de l'école (`/api/session/active-school`) répondent 403 « Changement de mot de passe requis ». Seule `POST /api/session/change-password` lève le drapeau : mot de passe actuel exigé, nouveau mot de passe différent (8 à 128 caractères), et **toutes les autres sessions du compte sont fermées** (le mot de passe provisoire a pu servir ailleurs). Clients : `ChangePasswordScreen` (applications Tauri), page `/change-password` (web).
++- **Suivi des connexions, côté serveur** : les hooks Better Auth `session.create.before/after` (`lib/auth.ts`) refusent la connexion d'un compte ou d'un appareil bloqué (403 + message), puis écrivent `UserDevice` + `UserSession` (appareil, IP, agent utilisateur). Si l'écriture échoue, la session est retirée. Le client annonce l'appareil par `x-device-*` ; sans ces en-têtes l'appareil est déduit de l'agent utilisateur.
++- **Leviers de l'école** (droit `USER`) : voir les comptes et connexions (`getAccountActivityAction`, `getRecentLoginsAction`), couper une session (`revokeUserSessionAction`), bloquer/débloquer un appareil (`blockUserDeviceAction`, `unblockUserDeviceAction`), bloquer/débloquer un compte (`blockMemberAction`, `unblockMemberAction` : `UserSchool` `SUSPENDED` + sessions de l'école coupées). Garde-fous : pas d'action sur son propre compte ; les comptes ADMIN/DIRECTOR ne se bloquent pas depuis cet écran. Chaque action est journalisée dans `AuditLog` (`details.event`).
++- Non couvert : tentatives de connexion échouées, verrouillage après essais, réinitialisation du mot de passe par l'école, réglage d'école pour imposer un mode par défaut.
++
+diff --git a/docs/passasion.md b/docs/passasion.md
+index 5e388c1..c56ae55 100644
+--- a/docs/passasion.md
++++ b/docs/passasion.md
+@@ -34,7 +34,7 @@ Point de sauvegarde : à coller en début de nouvelle session, **à mettre à jo
+ - **Découverte du hub** : balise UDP (reprise d'`attendancy`). La balise ne donne accès à rien : le jeton Better Auth reste obligatoire. Adresse du hub = adresse source du datagramme.
+ 
+ ## 5. État du code
+-Les étapes 1 à 10 sont appliquées et validées par le propriétaire. L'étape 11 (`teacher-app-step11`) est validée. L'étape 12 (`school-people-timetable-step12`, enseignants et emploi du temps dans l'application école) est livrée en patch, à valider.
++Les étapes 1 à 10 sont appliquées et validées par le propriétaire. L'étape 11 (`teacher-app-step11`) est validée. L'étape 12 (`school-people-timetable-step12`) est validée. L'étape 13 (`access-tracking-step13`, mot de passe à choisir et suivi des connexions) est livrée en patch, à valider.
+ 
+ Structure actuelle :
+ 
+@@ -88,12 +88,19 @@ Fait et vérifié :
+   - Interface : `Shell` (Classes, Enseignants, Emploi du temps), `TeachersScreen`, `TimetableScreen`, hook `useApiData` ; `Page` accepte `wide`.
+   - Vérifié : `tsc` vert (web, desktop, teacher), `vite build`, `test:rpc`, `test:timetable-rules` (6), et un scénario de bout en bout sur hub PGlite (`next dev`) : 32 contrôles (création, doublons, conflits, droits, isolation entre écoles, retrait, accès coupé) et 5 créations simultanées identiques → 1 seule acceptée. La feuille d'appel (`/api/sync/roster`) d'un enseignant créé par ces écrans contient ses créneaux, sans `seed:demo`. **Non vérifié** : écrans ouverts dans une fenêtre Tauri, verrou sur un vrai Postgres, Windows.
+ 
++- **Étape 13 (`access-tracking-step13`, patch livré)** : mots de passe des comptes créés par l'école et suivi des connexions.
++  - Création d'enseignant : mode `GENERATED` (aléatoire) ou `FIXED` (défini par l'école). Dans les deux cas `User.mustChangePassword` (migration `20261215000000_must_change_password`), levé uniquement par `POST /api/session/change-password` (mot de passe actuel, nouveau différent, autres sessions fermées). Tant que le drapeau est levé : 403 sur `authAccess`, la synchro et le choix de l'école. Écran `ChangePasswordScreen` (packages/client, donc application école ET enseignant) et page web `/change-password`.
++  - Suivi côté serveur : hooks Better Auth `session.create.before/after` → refus des comptes/appareils bloqués, écriture de `UserDevice` + `UserSession` (échec d'écriture = session retirée). Services `user-session`, `user-device` ; modules `login-tracking`, `member-access`. Le client annonce l'appareil (`x-device-id/os/type/app`, `packages/client/src/device.ts`).
++  - Application école : écran **Accès** (comptes avec première/dernière connexion et mot de passe à changer ; connexions récentes avec détails ; déconnecter une session, bloquer un appareil, bloquer un compte). 7 actions RPC de plus (59 au total). Présentation extraite en fonctions pures testées (`apps/desktop/src/lib/accessView.ts`).
++  - Vérifié : `tsc` vert (web, desktop, teacher, client), tests unitaires (`test:login-tracking` 6, desktop 5, client 10, `test:rpc` 7, `test:timetable-rules` 6), scénario de bout en bout sur hub PGlite (`next dev`) : 51 contrôles (modes de mot de passe, changement forcé sur RPC/synchro/choix d'école, première connexion / nouvel appareil, révocation, blocage d'appareil et de compte, isolation entre écoles), rejoué aussi sur un hub dont la base préexistait sans la migration. Pages web `/login` et `/change-password` répondent 200. **Non vérifié** : écrans dans une fenêtre Tauri, formulaire `/change-password` dans un navigateur, Postgres réel, Windows, `vite build` et `next build` (polices Google bloquées dans le bac à sable).
++
+ ## 6. Pièges et limites connus
+ - L'application enseignant garde l'adresse IP du hub : si elle change, il faut se déconnecter (en ligne) puis rechoisir le serveur.
+ - `apps/desktop/dist/` est toujours commité (à retirer du suivi git).
+ - La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).
+ - Classes, matières et salles ne se créent toujours que dans l'interface web du serveur (`/structure`) : l'application école ne sait pas les créer.
+-- Enseignants : pas de modification du nom ou du courriel, pas d'habilitations (`TeacherSubject`), pas de changement de mot de passe forcé à la première connexion.
++- Enseignants : pas de modification du nom ou du courriel, pas d'habilitations (`TeacherSubject`).
++- Suivi des connexions : l'identifiant d'appareil vient du client (repérage, pas preuve) ; l'IP dépend de ce que le serveur reçoit (127.0.0.1 en local, absente derrière certains proxys) ; `lastActivityAt` n'est mis à jour qu'au choix de l'école ; les tentatives échouées ne sont pas tracées ; pas de réinitialisation de mot de passe par l'école.
+ - **PGlite (une seule connexion)** : dans un `prisma.$transaction`, ne jamais appeler `prisma` hors de `tx` (ni un autre service) ; la requête attend la fin de la transaction et bloque jusqu'au délai de 5 s. Faire ces contrôles avant la transaction.
+ - Le verrou consultatif de l'emploi du temps n'est testé que sur PGlite.
+ - Seule la date du jour est appelable ; les effectifs doivent avoir été chargés en ligne auparavant.
+@@ -115,7 +122,7 @@ Fait et vérifié :
+ - Balise UDP : non testée sur de vrais appareils (point d'accès Android, Windows, pare-feu Windows qui peut bloquer l'écoute UDP).
+ 
+ ## 7. Prochaines étapes
+-1. **Valider l'étape 12 chez le propriétaire** (ouvrir les écrans dans Tauri).
++1. **Valider l'étape 13 chez le propriétaire** (écrans Enseignants et Accès dans Tauri, première connexion avec changement de mot de passe sur l'application enseignant).
+ 2. **Lot 2, suite** : tuteurs (`guardian`, `guardian-student`), habilitations `teacher-subject`, professeur principal ; écrans de structure (classes, matières, salles) dans l'application école.
+ 3. **Application enseignant** : retrouver le hub par son identifiant quand son IP change ; chiffrement de la base locale.
+ 4. **Synchro, suite** : journal `seq` et pull par curseur, notes hors ligne, repli hub → cloud, tests de conflits.
+diff --git a/docs/progression.md b/docs/progression.md
+index d478cb9..e3d2f8e 100644
+--- a/docs/progression.md
++++ b/docs/progression.md
+@@ -6,6 +6,7 @@
+ - **Fait** : service `academic-year` + page `/academic-years`
+ - **Fait** : moteur de synchro d'appel (`attendance-sync`, `/api/sync/attendance`, `/api/sync/roster`) — sans écran
+ - **Fait** : services `student` et `enrollment` + gestion des élèves et affectation/changement/retrait de classe depuis `/students`
++- **Fait** : suivi des connexions et blocage (services `user-session`, `user-device`, écran Accès) + mot de passe à changer à la première connexion
+ - **Fait** : services `teacher` et `timetable-slot` complets (création directe d'enseignant, emploi du temps avec contrôle des chevauchements) + écrans Enseignants et Emploi du temps dans `apps/desktop`
+ - **Fait (couche DB seulement, sans actions ni cache)** : `attendance`, `invitation`, `user-function`
+ - **Fait** : Étape 0 (contraintes DB, gabarit de service, granularité un modèle = un service, `seed:demo`)
+diff --git a/docs/techs/desktop.md b/docs/techs/desktop.md
+index 5dd7bb7..14f3efb 100644
+--- a/docs/techs/desktop.md
++++ b/docs/techs/desktop.md
+@@ -12,7 +12,7 @@ Aucun accès Prisma : elles parlent à un hub (LAN) ou au cloud.
+ 
+ ## Écrans de l'application école
+ 
+-`Shell` (navigation) puis `ClassroomsScreen`, `TeachersScreen` (création avec mot de passe provisoire affiché une fois, retrait), `TimetableScreen` (créneaux par classe, conflits signalés par le serveur). Données via `useApiData`.
++`Shell` (navigation) puis `ClassroomsScreen`, `TeachersScreen` (création avec mot de passe généré — affiché une fois — ou défini par l'école ; retrait), `TimetableScreen` (créneaux par classe, conflits signalés par le serveur), `AccessScreen` (comptes : première/dernière connexion, mot de passe à changer, blocage ; connexions récentes avec détails — heure exacte, appareil, IP, agent utilisateur — déconnexion d'une session, blocage d'appareil ; rafraîchi toutes les 20 s). Données via `useApiData`.
+ 
+ ## Session
+ 
+diff --git a/docs/techs/rpc.md b/docs/techs/rpc.md
+index 0a37162..8650af1 100644
+--- a/docs/techs/rpc.md
++++ b/docs/techs/rpc.md
+@@ -4,7 +4,7 @@ Les clients n'importent ni Prisma ni les server actions : ils appellent `POST /a
+ 
+ | Fichier | Rôle |
+ |---|---|
+-| `apps/web/src/lib/rpc/actions.ts` | Allowlist `ACTIONS` (52 actions) ; absente = 404 |
++| `apps/web/src/lib/rpc/actions.ts` | Allowlist `ACTIONS` (59 actions) ; absente = 404 |
+ | `apps/web/src/lib/rpc/handle.ts` | Transport pur : 404/401/400/500, CORS (origines Tauri + `RPC_ALLOWED_ORIGINS`) |
+ | `apps/web/src/lib/rpc/contract.ts` | Type `ApiClient` dérivé des signatures serveur |
+ | `apps/web/src/app/api/rpc/[action]/route.ts` | Route Next ; session Better Auth (Bearer déjà activé) |
+diff --git a/packages/client/src/auth.ts b/packages/client/src/auth.ts
+index 2d9d215..26ce895 100644
+--- a/packages/client/src/auth.ts
++++ b/packages/client/src/auth.ts
+@@ -1,3 +1,4 @@
++import { deviceHeaders } from './device.ts'
+ import { httpFetch } from './http.ts'
+ 
+ type Result<T> = { data: T } | { error: string }
+@@ -6,19 +7,48 @@ export type School = { id: string; name: string }
+ const json = { 'Content-Type': 'application/json' }
+ 
+ export type SignedInAccount = { token: string; userId: string }
++export type SignIn = SignedInAccount & { mustChangePassword: boolean }
+ 
+-/** Connexion Better Auth : le jeton Bearer est renvoyé dans l'en-tête `set-auth-token`. */
+-export async function signIn(hubUrl: string, email: string, password: string): Promise<Result<SignedInAccount>> {
++/**
++ * Connexion Better Auth : le jeton Bearer est renvoyé dans l'en-tête `set-auth-token`. L'appareil est annoncé
++ * (en-têtes `x-device-*`) ; un refus de l'école (compte ou appareil bloqué) arrive en 403 avec son message.
++ */
++export async function signIn(hubUrl: string, email: string, password: string, app: string): Promise<Result<SignIn>> {
+   try {
+     const res = await httpFetch(`${hubUrl}/api/auth/sign-in/email`, {
+       method: 'POST',
+-      headers: json,
++      headers: { ...json, ...deviceHeaders(app) },
+       body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+     })
++    if (res.status === 403) {
++      const body = (await res.json().catch(() => null)) as { message?: string } | null
++      return { error: body?.message ?? 'Connexion refusée par l’école' }
++    }
+     const token = res.headers.get('set-auth-token')
+     if (!res.ok || !token) return { error: 'Email ou mot de passe incorrect' }
+-    const { user } = (await res.json()) as { user: { id: string } }
+-    return { data: { token, userId: user.id } }
++    const { user } = (await res.json()) as { user: { id: string; mustChangePassword?: boolean } }
++    return { data: { token, userId: user.id, mustChangePassword: user.mustChangePassword === true } }
++  } catch {
++    return { error: 'Hôte injoignable' }
++  }
++}
++
++/** Remplace le mot de passe provisoire ou fixé par l'école ; le serveur ferme les autres sessions du compte. */
++export async function changePassword(
++  hubUrl: string,
++  token: string,
++  currentPassword: string,
++  newPassword: string,
++): Promise<Result<true>> {
++  try {
++    const res = await httpFetch(`${hubUrl}/api/session/change-password`, {
++      method: 'POST',
++      headers: { ...json, Authorization: `Bearer ${token}` },
++      body: JSON.stringify({ currentPassword, newPassword }),
++    })
++    if (res.ok) return { data: true }
++    const body = (await res.json().catch(() => null)) as { error?: string } | null
++    return { error: body?.error ?? 'Changement refusé' }
+   } catch {
+     return { error: 'Hôte injoignable' }
+   }
+diff --git a/packages/client/src/device.test.ts b/packages/client/src/device.test.ts
+new file mode 100644
+index 0000000..554c92b
+--- /dev/null
++++ b/packages/client/src/device.test.ts
+@@ -0,0 +1,9 @@
++import { expect, test } from 'bun:test'
++import { describePlatform } from './device.ts'
++
++test('plateforme : système et type depuis l’agent utilisateur', () => {
++  expect(describePlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/120')).toEqual({ os: 'Windows', type: 'desktop' })
++  expect(describePlatform('Mozilla/5.0 (Linux; Android 14) Mobile Chrome/120')).toEqual({ os: 'Android', type: 'mobile' })
++  expect(describePlatform('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)')).toEqual({ os: 'iOS', type: 'tablet' })
++  expect(describePlatform('')).toEqual({ os: 'Inconnu', type: 'desktop' })
++})
+diff --git a/packages/client/src/device.ts b/packages/client/src/device.ts
+new file mode 100644
+index 0000000..2f5a3a7
+--- /dev/null
++++ b/packages/client/src/device.ts
+@@ -0,0 +1,42 @@
++// Identité de l'appareil annoncée au serveur à la connexion : l'école voit d'où l'on se connecte.
++// L'identifiant est généré une fois et conservé sur l'appareil ; il sert à repérer un appareil, pas à le prouver.
++
++export type DeviceKind = 'desktop' | 'mobile' | 'tablet'
++
++export function describePlatform(userAgent: string): { os: string; type: DeviceKind } {
++  const os = /windows/i.test(userAgent)
++    ? 'Windows'
++    : /android/i.test(userAgent)
++      ? 'Android'
++      : /iphone|ipad|ipod/i.test(userAgent)
++        ? 'iOS'
++        : /mac os x|macintosh/i.test(userAgent)
++          ? 'macOS'
++          : /linux|x11/i.test(userAgent)
++            ? 'Linux'
++            : 'Inconnu'
++  const type: DeviceKind = /ipad|tablet/i.test(userAgent) ? 'tablet' : /mobi|iphone|android/i.test(userAgent) ? 'mobile' : 'desktop'
++  return { os, type }
++}
++
++const KEY = 'epe.deviceId'
++let memoryId: string | null = null
++
++function deviceId(): string {
++  try {
++    const stored = localStorage.getItem(KEY)
++    if (stored) return stored
++    const created = crypto.randomUUID()
++    localStorage.setItem(KEY, created)
++    return created
++  } catch {
++    // Stockage indisponible : identifiant valable le temps de la session seulement.
++    return (memoryId ??= crypto.randomUUID())
++  }
++}
++
++/** En-têtes à joindre à la demande de connexion. `app` : nom de l'application (« École », « Enseignant »). */
++export function deviceHeaders(app: string): Record<string, string> {
++  const { os, type } = describePlatform(typeof navigator === 'undefined' ? '' : navigator.userAgent)
++  return { 'x-device-id': deviceId(), 'x-device-os': os, 'x-device-type': type, 'x-device-app': app }
++}
+diff --git a/packages/client/src/screens/ChangePasswordScreen.tsx b/packages/client/src/screens/ChangePasswordScreen.tsx
+new file mode 100644
+index 0000000..663b689
+--- /dev/null
++++ b/packages/client/src/screens/ChangePasswordScreen.tsx
+@@ -0,0 +1,56 @@
++import { useState } from 'react'
++import { buttonClass, Field, FormError, inputClass, Page } from '../ui.tsx'
++
++const MIN_LENGTH = 8
++
++type Props = {
++  /** Renvoie un message d'erreur, ou null si le mot de passe a été changé. */
++  onSubmit: (newPassword: string) => Promise<string | null>
++  onCancel: () => void
++}
++
++/** Première connexion : le mot de passe donné par l'école doit être remplacé avant d'aller plus loin. */
++export function ChangePasswordScreen({ onSubmit, onCancel }: Props) {
++  const [error, setError] = useState<string | null>(null)
++  const [pending, setPending] = useState(false)
++
++  async function submit(event: React.FormEvent<HTMLFormElement>) {
++    event.preventDefault()
++    const form = new FormData(event.currentTarget)
++    const next = String(form.get('next'))
++    if (next.length < MIN_LENGTH) return setError(`Au moins ${MIN_LENGTH} caractères`)
++    if (next !== String(form.get('confirm'))) return setError('Les deux mots de passe ne correspondent pas')
++    setPending(true)
++    setError(null)
++    const failure = await onSubmit(next)
++    if (failure) {
++      setPending(false)
++      setError(failure)
++    }
++  }
++
++  return (
++    <Page title="Choisissez votre mot de passe">
++      <form onSubmit={submit} className="max-w-sm space-y-4">
++        <p className="text-sm text-[var(--muted)]">
++          Le mot de passe reçu de l’école est provisoire. Choisissez-en un nouveau, que vous seul connaissez.
++        </p>
++        <Field label="Nouveau mot de passe">
++          <input className={inputClass} name="next" type="password" minLength={MIN_LENGTH} autoComplete="new-password" required autoFocus />
++        </Field>
++        <Field label="Confirmer">
++          <input className={inputClass} name="confirm" type="password" autoComplete="new-password" required />
++        </Field>
++        <FormError message={error} />
++        <div className="flex items-center gap-4">
++          <button className={buttonClass} disabled={pending} type="submit">
++            Enregistrer
++          </button>
++          <button className="text-sm text-[var(--muted)] underline-offset-2 hover:underline" type="button" onClick={onCancel}>
++            Annuler
++          </button>
++        </div>
++      </form>
++    </Page>
++  )
++}
+diff --git a/packages/client/src/screens/LoginScreen.tsx b/packages/client/src/screens/LoginScreen.tsx
+index d0dbd23..edb161e 100644
+--- a/packages/client/src/screens/LoginScreen.tsx
++++ b/packages/client/src/screens/LoginScreen.tsx
+@@ -1,17 +1,22 @@
+ import { useState } from 'react'
+-import { getSchools, setActiveSchool, signIn, type School, type SignedInAccount } from '../auth.ts'
++import { changePassword, getSchools, setActiveSchool, signIn, type School, type SignedInAccount } from '../auth.ts'
++import { ChangePasswordScreen } from './ChangePasswordScreen.tsx'
+ import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui.tsx'
+ 
+ type Props = {
+   hubUrl: string
+   onChangeHub: () => void
+   onReady: (account: SignedInAccount, schoolId: string) => void
++  /** Nom de l'application, annoncé au serveur avec l'appareil (visible par l'école). */
++  appName: string
+ }
+ 
+-export function LoginScreen({ hubUrl, onChangeHub, onReady }: Props) {
++export function LoginScreen({ hubUrl, onChangeHub, onReady, appName }: Props) {
+   const [error, setError] = useState<string | null>(null)
+   const [pending, setPending] = useState(false)
+   const [auth, setAuth] = useState<{ account: SignedInAccount; schools: School[] } | null>(null)
++  // Première connexion : le jeton existe mais ne sert à rien tant que le mot de passe n'a pas été changé.
++  const [pendingChange, setPendingChange] = useState<{ account: SignedInAccount; currentPassword: string } | null>(null)
+ 
+   async function activate(account: SignedInAccount, schoolId: string) {
+     const res = await setActiveSchool(hubUrl, account.token, schoolId)
+@@ -19,22 +24,47 @@ export function LoginScreen({ hubUrl, onChangeHub, onReady }: Props) {
+     onReady(account, schoolId)
+   }
+ 
++  async function chooseSchool(account: SignedInAccount) {
++    const schools = await getSchools(hubUrl, account.token)
++    if ('error' in schools) return setError(schools.error)
++    if (schools.data.length === 0) return setError('Aucune école associée à ce compte')
++    if (schools.data.length === 1) return activate(account, schools.data[0]!.id)
++    setAuth({ account, schools: schools.data })
++  }
++
+   async function submit(event: React.FormEvent<HTMLFormElement>) {
+     event.preventDefault()
+     const form = new FormData(event.currentTarget)
++    const password = String(form.get('password'))
+     setPending(true)
+     setError(null)
+-    const login = await signIn(hubUrl, String(form.get('email')), String(form.get('password')))
++    const login = await signIn(hubUrl, String(form.get('email')), password, appName)
+     if ('error' in login) {
+       setPending(false)
+       return setError(login.error)
+     }
+-    const schools = await getSchools(hubUrl, login.data.token)
++    const { mustChangePassword, ...account } = login.data
++    if (mustChangePassword) {
++      setPending(false)
++      return setPendingChange({ account, currentPassword: password })
++    }
++    await chooseSchool(account)
+     setPending(false)
+-    if ('error' in schools) return setError(schools.error)
+-    if (schools.data.length === 0) return setError('Aucune école associée à ce compte')
+-    if (schools.data.length === 1) return activate(login.data, schools.data[0]!.id)
+-    setAuth({ account: login.data, schools: schools.data })
++  }
++
++  if (pendingChange) {
++    return (
++      <ChangePasswordScreen
++        onCancel={() => setPendingChange(null)}
++        onSubmit={async (next) => {
++          const res = await changePassword(hubUrl, pendingChange.account.token, pendingChange.currentPassword, next)
++          if ('error' in res) return res.error
++          setPendingChange(null)
++          await chooseSchool(pendingChange.account)
++          return null
++        }}
++      />
++    )
+   }
+ 
+   if (auth) {

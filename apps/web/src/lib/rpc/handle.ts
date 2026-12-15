@@ -34,7 +34,7 @@ export function corsHeaders(
   if (!origin || !allowed.includes(origin)) return {}
   const headers: Record<string, string> = {
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Headers': 'authorization, content-type, x-local-school-id',
+    'Access-Control-Allow-Headers': 'authorization, content-type, x-local-school-id, x-device-id, x-device-os, x-device-type, x-device-app',
     'Access-Control-Allow-Methods': config.methods ?? 'POST, OPTIONS',
     Vary: 'Origin',
   }

@@ -9,7 +9,12 @@
   "scripts": {
     "dev": "turbo dev --filter=@epe/web",
     "dev:web": "turbo dev --filter=@epe/web",
+    "dev:desktop": "bun --filter @epe/desktop tauri:dev",
+    "dev:teacher": "bun --filter @epe/teacher tauri:dev",
     "build": "turbo build",
+    "build:desktop": "bun --filter @epe/desktop tauri:build",
+    "build:teacher": "bun --filter @epe/teacher tauri:build",
+    "hub:prepare": "bun --filter @epe/desktop hub:prepare",
     "lint": "turbo lint",
     "check-types": "turbo ts:check",
     "test": "turbo test"
