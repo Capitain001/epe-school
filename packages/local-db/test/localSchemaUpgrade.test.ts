@@ -31,9 +31,9 @@ const roster = {
   attendance: [],
 }
 
-test('la mise à niveau est rejouable', async () => {
+test('la mise à niveau est rejouable et sérialisée en parallèle', async () => {
   const db = createEmptyLocalDatabase()
-  await local.upgradeLocalSchema(db)
+  await Promise.all([local.upgradeLocalSchema(db), local.upgradeLocalSchema(db)])
   await local.upgradeLocalSchema(db)
   assert.equal(await local.countPendingOutboxOperations(db), 0)
 })

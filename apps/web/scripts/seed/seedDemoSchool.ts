@@ -43,8 +43,12 @@ async function seedDemoSchool() {
     select: { id: true },
   })
   if (!existingTerm) {
+    const defaultStart = new Date('2026-09-01')
+    const defaultEnd = new Date('2026-12-20')
+    const startDate = year.startDate > defaultStart ? year.startDate : defaultStart
+    const endDate = year.endDate < defaultEnd || defaultEnd <= startDate ? year.endDate : defaultEnd
     await prisma.term.create({
-      data: { schoolId, academicYearId: year.id, name: 'Trimestre 1', startDate: new Date('2026-09-01'), endDate: new Date('2026-12-20') },
+      data: { schoolId, academicYearId: year.id, name: 'Trimestre 1', startDate, endDate },
     })
   }
 

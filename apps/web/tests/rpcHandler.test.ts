@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { handleRpc, handleRpcPreflight, parseAllowedOrigins, type RpcOptions } from '../src/lib/rpc/handle.ts'
+import { handleCorsPreflight, withCorsHeaders } from '../src/lib/cors.ts'
 
 const calls: unknown[] = []
 const options = (over: Partial<RpcOptions> = {}): RpcOptions => ({
@@ -58,4 +59,38 @@ test('CORS : origine Tauri et configurée autorisées, autre refusée', () => {
   assert.equal(pre('tauri://localhost').headers.get('access-control-allow-origin'), 'tauri://localhost')
   assert.equal(pre('https://hub.ecole.test').status, 204)
   assert.equal(pre('https://evil.test').headers.get('access-control-allow-origin'), null)
+})
+
+test('CORS auth/sync : preflight et expose-headers pour origine dev configurée', () => {
+  const previous = process.env.RPC_ALLOWED_ORIGINS
+  process.env.RPC_ALLOWED_ORIGINS = 'http://localhost:1420'
+  try {
+    const cors = { methods: 'GET, POST, OPTIONS', exposeHeaders: 'set-auth-token' }
+    const preflight = handleCorsPreflight(
+      new Request('http://x/api/auth/sign-in/email', { method: 'OPTIONS', headers: { origin: 'http://localhost:1420' } }),
+      cors,
+    )
+    assert.equal(preflight.status, 204)
+    assert.equal(preflight.headers.get('access-control-allow-origin'), 'http://localhost:1420')
+    assert.equal(preflight.headers.get('access-control-expose-headers'), 'set-auth-token')
+
+    const allowed = withCorsHeaders(
+      new Request('http://x/api/auth/sign-in/email', { method: 'POST', headers: { origin: 'http://localhost:1420' } }),
+      Response.json({ ok: true }, { headers: { 'set-auth-token': 'tok' } }),
+      cors,
+    )
+    assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://localhost:1420')
+    assert.equal(allowed.headers.get('access-control-expose-headers'), 'set-auth-token')
+    assert.equal(allowed.headers.get('set-auth-token'), 'tok')
+
+    const blocked = withCorsHeaders(
+      new Request('http://x/api/auth/sign-in/email', { method: 'POST', headers: { origin: 'https://evil.test' } }),
+      Response.json({ ok: true }),
+      cors,
+    )
+    assert.equal(blocked.headers.get('access-control-allow-origin'), null)
+  } finally {
+    if (previous === undefined) delete process.env.RPC_ALLOWED_ORIGINS
+    else process.env.RPC_ALLOWED_ORIGINS = previous
+  }
 })

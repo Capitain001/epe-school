@@ -20,15 +20,26 @@ export function parseAllowedOrigins(raw: string | undefined): string[] {
   return [...TAURI_ORIGINS, ...extra]
 }
 
-function corsHeaders(request: Request, allowed: readonly string[]): Record<string, string> {
+export type CorsConfig = {
+  methods?: string
+  exposeHeaders?: string
+}
+
+export function corsHeaders(
+  request: Request,
+  allowed: readonly string[],
+  config: CorsConfig = {},
+): Record<string, string> {
   const origin = request.headers.get('origin')
   if (!origin || !allowed.includes(origin)) return {}
-  return {
+  const headers: Record<string, string> = {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Headers': 'authorization, content-type, x-local-school-id',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': config.methods ?? 'POST, OPTIONS',
     Vary: 'Origin',
   }
+  if (config.exposeHeaders) headers['Access-Control-Expose-Headers'] = config.exposeHeaders
+  return headers
 }
 
 function json(body: unknown, status: number, cors: Record<string, string>) {

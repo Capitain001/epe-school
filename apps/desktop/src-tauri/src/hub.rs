@@ -121,11 +121,27 @@ fn build_config(app: &AppHandle, name: String) -> Result<(HostConfig, String), S
     let port = pick_port(DEFAULT_PORT).map_err(|e| e.to_string())?;
 
     let mut cfg = HostConfig::next_standalone(runtime, standalone, data_dir, identity.hub_id.clone(), name, port);
-    cfg.extra_env = vec![
+    let mut extra_env = vec![
         ("BETTER_AUTH_SECRET".into(), identity.secret),
         ("BETTER_AUTH_URL".into(), format!("http://127.0.0.1:{port}")),
         ("NEXT_TELEMETRY_DISABLED".into(), "1".into()),
     ];
+    // En `tauri:dev`, la webview charge `http://localhost:1420` : Better Auth et CORS doivent l'accepter.
+    let dev_origins = if cfg!(debug_assertions) {
+        "http://localhost:1420,http://127.0.0.1:1420"
+    } else {
+        ""
+    };
+    let custom_origins = std::env::var("RPC_ALLOWED_ORIGINS").unwrap_or_default();
+    let allowed_origins = [dev_origins, custom_origins.as_str()]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(",");
+    if !allowed_origins.is_empty() {
+        extra_env.push(("RPC_ALLOWED_ORIGINS".into(), allowed_origins));
+    }
+    cfg.extra_env = extra_env;
     cfg.log_path = Some(base.join("hub.log"));
     Ok((cfg, identity.hub_id))
 }
