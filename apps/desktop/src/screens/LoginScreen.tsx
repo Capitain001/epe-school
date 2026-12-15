@@ -1,22 +1,22 @@
 import { useState } from 'react'
-import { getSchools, setActiveSchool, signIn, type School } from '../lib/auth'
+import { getSchools, setActiveSchool, signIn, type School, type SignedInAccount } from '../lib/auth'
 import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui'
 
 type Props = {
   hubUrl: string
   onChangeHub: () => void
-  onReady: (token: string, schoolId: string) => void
+  onReady: (account: SignedInAccount, schoolId: string) => void
 }
 
 export function LoginScreen({ hubUrl, onChangeHub, onReady }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
-  const [auth, setAuth] = useState<{ token: string; schools: School[] } | null>(null)
+  const [auth, setAuth] = useState<{ account: SignedInAccount; schools: School[] } | null>(null)
 
-  async function activate(token: string, schoolId: string) {
-    const res = await setActiveSchool(hubUrl, token, schoolId)
+  async function activate(account: SignedInAccount, schoolId: string) {
+    const res = await setActiveSchool(hubUrl, account.token, schoolId)
     if ('error' in res) return setError(res.error)
-    onReady(token, schoolId)
+    onReady(account, schoolId)
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -29,12 +29,12 @@ export function LoginScreen({ hubUrl, onChangeHub, onReady }: Props) {
       setPending(false)
       return setError(login.error)
     }
-    const schools = await getSchools(hubUrl, login.data)
+    const schools = await getSchools(hubUrl, login.data.token)
     setPending(false)
     if ('error' in schools) return setError(schools.error)
     if (schools.data.length === 0) return setError('Aucune école associée à ce compte')
     if (schools.data.length === 1) return activate(login.data, schools.data[0]!.id)
-    setAuth({ token: login.data, schools: schools.data })
+    setAuth({ account: login.data, schools: schools.data })
   }
 
   if (auth) {
@@ -43,7 +43,7 @@ export function LoginScreen({ hubUrl, onChangeHub, onReady }: Props) {
         <ul className="max-w-sm divide-y divide-[var(--border)] border-y border-[var(--border)]">
           {auth.schools.map((school) => (
             <li key={school.id}>
-              <button className="w-full px-1 py-3 text-left text-sm hover:underline" onClick={() => activate(auth.token, school.id)}>
+              <button className="w-full px-1 py-3 text-left text-sm hover:underline" onClick={() => activate(auth.account, school.id)}>
                 {school.name}
               </button>
             </li>

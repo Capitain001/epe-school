@@ -1,0 +1,110 @@
+# Passation — EPE school : migration Capacitor → Tauri + LAN hors ligne
+
+Point de sauvegarde : à coller en début de nouvelle session, **à mettre à jour avant chaque tâche** (état du code, décisions, pièges, prochaines étapes). Le propriétaire a confié la suite : les choix techniques et le schéma Prisma sont à ta main (projet en full dev, aucune donnée à migrer).
+
+## 1. Projet
+- Gestion scolaire (primaire → lycée). Dépôt : github.com/Capitain001/epe-school (main). Référence d'architecture Tauri : github.com/Capitain001/attendancy (main).
+- Stack : Next.js 16.5.1, Prisma 7.10.1 + Postgres / PGlite, Better Auth (plugin `bearer` activé), Valibot, Tailwind v4 + shadcn/base-ui, bun, Rust (workspace Cargo).
+- Priorités fonctionnelles : `docs/features.md`. Progression : `docs/progression.md` (lot 2 « Personnes » en cours) et `docs/tasks/roadmap.md`.
+- Plan de migration détaillé : `docs/tasks/tauri-lan.md`. RPC : `docs/techs/rpc.md`. Hub PGlite : `docs/tasks/hub-pglite.md`.
+
+## 2. Préférences du propriétaire (à respecter)
+- UI sobre, épurée, professionnelle : formulaires à plat sur la page (pas d'effet card), `rounded-xs` au maximum, peu de texte.
+- Avant de toucher `apps/web/src/services/**` : lire `skills/service-module-pattern/SKILL.md` et le `CLAUDE.md` du service (1 modèle Prisma = 1 service, tenant = `schoolId` issu de la session, jamais du client).
+- Échanges en français ; mémoire/notes en français.
+- Environnement local du propriétaire : Windows (PowerShell).
+- Ce document de passation sert de point de sauvegarde : le mettre à jour avant chaque tâche.
+
+## 3. Objectif en cours
+1. Passer de Capacitor + SQLite à Tauri v2.
+2. Structure LAN locale : l'app fonctionne hors Internet entre appareils du même réseau, CRUD compris.
+3. Séparer le backend Next.js des apps clientes.
+4. Les clients (apk/exe enseignant) doivent travailler sans LAN ni Internet, puis synchroniser en se connectant au LAN **ou** à Internet.
+
+## 4. Décisions prises
+- **ElectricSQL écarté** : lecture seule (pas de write-path), exige un vrai Postgres source, Electric Cloud arrêté en sept. 2026 (équipe chez Databricks).
+- **Trois niveaux, un seul protocole de synchro** : client (SQLite Tauri, sous-ensemble + outbox) ; hub école (même backend que le cloud, base légère) ; cloud optionnel (Next + Postgres). Le client pousse vers le premier hub joignable (LAN sinon cloud) puis tire depuis son curseur.
+- **Base du hub : PGlite retenu** (`@electric-sql/pglite` 0.6.3 + `pglite-prisma-adapter` 0.7.2, détail dans `docs/tasks/hub-pglite.md`). Validé sur le schéma complet (55 tables, triggers, `btree_gist`, `daterange`, contraintes d'exclusion), persistance disque après `kill -9`, inscription d'école, connexion, RPC et concurrence (10 inscriptions simultanées pour 3 places → 3 acceptées ; 100 créations simultanées en 1,6 s ; 200 lectures simultanées en 1,2 s médiane / 2,2 s max). Repli prévu uniquement si la charge réelle sur appareils échoue : SQLite côté hub avec schéma dédié et synchro manuelle.
+- **Protocole de synchro prévu** : ids UUID v7 côté client, opérations idempotentes (`operationId`), journal serveur à `seq` monotone, pull `since=seq`, suppressions logiques. Conflits : dernier écrivain par champ pour les fiches ; règles métier avec rejet motivé (appel, effectifs, notes verrouillées) ; paiements en ajout seul.
+- **Actions hors ligne côté enseignant** : appel, saisie de notes, consultation des effectifs. Inscriptions, paiements et emplois du temps restent réservés au hub (cohérence immédiate : effectif max, caisse).
+- **Ordre des cibles** : l'application enseignant sur Android viendra **après** la version desktop.
+- **Source de vérité en coupure Internet** : **le hub local fait foi** pendant la coupure (avec réconciliation vers le cloud au retour du réseau).
+- **Empaquetage du hub** : sidecar = build Next.js `standalone` + binaire runtime embarqué (Tauri sidecar/resource), lancé et supervisé par `crates/lan-host` avec `DB_DRIVER=pglite`.
+- **Découverte du hub** : balise UDP (reprise d'`attendancy`). La balise ne donne accès à rien : le jeton Better Auth reste obligatoire. Adresse du hub = adresse source du datagramme.
+
+## 5. État du code
+Les étapes 1 à 6 sont appliquées et validées ; l'étape 7 (`lan-host-step7`) est validée par le propriétaire ; l'étape 8 (`hub-sidecar-step8`) est validée par le propriétaire (découverte entre deux machines comprise), dépôt en ligne à jour. L'étape 9 (`token-stop-hub-step9`) est livrée en patch, à valider chez le propriétaire (suite demandée avant retour de validation). L'étape 10 (`offline-attendance-step10`, appel hors ligne) est livrée en patch ; elle s'applique après l'étape 9, à valider. (`monorepo-step1`, `rpc-step2`, `desktop-step3`, `types-fix-step3b`, `pglite-spike-step4`, `hub-pglite-step5`, `lan-discovery-step6`) sont appliquées et validées.
+
+Structure actuelle :
+
+```
+apps/web/            Next.js 16.5.1 (ancien src/, prisma/, scripts/, tests/ ; commandes à lancer d'ici)
+packages/types/      @epe/types : contrat RPC et garde hasData(r), sans Prisma
+packages/rpc/        @epe/rpc : createRpcClient, NetworkError, reviveDates
+apps/desktop/        @epe/desktop : Tauri v2 + Vite/React (choix du hub, connexion, classes) ; hub embarqué (src-tauri/src/hub.rs, scripts/prepare-hub.mjs) ; Cargo.toml racine
+crates/lan-discovery/ lan-discovery : balise UDP (annonce + écoute), sélection des réseaux
+crates/lan-host/     lan-host : supervision du sidecar du hub + annonce de la balise + identité persistante du hub
+crates/local-sqlite/  local-sqlite : bases SQLite des clients (une par utilisateur et école)
+packages/local-db/   @epe/local-db : outbox + sync d'appel, indépendant de la plateforme (Capacitor retiré à l'étape 10)
+docs/  skills/  turbo.json  package.json (workspaces bun)
+```
+
+Workspace Cargo racine : `members = ["apps/*/src-tauri", "crates/*"]`.
+
+Fait et vérifié :
+- **Étape 1 (`monorepo-step1`)** : monorepo bun + turbo, Next 16.5.1. `bun install` OK, tests de règles métier verts.
+- **Étape 2 (`rpc-step2`)** : `POST /api/rpc/<action>` (`apps/web/src/lib/rpc/{actions,handle,contract}.ts`, route `app/api/rpc/[action]/route.ts`), allowlist de 45 actions, 401/404/400/500, CORS (origines Tauri + `RPC_ALLOWED_ORIGINS`). Tests : `bun run test:rpc` (`apps/web`, 6 ok), `bun run test` (`packages/rpc`, 4 ok).
+- **Étape 3 (`desktop-step3`)** : `apps/desktop` (hub → login Better Auth → école → liste des classes via RPC), `src-tauri` (plugins http/opener), `trustedOrigins` Better Auth. `vite build` et `cargo check` validés.
+- **Étape 3b & 4 (`types-fix-step3b`, `pglite-spike-step4`)** : garde `hasData(r)` dans `@epe/types`, génération Prisma 7.10.1, `ts:check` vert sur `apps/web` et `apps/desktop`, `cargo check` vert, `next build` complet validé en local (25 pages générées, dashboard dynamique enveloppé dans `<Suspense>`).
+- **Étape 5 (`hub-pglite-step5`)** : `DB_DRIVER=pglite` (`PGLITE_DATA_DIR`) dans `apps/web/src/lib/prisma.ts`, migration initiale (55 tables + `prisma/post-migrate/*.sql`) et mise à niveau idempotente au démarrage du serveur, correction de la route d'inscription d'école pour fonctionner sans `DATABASE_URL` sur un hub. Vérifié en serveur réel (`next build` + `next start`).
+- **Étape 6 (`lan-discovery-step6`)** : `crates/lan-discovery` (lib `lan_discovery`, modules `addr` et `beacon`). Balise UDP : application `epe-school-hub`, version 1, port fixe `47811`, annonce toutes les 2 s, expiration 6 s, contenu = identifiant du hub, nom, port HTTP. Datagrammes reçus non fiables (taille ≤ 512 octets, format, adresse source locale vérifiés), table bornée à 64 hubs. Annonce sur les réseaux réels (points d'accès, réseaux locaux, à défaut link-local, à défaut virtuelles ; cellulaire et pair-à-pair écartés). `local_ifaces()` liste les interfaces via `if-addrs`. Validé en local par le propriétaire : `cargo test -p lan-discovery` (33 tests ok), `cargo check --workspace` ok ; `Cargo.lock` mis à jour (`lan-discovery`, `if-addrs`, `windows-sys 0.59.0`). 
+
+- **Étape 7 (`lan-host-step7`, validée par le propriétaire)** : `crates/lan-host`. `HostConfig::next_standalone(runtime, dossier_standalone, data_dir, hub_id, nom, port)` ; env imposé au sidecar : `NODE_ENV=production`, `PORT`, `HOSTNAME=0.0.0.0`, `DB_DRIVER=pglite`, `PGLITE_DATA_DIR` (+ `extra_env`). `HubHost::start(cfg)` : états `Starting` → `Ready{port}` (port TCP local joignable) → `Crashed{code, restart_in}` ; redémarrage avec délai doublé de 1 s à 30 s (remis à 1 s après 60 s de marche stable) ; balise annoncée uniquement pendant `Ready` ; `stop()`/drop tue le sidecar ; journal optionnel (`log_path`) ; `pick_port(préféré)` ; port préféré `DEFAULT_PORT = 3210`. 9 tests verts en sandbox (crate isolé, tokio épinglé) avec un faux sidecar (le binaire de test relancé). Non compilé sous Windows (`creation_flags(CREATE_NO_WINDOW)`) ni testé avec un vrai Next standalone. 
+- **Étape 8 (`hub-sidecar-step8`, patch livré, non validé en local)** :
+  - `apps/web/next.config.ts` : `output: "standalone"`, `outputFileTracingRoot` = racine du monorepo (donc `server.js` sous `.next/standalone/apps/web/`, `node_modules` à la racine du standalone), fichiers PGlite (`.wasm`, `.data`, extensions) ajoutés au traçage. Vérifié en sandbox (Node 22) : le bundle (95 Mo) démarre avec `DB_DRIVER=pglite`, migre la base, inscription d'école 201, connexion Better Auth avec `set-auth-token`.
+  - Correctif trouvé par ce test : un hub neuf n'avait aucun plan, l'inscription échouait (« Plan STARTER absent »). `src/lib/database/defaultPlans.ts` (`ensureDefaultPlans`) est appelé au démarrage du hub (`prepareSharedHubDatabase`) et par `prisma/seed.ts`.
+  - `apps/desktop/scripts/prepare-hub.mjs` (`bun run hub:prepare`, lancé par `beforeBuildCommand`) : build web, copie du standalone + `.next/static` + `public/` dans `src-tauri/resources/hub/` (contenu ignoré par git, `.env*` retirés), runtime Node `v24.11.0` téléchargé depuis nodejs.org avec SHA-256 vérifié (cache `apps/desktop/.cache`), ou `HUB_RUNTIME=<chemin>` ; `HUB_SKIP_WEB_BUILD=1` réutilise le build. `tauri.conf.json` : `bundle.resources = {"resources/hub": "hub"}`.
+  - `crates/lan-host` : `identity::load_or_create(dir)` (id du hub 32 hex + secret Better Auth 64 hex, fichiers `hub-id` / `hub-secret`, persistants), `strip_verbatim` (préfixe `\\?\` Windows), `DEFAULT_PORT` exporté. 12 tests verts en sandbox.
+  - `apps/desktop/src-tauri/src/hub.rs` + `lib.rs` : commandes `discover_start` (idempotent, émet `hubs-changed`), `discover_stop`, `discovered_hubs`, `start_hub(name?)` (attend `Ready`, rend `{url, port, hub_id}`, émet `hub-state`), `stop_hub`, `hub_status` ; arrêt du sidecar à `RunEvent::Exit`. Dossier du hub : `EPE_HUB_DIR`, sinon (debug) `src-tauri/resources/hub` s'il est préparé, sinon ressources de l'app. Données dans `<app_data>/hub/` (`data/` PGlite, `hub-id`, `hub-secret`, `hub.log`). Env passé au sidecar : `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL=http://127.0.0.1:<port>`, `NEXT_TELEMETRY_DISABLED`. **Non compilé** (Tauri exige un cargo plus récent que celui du sandbox) : à valider par `cargo check --workspace`.
+  - Interface : `src/lib/native.ts` (`useDiscoveredHubs`, `startHub`), `HubScreen` (hubs du réseau, « Démarrer le serveur ici », saisie manuelle repliée), `App` (session `local` : le hub de l'appareil est relancé à l'ouverture, port mis à jour). `tsc --noEmit` vert sur `apps/desktop` et `apps/web`.
+- **Étape 9 (`token-stop-hub-step9`, patch livré)** :
+  - Jeton Bearer dans le coffre du système : `src-tauri/src/session_token.rs` (crate `keyring` 4 ; commandes `save_session_token`, `load_session_token`, `delete_session_token`). `localStorage` ne garde que `{hubUrl, schoolId, local}` ; un ancien jeton en clair est effacé à l'ouverture (une reconnexion est demandée).
+  - Arrêt du hub quand on quitte le serveur de cet appareil pour un autre (`shouldStopLocalHub`) ; la déconnexion le laisse tourner.
+  - Règles pures dans `src/lib/sessionRules.ts`, 8 tests (`bun run test` dans `apps/desktop`).
+  - Vérifié en sandbox (Linux, cargo 1.97) : `cargo check --workspace`, `ts:check`, `vite build`, parcours interface avec commandes Tauri simulées. **Non vérifié** : écriture réelle dans le Gestionnaire d'identification Windows.
+- **Étape 10 (`offline-attendance-step10`, patch livré)** :
+  - `crates/local-sqlite` (rusqlite, SQLite embarqué) + commandes `query_local_database`, `run_local_transaction` ; bases sous `<app_data>/local/`.
+  - `packages/local-db` : `upgradeLocalSchema` (`PRAGMA user_version`), `synchronizeAttendance` (envoi par lots puis rechargement), requêtes de la feuille d'appel. Capacitor supprimé.
+  - `apps/desktop` : écran « Appel » (séances du jour, Présent/Absent/Retard/Excusé), synchro à chaque saisie puis toutes les 15 s ; `userId` gardé dans la session (ouvre la base hors ligne ; une reconnexion est demandée une fois).
+  - `seed:demo` fonctionne aussi sur un hub (`DB_DRIVER=pglite`).
+  - Vérifié sous Linux avec la vraie application Tauri et un hub PGlite (`next dev`) : appel en ligne, hub coupé (3 saisies en attente), application fermée puis rouverte hors ligne, hub relancé, 3 pointages présents sur le hub. Jeton relu depuis le coffre Linux (Secret Service). **Non vérifié** : Windows, hub distant sur une autre machine.
+
+## 6. Pièges et limites connus
+- La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).
+- Aucun écran ne crée d'enseignant ni d'emploi du temps : l'appel n'est utilisable qu'avec `seed:demo` (séances du lundi au vendredi uniquement).
+- Seule la date du jour est appelable ; les effectifs doivent avoir été chargés en ligne auparavant.
+- La session garde l'adresse IP du hub distant : si elle change, il faut rechoisir le serveur.
+- Les scripts de génération utilisent `process.cwd()` : les lancer depuis `apps/web/`.
+- Dans le bac à sable distant, `binaries.prisma.sh` et les polices Google sont bloqués. Contournement Prisma utilisé en sandbox : `PRISMA_SCHEMA_ENGINE_BINARY=/bin/true DATABASE_URL=postgresql://x:x@localhost:5432/x bunx prisma generate`, puis `bunx next typegen`.
+- Bac à sable : avec `cargo` 1.97 (rustup) et les paquets `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, le workspace Tauri compile sous Linux. La cible Windows ne peut pas y être compilée.
+- `.cargo/config.toml` est commité avec `target-dir = "D:/cargo-target/epe-school"` : propre à la machine du propriétaire. Ailleurs, définir `CARGO_TARGET_DIR`.
+- `keyring` (mode par défaut) ne gère pas Android : prévoir un autre stockage du jeton pour l'application enseignant.
+- Les retours d'actions `{data}|{error}` ne se narrow pas avec `'data' in r` (TS normalise en `data?: undefined`) : utiliser `hasData(r)` de `@epe/types`.
+- `authAccess` renvoie `{ error, status }` mais les actions exposent que `error` ; le 401 est décidé dans le transport RPC (`authenticate`), pas par l'action.
+- `ApiClient` est exporté depuis `apps/web` ; le desktop l'importe en type seul (alias TS). Un bundle de déclarations dédié (tsup, comme attendancy) reste à faire.
+- Si une base Postgres existante a été créée sans dossier de migrations, `prisma migrate dev` proposera de la réinitialiser.
+- Deux années scolaires qui se chevauchent affichent actuellement « Erreur interne » au lieu d'un message métier traduit.
+- Le dépôt contient des fichiers commités sans doute par erreur : `src/generated/prisma/` à la racine, `apps/desktop/dist/` et les `.patch` (à nettoyer, non touchés).
+- Le hub embarqué s'arrête avec l'application (pas de service en arrière-plan) : l'appareil hôte doit garder l'app ouverte. Changer de serveur arrête le hub et coupe les autres appareils, sans demande de confirmation.
+- Le build `next build` télécharge les polices Google (réseau requis au build, pas à l'exécution) ; dans le sandbox elles étaient retirées temporairement (non commité).
+- Taille de l'installateur : standalone ~95 Mo + Node ~80 Mo ; chemins profonds de `node_modules/.bun` à surveiller pour NSIS (limite de chemin Windows).
+- Balise UDP : non testée sur de vrais appareils (point d'accès Android, Windows, pare-feu Windows qui peut bloquer l'écoute UDP).
+
+## 7. Prochaines étapes
+1. **Valider les étapes 9 et 10 chez le propriétaire** (appliquer les deux patchs dans l'ordre).
+2. **Lot 2 puis emploi du temps** : écrans enseignants et créneaux, indispensables pour un appel réel.
+3. **Synchro, suite** : journal `seq` et pull par curseur, notes hors ligne, repli hub → cloud, chiffrement local, tests de conflits à deux appareils.
+4. **Application enseignant Android** (après la version desktop).
+
+## 8. Questions encore ouvertes pour le propriétaire
+- Mobile Money et notifications SMS : hors périmètre hors ligne, à cadrer plus tard.

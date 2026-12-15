@@ -6,16 +6,26 @@
 //
 //   bun run seed:demo votre@email.tg
 //
+// Sur un hub : fermer d'abord l'application (PGlite n'accepte qu'un processus), puis définir
+// DB_DRIVER=pglite et PGLITE_DATA_DIR=<données de l'application>/hub/data.
+//
 // Les élèves sont inscrits à la date du jour : un appel antidaté sera refusé par le moteur de synchro.
 import 'dotenv/config'
 import { PrismaPg } from '@prisma/adapter-pg'
+import { PrismaPGlite } from 'pglite-prisma-adapter'
 import { PrismaClient } from '../../src/generated/prisma/client'
+import { openPgliteDatabase } from '../../src/lib/database/openPgliteDatabase'
+import { resolveDatabaseDriver } from '../../src/lib/database/resolveDatabaseDriver'
 
 if (process.env.NODE_ENV === 'production') throw new Error('seedDemoSchool : interdit en production.')
 const email = process.argv[2]
 if (!email) throw new Error('Usage : bun run seed:demo <email-admin>')
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) })
+const config = resolveDatabaseDriver(process.env)
+const pglite = config.driver === 'pglite' ? openPgliteDatabase(config.dataDir) : null
+const prisma = new PrismaClient({
+  adapter: pglite ? new PrismaPGlite(pglite) : new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+})
 
 async function seedDemoSchool() {
   const { userId, schoolId } = await prisma.userSchool.findFirstOrThrow({
@@ -119,4 +129,7 @@ seedDemoSchool()
     console.error(error)
     process.exitCode = 1
   })
-  .finally(() => prisma.$disconnect())
+  .finally(async () => {
+    await prisma.$disconnect()
+    await pglite?.close() // écrit le dossier de données avant de quitter
+  })

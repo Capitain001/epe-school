@@ -5,6 +5,8 @@ export const inputClass =
   'h-9 w-full rounded-xs border border-[var(--border)] bg-transparent px-3 text-sm outline-none focus-visible:border-[var(--foreground)]'
 export const buttonClass =
   'inline-flex h-9 items-center justify-center rounded-xs bg-[var(--foreground)] px-4 text-sm font-medium text-[var(--background)] disabled:opacity-50'
+export const statusButtonClass =
+  'h-8 rounded-xs border border-[var(--border)] px-2.5 text-xs aria-pressed:border-[var(--foreground)] aria-pressed:bg-[var(--foreground)] aria-pressed:text-[var(--background)]'
 export const linkButtonClass = 'text-sm text-[var(--muted)] underline-offset-2 hover:underline'
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {

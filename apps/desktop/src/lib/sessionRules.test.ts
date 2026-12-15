@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { restoreSession, shouldStopLocalHub, toPersistedSession, type StoredSession } from './sessionRules'
 
-const local: StoredSession = { hubUrl: 'http://127.0.0.1:3210', token: 'secret', schoolId: 's1', local: true }
+const local: StoredSession = { hubUrl: 'http://127.0.0.1:3210', token: 'secret', schoolId: 's1', userId: 'u1', local: true }
 const remote: StoredSession = { hubUrl: 'http://192.168.1.10:3210', token: null, schoolId: null }
 
 describe('session écrite et relue', () => {
@@ -13,6 +13,9 @@ describe('session écrite et relue', () => {
   })
   test('sans jeton, l’école active est oubliée', () => {
     expect(restoreSession(JSON.stringify(toPersistedSession(local)), null)).toMatchObject({ token: null, schoolId: null })
+  })
+  test('sans compte connu, il faut se reconnecter', () => {
+    expect(restoreSession(JSON.stringify({ hubUrl: 'http://x', schoolId: 's1' }), 'secret')?.schoolId).toBeNull()
   })
   test('un jeton en clair hérité est ignoré', () => {
     expect(restoreSession(JSON.stringify(local), null)?.token).toBeNull()

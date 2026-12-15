@@ -5,8 +5,10 @@ export type School = { id: string; name: string }
 
 const json = { 'Content-Type': 'application/json' }
 
+export type SignedInAccount = { token: string; userId: string }
+
 /** Connexion Better Auth : le jeton Bearer est renvoyé dans l'en-tête `set-auth-token`. */
-export async function signIn(hubUrl: string, email: string, password: string): Promise<Result<string>> {
+export async function signIn(hubUrl: string, email: string, password: string): Promise<Result<SignedInAccount>> {
   try {
     const res = await httpFetch(`${hubUrl}/api/auth/sign-in/email`, {
       method: 'POST',
@@ -15,7 +17,8 @@ export async function signIn(hubUrl: string, email: string, password: string): P
     })
     const token = res.headers.get('set-auth-token')
     if (!res.ok || !token) return { error: 'Email ou mot de passe incorrect' }
-    return { data: token }
+    const { user } = (await res.json()) as { user: { id: string } }
+    return { data: { token, userId: user.id } }
   } catch {
     return { error: 'Hôte injoignable' }
   }

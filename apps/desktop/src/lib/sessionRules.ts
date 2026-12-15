@@ -1,22 +1,25 @@
 // Règles pures de la session : ce qui est écrit sur le disque, ce qui est relu, quand arrêter le hub.
 
 // `local` : le hub tourne sur cet appareil (relancé au démarrage de l'application)
-export type StoredSession = { hubUrl: string; token: string | null; schoolId: string | null; local?: boolean }
+export type StoredSession = { hubUrl: string; token: string | null; schoolId: string | null; userId?: string; local?: boolean }
 
 /** Partie de la session écrite en clair : jamais le jeton. */
 export type PersistedSession = Omit<StoredSession, 'token'>
 
-export function toPersistedSession({ hubUrl, schoolId, local }: StoredSession): PersistedSession {
-  return { hubUrl, schoolId, local }
+export function toPersistedSession({ hubUrl, schoolId, userId, local }: StoredSession): PersistedSession {
+  return { hubUrl, schoolId, userId, local }
 }
 
-/** Sans jeton (coffre vide ou indisponible), l'école active est oubliée : il faut se reconnecter. */
+/**
+ * Sans jeton (coffre vide ou indisponible) ou sans compte connu, l'école active est oubliée :
+ * il faut se reconnecter. Le compte désigne la base locale, lisible hors ligne.
+ */
 export function restoreSession(raw: string | null, token: string | null): StoredSession | null {
   if (!raw) return null
   try {
-    const { hubUrl, schoolId, local } = JSON.parse(raw) as Partial<PersistedSession>
+    const { hubUrl, schoolId, userId, local } = JSON.parse(raw) as Partial<PersistedSession>
     if (!hubUrl) return null
-    return { hubUrl, local, token, schoolId: token ? (schoolId ?? null) : null }
+    return { hubUrl, userId, local, token, schoolId: token && userId ? (schoolId ?? null) : null }
   } catch {
     return null
   }
