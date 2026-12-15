@@ -2,14 +2,12 @@ import { useEffect, useState } from 'react'
 import type { createApi } from '../lib/api'
 import { NetworkError } from '@epe/rpc'
 import { hasData } from '@epe/types'
-import { linkButtonClass, Page } from '../ui'
+import { linkButtonClass, Page } from '@epe/client/ui'
 
 type Api = ReturnType<typeof createApi>
 type Rows = Awaited<ReturnType<Api['getClassroomsAction']>>
 
-type Props = { api: Api; onOpenAttendance: () => void; onLogout: () => void }
-
-export function ClassroomsScreen({ api, onOpenAttendance, onLogout }: Props) {
+export function ClassroomsScreen({ api, onLogout }: { api: Api; onLogout: () => void }) {
   const [rows, setRows] = useState<Rows | null>(null)
   const [offline, setOffline] = useState(false)
 
@@ -23,12 +21,7 @@ export function ClassroomsScreen({ api, onOpenAttendance, onLogout }: Props) {
   }, [api])
 
   return (
-    <Page title="Classes" actions={
-      <div className="flex gap-4">
-        <button className={linkButtonClass} onClick={onOpenAttendance}>Appel</button>
-        <button className={linkButtonClass} onClick={onLogout}>Se déconnecter</button>
-      </div>
-    }>
+    <Page title="Classes" actions={<button className={linkButtonClass} onClick={onLogout}>Se déconnecter</button>}>
       {offline && <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>}
       {rows && 'error' in rows && <p className="text-sm text-red-600">{rows.error}</p>}
       {rows && hasData(rows) && (

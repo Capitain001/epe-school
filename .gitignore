@@ -57,3 +57,6 @@ apps/*/src-tauri/gen/
 # base PGlite locale du hub
 .hub-data/
 /apps/desktop/.cache
+
+# build de l'application enseignant
+/apps/teacher/dist/

@@ -973,17 +973,26 @@ dependencies = [
 name = "epe-desktop"
 version = "0.1.0"
 dependencies = [
- "keyring",
- "lan-discovery",
  "lan-host",
- "local-sqlite",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "tauri-client",
  "tauri-plugin-http",
  "tauri-plugin-opener",
  "tokio",
+]
+
+[[package]]
+name = "epe-teacher"
+version = "0.1.0"
+dependencies = [
+ "local-sqlite",
+ "tauri",
+ "tauri-build",
+ "tauri-client",
+ "tauri-plugin-http",
 ]
 
 [[package]]
@@ -3853,6 +3862,15 @@ dependencies = [
  "tauri-utils",
  "tauri-winres",
  "walkdir",
+]
+
+[[package]]
+name = "tauri-client"
+version = "0.1.0"
+dependencies = [
+ "keyring",
+ "lan-discovery",
+ "tauri",
 ]
 
 [[package]]

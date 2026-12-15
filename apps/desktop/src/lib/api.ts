@@ -1,7 +1,7 @@
 import { createRpcClient } from '@epe/rpc'
 import type { ApiClient } from '@web/lib/rpc/contract'
-import { httpFetch } from './http'
-import type { StoredSession } from './session'
+import { httpFetch } from '@epe/client/http'
+import type { StoredSession } from '@epe/client/session'
 
 /** Client RPC typé par le contrat serveur (type seul : aucun code serveur n'est embarqué). */
 export function createApi(session: StoredSession, onExpired: () => void) {

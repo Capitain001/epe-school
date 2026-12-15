@@ -1,0 +1,26 @@
+{
+  "name": "@epe/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts",
+    "./ui": "./src/ui.tsx",
+    "./screens/*": "./src/screens/*.tsx",
+    "./styles.css": "./src/styles.css"
+  },
+  "scripts": {
+    "ts:check": "tsc --noEmit",
+    "test": "bun test src"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-http": "^2",
+    "react": "19.3.1",
+    "tailwindcss": "4.3.3"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "typescript": "^5.9.0"
+  }
+}

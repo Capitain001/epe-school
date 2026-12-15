@@ -1,14 +1,17 @@
 import { useState } from 'react'
-import { hubUrlOf, inTauri, startHub, useDiscoveredHubs } from '../lib/native'
-import { normalizeHubUrl } from '../lib/session'
-import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui'
+import { hubUrlOf, inTauri, useDiscoveredHubs } from '../discovery.ts'
+import { normalizeHubUrl } from '../session.ts'
+import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui.tsx'
 
 export function HubScreen({
   initial,
   onSelect,
+  onStartLocalHub,
 }: {
   initial: string
   onSelect: (hubUrl: string, local?: boolean) => void
+  /** Fourni par la seule application capable d'héberger le serveur. */
+  onStartLocalHub?: () => Promise<{ url: string }>
 }) {
   const { hubs, error: discoveryError } = useDiscoveredHubs()
   const [url, setUrl] = useState(initial)
@@ -28,10 +31,11 @@ export function HubScreen({
   }
 
   async function startHere() {
+    if (!onStartLocalHub) return
     setError(null)
     setStarting(true)
     try {
-      const hub = await startHub()
+      const hub = await onStartLocalHub()
       onSelect(hub.url, true)
     } catch (e) {
       setError(String(e))
@@ -63,7 +67,7 @@ export function HubScreen({
           </section>
         )}
 
-        {inTauri && (
+        {inTauri && onStartLocalHub && (
           <section className="space-y-2">
             <h2 className="text-sm text-[var(--muted)]">Cet appareil</h2>
             <button className={buttonClass} onClick={startHere} disabled={starting}>

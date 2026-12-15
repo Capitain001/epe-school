@@ -1,4 +1,4 @@
-import { httpFetch } from './http'
+import { httpFetch } from './http.ts'
 
 type Result<T> = { data: T } | { error: string }
 export type School = { id: string; name: string }

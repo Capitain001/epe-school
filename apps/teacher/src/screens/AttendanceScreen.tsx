@@ -7,11 +7,11 @@ import {
   getLocalIsoDayOfWeek,
 } from '../lib/attendanceSheet'
 import { useAttendanceSheet } from '../lib/useAttendanceSheet'
-import { FormError, inputClass, linkButtonClass, Page, statusButtonClass } from '../ui'
+import { FormError, inputClass, linkButtonClass, Page, statusButtonClass } from '@epe/client/ui'
 
-type Props = { userId: string; schoolId: string; apiFetch: ApiFetch; onBack: () => void }
+type Props = { userId: string; schoolId: string; apiFetch: ApiFetch; onLogout: () => void }
 
-export function AttendanceScreen({ userId, schoolId, apiFetch, onBack }: Props) {
+export function AttendanceScreen({ userId, schoolId, apiFetch, onLogout }: Props) {
   const now = new Date()
   const sheet = useAttendanceSheet({
     userId,
@@ -22,7 +22,7 @@ export function AttendanceScreen({ userId, schoolId, apiFetch, onBack }: Props) 
   })
 
   return (
-    <Page title="Appel" actions={<button className={linkButtonClass} onClick={onBack}>Classes</button>}>
+    <Page title="Appel" actions={<button className={linkButtonClass} onClick={onLogout}>Se déconnecter</button>}>
       <div className="mb-4 flex items-center justify-between gap-4 text-sm text-[var(--muted)]">
         <span>{describeAttendanceSyncState(sheet.sync)}</span>
         <button className={linkButtonClass} onClick={sheet.synchronize}>Synchroniser</button>

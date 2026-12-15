@@ -9,12 +9,11 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "ts:check": "tsc --noEmit",
-    "test": "bun test src",
     "hub:prepare": "node scripts/prepare-hub.mjs",
     "tauri:build": "tauri build"
   },
   "dependencies": {
-    "@epe/local-db": "workspace:*",
+    "@epe/client": "workspace:*",
     "@epe/rpc": "workspace:*",
     "@epe/types": "workspace:*",
     "@tauri-apps/api": "^2",

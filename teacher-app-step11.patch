@@ -1,0 +1,1436 @@
+diff --git a/.gitignore b/.gitignore
+index e0f9998..34c6267 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -57,3 +57,6 @@ apps/*/src-tauri/gen/
+ # base PGlite locale du hub
+ .hub-data/
+ /apps/desktop/.cache
++
++# build de l'application enseignant
++/apps/teacher/dist/
+diff --git a/Cargo.lock b/Cargo.lock
+index 5a21c05..dc3557d 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -973,19 +973,28 @@ dependencies = [
+ name = "epe-desktop"
+ version = "0.1.0"
+ dependencies = [
+- "keyring",
+- "lan-discovery",
+  "lan-host",
+- "local-sqlite",
+  "serde",
+  "serde_json",
+  "tauri",
+  "tauri-build",
++ "tauri-client",
+  "tauri-plugin-http",
+  "tauri-plugin-opener",
+  "tokio",
+ ]
+ 
++[[package]]
++name = "epe-teacher"
++version = "0.1.0"
++dependencies = [
++ "local-sqlite",
++ "tauri",
++ "tauri-build",
++ "tauri-client",
++ "tauri-plugin-http",
++]
++
+ [[package]]
+ name = "equivalent"
+ version = "1.0.3"
+@@ -3855,6 +3864,15 @@ dependencies = [
+  "walkdir",
+ ]
+ 
++[[package]]
++name = "tauri-client"
++version = "0.1.0"
++dependencies = [
++ "keyring",
++ "lan-discovery",
++ "tauri",
++]
++
+ [[package]]
+ name = "tauri-codegen"
+ version = "2.8.1"
+diff --git a/apps/desktop/package.json b/apps/desktop/package.json
+index 95b72b0..fcaaee3 100644
+--- a/apps/desktop/package.json
++++ b/apps/desktop/package.json
+@@ -9,12 +9,11 @@
+     "tauri": "tauri",
+     "tauri:dev": "tauri dev",
+     "ts:check": "tsc --noEmit",
+-    "test": "bun test src",
+     "hub:prepare": "node scripts/prepare-hub.mjs",
+     "tauri:build": "tauri build"
+   },
+   "dependencies": {
+-    "@epe/local-db": "workspace:*",
++    "@epe/client": "workspace:*",
+     "@epe/rpc": "workspace:*",
+     "@epe/types": "workspace:*",
+     "@tauri-apps/api": "^2",
+diff --git a/apps/desktop/src-tauri/Cargo.toml b/apps/desktop/src-tauri/Cargo.toml
+index f22086b..8e04aa7 100644
+--- a/apps/desktop/src-tauri/Cargo.toml
++++ b/apps/desktop/src-tauri/Cargo.toml
+@@ -16,10 +16,8 @@ tauri-build = { workspace = true }
+ tauri = { workspace = true }
+ tauri-plugin-http = { workspace = true }
+ tauri-plugin-opener = { workspace = true }
+-keyring = { workspace = true }
+ serde = { workspace = true }
+ serde_json = { workspace = true }
+-lan-discovery = { path = "../../../crates/lan-discovery" }
+ lan-host = { path = "../../../crates/lan-host" }
+-local-sqlite = { path = "../../../crates/local-sqlite" }
++tauri-client = { path = "../../../crates/tauri-client" }
+ tokio = { version = "1", features = ["time", "sync"] }
+diff --git a/apps/desktop/src-tauri/src/hub.rs b/apps/desktop/src-tauri/src/hub.rs
+index 5c13914..28d239f 100644
+--- a/apps/desktop/src-tauri/src/hub.rs
++++ b/apps/desktop/src-tauri/src/hub.rs
+@@ -1,13 +1,9 @@
+-// Commandes natives du hub : découverte des hubs du réseau local et hub embarqué sur cet appareil
+-// (sidecar Next.js standalone + runtime, supervisé par `lan-host`).
++// Hub embarqué sur cet appareil (sidecar Next.js standalone + runtime, supervisé par `lan-host`).
+ use std::path::PathBuf;
+-use std::sync::{Arc, Mutex as StdMutex};
+ 
+-use lan_discovery::addr::is_pairable;
+-use lan_discovery::beacon::{bind_listener, run_listener, DiscoveredHub, BEACON_PORT, HUB_TTL};
+ use lan_host::{identity, pick_port, strip_verbatim, HostConfig, HostState, HubHost, DEFAULT_PORT};
+ use serde::Serialize;
+-use tauri::async_runtime::{self, JoinHandle, Mutex};
++use tauri::async_runtime::{self, Mutex};
+ use tauri::{AppHandle, Emitter, Manager, State};
+ 
+ struct RunningHub {
+@@ -18,8 +14,6 @@ struct RunningHub {
+ #[derive(Default)]
+ pub struct HubRuntime {
+     hub: Mutex<Option<RunningHub>>,
+-    discovery: Mutex<Option<JoinHandle<()>>>,
+-    seen: Arc<StdMutex<Vec<DiscoveredHub>>>,
+ }
+ 
+ /// Hub lancé sur cet appareil, tel que vu par l'interface.
+@@ -52,41 +46,6 @@ fn local_hub(port: u16, hub_id: &str) -> LocalHub {
+     LocalHub { url: format!("http://127.0.0.1:{port}"), port, hub_id: hub_id.to_string() }
+ }
+ 
+-// ── Découverte ─────────────────────────────────────────────────────────────
+-
+-/// Écoute les balises du réseau local ; chaque changement est émis (`hubs-changed`). Idempotent.
+-#[tauri::command]
+-pub async fn discover_start(app: AppHandle, state: State<'_, HubRuntime>) -> Result<(), String> {
+-    let mut discovery = state.discovery.lock().await;
+-    if discovery.is_some() {
+-        return Ok(());
+-    }
+-    let socket = bind_listener(BEACON_PORT)
+-        .await
+-        .map_err(|e| format!("Écoute du réseau impossible : {e}"))?;
+-    let seen = state.seen.clone();
+-    let handle = async_runtime::spawn(run_listener(socket, is_pairable, HUB_TTL, move |list| {
+-        let _ = app.emit("hubs-changed", &list);
+-        *seen.lock().unwrap() = list;
+-    }));
+-    *discovery = Some(handle);
+-    Ok(())
+-}
+-
+-#[tauri::command]
+-pub async fn discover_stop(state: State<'_, HubRuntime>) -> Result<(), String> {
+-    if let Some(handle) = state.discovery.lock().await.take() {
+-        handle.abort();
+-    }
+-    state.seen.lock().unwrap().clear();
+-    Ok(())
+-}
+-
+-#[tauri::command]
+-pub fn discovered_hubs(state: State<'_, HubRuntime>) -> Vec<DiscoveredHub> {
+-    state.seen.lock().unwrap().clone()
+-}
+-
+ // ── Hub sur cet appareil ───────────────────────────────────────────────────
+ 
+ /// Dossier du hub embarqué : `EPE_HUB_DIR`, sinon (dev) `src-tauri/resources/hub` s'il est préparé,
+@@ -126,9 +85,10 @@ fn build_config(app: &AppHandle, name: String) -> Result<(HostConfig, String), S
+         ("BETTER_AUTH_URL".into(), format!("http://127.0.0.1:{port}")),
+         ("NEXT_TELEMETRY_DISABLED".into(), "1".into()),
+     ];
+-    // En `tauri:dev`, la webview charge `http://localhost:1420` : Better Auth et CORS doivent l'accepter.
++    // En `tauri:dev`, les webviews chargent Vite (école : 1420, enseignant : 1421) : Better Auth et
++    // CORS doivent accepter ces origines.
+     let dev_origins = if cfg!(debug_assertions) {
+-        "http://localhost:1420,http://127.0.0.1:1420"
++        "http://localhost:1420,http://127.0.0.1:1420,http://localhost:1421,http://127.0.0.1:1421"
+     } else {
+         ""
+     };
+@@ -221,8 +181,5 @@ pub fn shutdown(app: &AppHandle) {
+         if let Some(running) = state.hub.lock().await.take() {
+             running.host.stop().await;
+         }
+-        if let Some(handle) = state.discovery.lock().await.take() {
+-            handle.abort();
+-        }
+     });
+ }
+diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
+index 75b899c..013f673 100644
+--- a/apps/desktop/src-tauri/src/lib.rs
++++ b/apps/desktop/src-tauri/src/lib.rs
+@@ -1,13 +1,8 @@
+ // Le backend reste Next.js : cet appareil en héberge un (hub embarqué, voir hub.rs) ou se connecte
+-// à un hub du réseau local / au cloud. Le jeton est gardé dans le coffre du système (session_token.rs).
++// à un hub du réseau local / au cloud. Le jeton est gardé dans le coffre du système (crates/tauri-client).
+ mod hub;
+-mod local_database;
+-mod session_token;
+ 
+-use std::sync::Arc;
+-
+-use local_sqlite::LocalSqlite;
+-use tauri::Manager;
++use tauri_client::{hub_discovery, session_token};
+ 
+ #[cfg_attr(mobile, tauri::mobile_entry_point)]
+ pub fn run() {
+@@ -15,20 +10,14 @@ pub fn run() {
+         .plugin(tauri_plugin_http::init())
+         .plugin(tauri_plugin_opener::init())
+         .manage(hub::HubRuntime::default())
+-        .setup(|app| {
+-            let directory = app.path().app_data_dir()?.join("local");
+-            app.manage(local_database::LocalDatabases(Arc::new(LocalSqlite::new(directory))));
+-            Ok(())
+-        })
++        .manage(hub_discovery::HubDiscovery::default())
+         .invoke_handler(tauri::generate_handler![
+-            hub::discover_start,
+-            hub::discover_stop,
+-            hub::discovered_hubs,
++            hub_discovery::discover_start,
++            hub_discovery::discover_stop,
++            hub_discovery::discovered_hubs,
+             hub::start_hub,
+             hub::stop_hub,
+             hub::hub_status,
+-            local_database::query_local_database,
+-            local_database::run_local_transaction,
+             session_token::save_session_token,
+             session_token::load_session_token,
+             session_token::delete_session_token,
+diff --git a/apps/desktop/src/App.tsx b/apps/desktop/src/App.tsx
+index 017a807..fcbf39f 100644
+--- a/apps/desktop/src/App.tsx
++++ b/apps/desktop/src/App.tsx
+@@ -1,22 +1,18 @@
+ import { useEffect, useMemo, useState } from 'react'
++import { loadSession, saveSession, type StoredSession } from '@epe/client/session'
++import { shouldStopLocalHub } from '@epe/client/sessionRules'
++import { HubScreen } from '@epe/client/screens/HubScreen'
++import { LoginScreen } from '@epe/client/screens/LoginScreen'
++import { buttonClass, FormError, Page } from '@epe/client/ui'
+ import { createApi } from './lib/api'
+-import { httpFetch } from './lib/http'
+ import { startHub, stopHub } from './lib/native'
+-import { createSyncApiFetch } from './lib/syncApiFetch'
+-import { loadSession, saveSession, type StoredSession } from './lib/session'
+-import { shouldStopLocalHub } from './lib/sessionRules'
+-import { AttendanceScreen } from './screens/AttendanceScreen'
+ import { ClassroomsScreen } from './screens/ClassroomsScreen'
+-import { HubScreen } from './screens/HubScreen'
+-import { LoginScreen } from './screens/LoginScreen'
+-import { buttonClass, FormError, Page } from './ui'
+ 
+ export function App() {
+   // `undefined` : session en cours de lecture (le jeton vient du coffre du système)
+   const [session, setSession] = useState<StoredSession | null | undefined>(undefined)
+   const [localReady, setLocalReady] = useState(false)
+   const [localError, setLocalError] = useState<string | null>(null)
+-  const [screen, setScreen] = useState<'classrooms' | 'attendance'>('classrooms')
+   const needsLocal = !!session?.local
+ 
+   useEffect(() => {
+@@ -65,23 +61,17 @@ export function App() {
+     [session],
+   )
+ 
+-  // Stable tant que la session ne change pas : la synchro périodique en dépend
+-  const syncApiFetch = useMemo(
+-    () =>
+-      session?.token
+-        ? createSyncApiFetch({
+-            hubUrl: session.hubUrl,
+-            token: session.token,
+-            fetch: httpFetch,
+-            onExpired: () => update({ ...session, token: null, schoolId: null }),
+-          })
+-        : null,
+-    [session],
+-  )
+-
+   if (session === undefined) return null
+ 
+-  if (!session) return <HubScreen initial="" onSelect={(hubUrl, local) => update({ hubUrl, token: null, schoolId: null, local })} />
++  if (!session) {
++    return (
++      <HubScreen
++        initial=""
++        onStartLocalHub={startHub}
++        onSelect={(hubUrl, local) => update({ hubUrl, token: null, schoolId: null, local })}
++      />
++    )
++  }
+ 
+   if (needsLocal && !localReady) {
+     return (
+@@ -109,21 +99,5 @@ export function App() {
+       />
+     )
+   }
+-  if (screen === 'attendance' && syncApiFetch && session.userId && session.schoolId) {
+-    return (
+-      <AttendanceScreen
+-        userId={session.userId}
+-        schoolId={session.schoolId}
+-        apiFetch={syncApiFetch}
+-        onBack={() => setScreen('classrooms')}
+-      />
+-    )
+-  }
+-  return (
+-    <ClassroomsScreen
+-      api={api}
+-      onOpenAttendance={() => setScreen('attendance')}
+-      onLogout={() => update({ ...session, token: null, schoolId: null })}
+-    />
+-  )
++  return <ClassroomsScreen api={api} onLogout={() => update({ ...session, token: null, schoolId: null })} />
+ }
+diff --git a/apps/desktop/src/lib/api.ts b/apps/desktop/src/lib/api.ts
+index c9c9ea2..c625184 100644
+--- a/apps/desktop/src/lib/api.ts
++++ b/apps/desktop/src/lib/api.ts
+@@ -1,7 +1,7 @@
+ import { createRpcClient } from '@epe/rpc'
+ import type { ApiClient } from '@web/lib/rpc/contract'
+-import { httpFetch } from './http'
+-import type { StoredSession } from './session'
++import { httpFetch } from '@epe/client/http'
++import type { StoredSession } from '@epe/client/session'
+ 
+ /** Client RPC typé par le contrat serveur (type seul : aucun code serveur n'est embarqué). */
+ export function createApi(session: StoredSession, onExpired: () => void) {
+diff --git a/apps/desktop/src/lib/native.ts b/apps/desktop/src/lib/native.ts
+index 6d1cec5..91bacda 100644
+--- a/apps/desktop/src/lib/native.ts
++++ b/apps/desktop/src/lib/native.ts
+@@ -1,11 +1,6 @@
++// Hub embarqué : propre à l'application de l'école (src-tauri/src/hub.rs).
+ import { invoke } from '@tauri-apps/api/core'
+-import { listen } from '@tauri-apps/api/event'
+-import { useEffect, useState } from 'react'
+ 
+-export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+-
+-/** Hub vu sur le réseau local (balise UDP). `host` est l'adresse d'où vient la balise. */
+-export type DiscoveredHub = { host: string; port: number; name: string; hub: string }
+ /** Hub lancé sur cet appareil. */
+ export type LocalHub = { url: string; port: number; hub_id: string }
+ 
+@@ -16,36 +11,3 @@ export function startHub(name?: string): Promise<LocalHub> {
+ export function stopHub(): Promise<void> {
+   return invoke('stop_hub')
+ }
+-
+-export function hubUrlOf(hub: DiscoveredHub): string {
+-  return `http://${hub.host}:${hub.port}`
+-}
+-
+-/** Hubs du réseau local, tenus à jour tant que l'écran est monté. Vide hors Tauri. */
+-export function useDiscoveredHubs(): { hubs: DiscoveredHub[]; error: string | null } {
+-  const [hubs, setHubs] = useState<DiscoveredHub[]>([])
+-  const [error, setError] = useState<string | null>(null)
+-
+-  useEffect(() => {
+-    if (!inTauri) return
+-    let cancelled = false
+-    let unlisten: (() => void) | undefined
+-
+-    listen<DiscoveredHub[]>('hubs-changed', (event) => setHubs(event.payload)).then((off) => {
+-      if (cancelled) off()
+-      else unlisten = off
+-    })
+-    // L'écoute reste ouverte (idempotent) : revenir sur l'écran ne la relance pas
+-    invoke('discover_start')
+-      .then(() => invoke<DiscoveredHub[]>('discovered_hubs'))
+-      .then((current) => !cancelled && setHubs(current))
+-      .catch((e) => !cancelled && setError(String(e)))
+-
+-    return () => {
+-      cancelled = true
+-      unlisten?.()
+-    }
+-  }, [])
+-
+-  return { hubs, error }
+-}
+diff --git a/apps/desktop/src/main.tsx b/apps/desktop/src/main.tsx
+index 1034945..823eff9 100644
+--- a/apps/desktop/src/main.tsx
++++ b/apps/desktop/src/main.tsx
+@@ -1,6 +1,6 @@
+ import { StrictMode } from 'react'
+ import { createRoot } from 'react-dom/client'
+-import './styles.css'
++import '@epe/client/styles.css'
+ import { App } from './App'
+ 
+ createRoot(document.getElementById('root')!).render(
+diff --git a/apps/desktop/src/screens/ClassroomsScreen.tsx b/apps/desktop/src/screens/ClassroomsScreen.tsx
+index b8ec371..e771206 100644
+--- a/apps/desktop/src/screens/ClassroomsScreen.tsx
++++ b/apps/desktop/src/screens/ClassroomsScreen.tsx
+@@ -2,14 +2,12 @@ import { useEffect, useState } from 'react'
+ import type { createApi } from '../lib/api'
+ import { NetworkError } from '@epe/rpc'
+ import { hasData } from '@epe/types'
+-import { linkButtonClass, Page } from '../ui'
++import { linkButtonClass, Page } from '@epe/client/ui'
+ 
+ type Api = ReturnType<typeof createApi>
+ type Rows = Awaited<ReturnType<Api['getClassroomsAction']>>
+ 
+-type Props = { api: Api; onOpenAttendance: () => void; onLogout: () => void }
+-
+-export function ClassroomsScreen({ api, onOpenAttendance, onLogout }: Props) {
++export function ClassroomsScreen({ api, onLogout }: { api: Api; onLogout: () => void }) {
+   const [rows, setRows] = useState<Rows | null>(null)
+   const [offline, setOffline] = useState(false)
+ 
+@@ -23,12 +21,7 @@ export function ClassroomsScreen({ api, onOpenAttendance, onLogout }: Props) {
+   }, [api])
+ 
+   return (
+-    <Page title="Classes" actions={
+-      <div className="flex gap-4">
+-        <button className={linkButtonClass} onClick={onOpenAttendance}>Appel</button>
+-        <button className={linkButtonClass} onClick={onLogout}>Se déconnecter</button>
+-      </div>
+-    }>
++    <Page title="Classes" actions={<button className={linkButtonClass} onClick={onLogout}>Se déconnecter</button>}>
+       {offline && <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>}
+       {rows && 'error' in rows && <p className="text-sm text-red-600">{rows.error}</p>}
+       {rows && hasData(rows) && (
+diff --git a/apps/teacher/index.html b/apps/teacher/index.html
+new file mode 100644
+index 0000000..555823b
+--- /dev/null
++++ b/apps/teacher/index.html
+@@ -0,0 +1,12 @@
++<!doctype html>
++<html lang="fr">
++  <head>
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++    <title>EPE Enseignant</title>
++  </head>
++  <body>
++    <div id="root"></div>
++    <script type="module" src="/src/main.tsx"></script>
++  </body>
++</html>
+diff --git a/apps/teacher/package.json b/apps/teacher/package.json
+new file mode 100644
+index 0000000..c420e6c
+--- /dev/null
++++ b/apps/teacher/package.json
+@@ -0,0 +1,32 @@
++{
++  "name": "@epe/teacher",
++  "version": "0.0.0",
++  "private": true,
++  "type": "module",
++  "scripts": {
++    "dev": "vite",
++    "build": "vite build",
++    "tauri": "tauri",
++    "tauri:dev": "tauri dev",
++    "tauri:build": "tauri build",
++    "ts:check": "tsc --noEmit",
++    "test": "bun test src"
++  },
++  "dependencies": {
++    "@epe/client": "workspace:*",
++    "@epe/local-db": "workspace:*",
++    "@tauri-apps/api": "^2",
++    "react": "19.3.1",
++    "react-dom": "19.3.1"
++  },
++  "devDependencies": {
++    "@tailwindcss/vite": "4.3.3",
++    "@tauri-apps/cli": "^2",
++    "@types/react": "^19",
++    "@types/react-dom": "^19",
++    "@vitejs/plugin-react": "^4.3.4",
++    "tailwindcss": "4.3.3",
++    "typescript": "^5.9.0",
++    "vite": "^6.0.0"
++  }
++}
+diff --git a/apps/teacher/src-tauri/Cargo.toml b/apps/teacher/src-tauri/Cargo.toml
+new file mode 100644
+index 0000000..703f040
+--- /dev/null
++++ b/apps/teacher/src-tauri/Cargo.toml
+@@ -0,0 +1,19 @@
++[package]
++name = "epe-teacher"
++version.workspace = true
++description = "EPE school enseignant"
++authors = []
++edition.workspace = true
++
++[lib]
++name = "epe_teacher_lib"
++crate-type = ["staticlib", "cdylib", "rlib"]
++
++[build-dependencies]
++tauri-build = { workspace = true }
++
++[dependencies]
++tauri = { workspace = true }
++tauri-plugin-http = { workspace = true }
++local-sqlite = { path = "../../../crates/local-sqlite" }
++tauri-client = { path = "../../../crates/tauri-client" }
+diff --git a/apps/teacher/src-tauri/build.rs b/apps/teacher/src-tauri/build.rs
+new file mode 100644
+index 0000000..d860e1e
+--- /dev/null
++++ b/apps/teacher/src-tauri/build.rs
+@@ -0,0 +1,3 @@
++fn main() {
++    tauri_build::build()
++}
+diff --git a/apps/teacher/src-tauri/capabilities/default.json b/apps/teacher/src-tauri/capabilities/default.json
+new file mode 100644
+index 0000000..5bb9453
+--- /dev/null
++++ b/apps/teacher/src-tauri/capabilities/default.json
+@@ -0,0 +1,18 @@
++{
++  "$schema": "../gen/schemas/desktop-schema.json",
++  "identifier": "default",
++  "description": "Permissions de la fenêtre principale",
++  "windows": ["main"],
++  "permissions": [
++    "core:default",
++    {
++      "identifier": "http:default",
++      "allow": [
++        { "url": "http://*" },
++        { "url": "http://*:*" },
++        { "url": "https://*" },
++        { "url": "https://*:*" }
++      ]
++    }
++  ]
++}
+diff --git a/apps/teacher/src-tauri/icons/128x128.png b/apps/teacher/src-tauri/icons/128x128.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..3e951129ccc963bc106d656c5244470d54c191c2
+GIT binary patch
+literal 392
+zcmeAS@N?(olHy`uVBq!ia0y~yU}ykg4mJh`hQoG=rx_R+{XJbALn`LHy=2J9puls$
+z;J}eT+N_c?z9L^<%$vFUgw=lLAEy}#**c6J<}g0u5lC;aU_K(LaBfrxYe?*1|Iy0i
+VV$FVCoPmLX!PC{xWt~$(69D=QdW8T0
+
+literal 0
+HcmV?d00001
+
+diff --git a/apps/teacher/src-tauri/icons/128x128@2x.png b/apps/teacher/src-tauri/icons/128x128@2x.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..8bedcc3e21bf2013f4e012ead615b4a6a1531bda
+GIT binary patch
+literal 856
+zcmeAS@N?(olHy`uVBq!ia0y~yU}OMc4mJh`hM1xiX$%a^@}4e^Ar*7pUNK~3P~bUW
+zaNx)vZB|JcUy(1b=FQyQu;jBf!;j+(3TH;qXb6nF5O~9Q;s~=#!~8G03=9kmp00i_
+I>zopr05;7AwEzGB
+
+literal 0
+HcmV?d00001
+
+diff --git a/apps/teacher/src-tauri/icons/32x32.png b/apps/teacher/src-tauri/icons/32x32.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..25bc75dc06f16e0caba06b6baafec5187038d934
+GIT binary patch
+literal 106
+zcmeAS@N?(olHy`uVBq!ia0y~yU{C;I4mJh`hT^KKFANL}hMq2tAr*7po-<@*FyJ}7
+vVU5Zm`IlUa`+W{n<<|4fK5fZ>0vsmkRHiVtT#LGV1tjk2>gTe~DWM4fFv}aL
+
+literal 0
+HcmV?d00001
+
+diff --git a/apps/teacher/src-tauri/icons/icon.ico b/apps/teacher/src-tauri/icons/icon.ico
+new file mode 100644
+index 0000000000000000000000000000000000000000..c63fe69d87647daff85bab400cf808e8d89af141
+GIT binary patch
+literal 1408
+zcmZQzU}RusP*7lCU|>*S$YNk%Fk@g~XlQ`&I~W-l7J!&wpuiBp%)p?*#K6!Q;OEZE
+zCB?<Sz`*P2;SvPa%)p?)!N$PAP+V2@g@J*=(9^{+q+-t7bB2rz20Vv1tWh~6|B`EQ
+zzt4fH+<Ly*r!8T|LV&|0oyru(mTOU$uYd$RUHx3vIVCh<u?gh12Cz+s?GjHjFfjT<
+zZMtO0$e_S;z~I1<KiaI4GQJ{TUd)@h`-Ihg<{zgS3fVf09p*4T;t@!1uwXtSsc>#o
+z2x~~}VE@s|<YLW!T^xTrFfuSOFfxGSA*N_W8Uq8fJTxAzV8p|#c{6u6EctBB@Z&gx
+b!kJMt8UiCP1l};7IKu4GF#n4#a=ropLu;VY
+
+literal 0
+HcmV?d00001
+
+diff --git a/apps/teacher/src-tauri/src/lib.rs b/apps/teacher/src-tauri/src/lib.rs
+new file mode 100644
+index 0000000..188c4ab
+--- /dev/null
++++ b/apps/teacher/src-tauri/src/lib.rs
+@@ -0,0 +1,33 @@
++// Application enseignant : cliente d'un hub (jamais serveur). Appel saisi dans la base SQLite de
++// l'appareil (local_database.rs), envoyé au hub dès qu'il est joignable.
++mod local_database;
++
++use std::sync::Arc;
++
++use local_sqlite::LocalSqlite;
++use tauri::Manager;
++use tauri_client::{hub_discovery, session_token};
++
++#[cfg_attr(mobile, tauri::mobile_entry_point)]
++pub fn run() {
++    tauri::Builder::default()
++        .plugin(tauri_plugin_http::init())
++        .manage(hub_discovery::HubDiscovery::default())
++        .setup(|app| {
++            let directory = app.path().app_data_dir()?.join("local");
++            app.manage(local_database::LocalDatabases(Arc::new(LocalSqlite::new(directory))));
++            Ok(())
++        })
++        .invoke_handler(tauri::generate_handler![
++            hub_discovery::discover_start,
++            hub_discovery::discover_stop,
++            hub_discovery::discovered_hubs,
++            local_database::query_local_database,
++            local_database::run_local_transaction,
++            session_token::save_session_token,
++            session_token::load_session_token,
++            session_token::delete_session_token,
++        ])
++        .run(tauri::generate_context!())
++        .expect("erreur au lancement de l'application");
++}
+diff --git a/apps/desktop/src-tauri/src/local_database.rs b/apps/teacher/src-tauri/src/local_database.rs
+similarity index 100%
+rename from apps/desktop/src-tauri/src/local_database.rs
+rename to apps/teacher/src-tauri/src/local_database.rs
+diff --git a/apps/teacher/src-tauri/src/main.rs b/apps/teacher/src-tauri/src/main.rs
+new file mode 100644
+index 0000000..b5de01b
+--- /dev/null
++++ b/apps/teacher/src-tauri/src/main.rs
+@@ -0,0 +1,6 @@
++// Empêche la console Windows en release.
++#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
++
++fn main() {
++    epe_teacher_lib::run()
++}
+diff --git a/apps/teacher/src-tauri/tauri.conf.json b/apps/teacher/src-tauri/tauri.conf.json
+new file mode 100644
+index 0000000..19095a9
+--- /dev/null
++++ b/apps/teacher/src-tauri/tauri.conf.json
+@@ -0,0 +1,24 @@
++{
++  "$schema": "https://schema.tauri.app/config/2",
++  "productName": "EPE Enseignant",
++  "version": "0.1.0",
++  "identifier": "io.epe.school.teacher",
++  "build": {
++    "beforeDevCommand": "bun run dev",
++    "devUrl": "http://localhost:1421",
++    "beforeBuildCommand": "bun run build",
++    "frontendDist": "../dist"
++  },
++  "app": {
++    "windows": [
++      { "title": "EPE Enseignant", "width": 900, "height": 700, "minWidth": 420, "minHeight": 600 }
++    ],
++    "security": { "csp": null }
++  },
++  "bundle": {
++    "active": true,
++    "targets": ["nsis"],
++    "windows": { "nsis": { "installMode": "currentUser" } },
++    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"]
++  }
++}
+diff --git a/apps/teacher/src/App.tsx b/apps/teacher/src/App.tsx
+new file mode 100644
+index 0000000..724e243
+--- /dev/null
++++ b/apps/teacher/src/App.tsx
+@@ -0,0 +1,62 @@
++import { useEffect, useMemo, useState } from 'react'
++import { httpFetch } from '@epe/client/http'
++import { loadSession, saveSession, type StoredSession } from '@epe/client/session'
++import { HubScreen } from '@epe/client/screens/HubScreen'
++import { LoginScreen } from '@epe/client/screens/LoginScreen'
++import { createSyncApiFetch } from './lib/syncApiFetch'
++import { AttendanceScreen } from './screens/AttendanceScreen'
++
++export function App() {
++  // `undefined` : session en cours de lecture (le jeton vient du coffre du système)
++  const [session, setSession] = useState<StoredSession | null | undefined>(undefined)
++
++  useEffect(() => {
++    let cancelled = false
++    loadSession().then((restored) => !cancelled && setSession(restored))
++    return () => {
++      cancelled = true
++    }
++  }, [])
++
++  function update(next: StoredSession | null) {
++    saveSession(next)
++    setSession(next)
++  }
++
++  // Stable tant que la session ne change pas : la synchro périodique en dépend
++  const syncApiFetch = useMemo(
++    () =>
++      session?.token
++        ? createSyncApiFetch({
++            hubUrl: session.hubUrl,
++            token: session.token,
++            fetch: httpFetch,
++            onExpired: () => update({ ...session, token: null, schoolId: null }),
++          })
++        : null,
++    [session],
++  )
++
++  if (session === undefined) return null
++
++  if (!session) return <HubScreen initial="" onSelect={(hubUrl) => update({ hubUrl, token: null, schoolId: null })} />
++
++  if (!syncApiFetch || !session.userId || !session.schoolId) {
++    return (
++      <LoginScreen
++        hubUrl={session.hubUrl}
++        onChangeHub={() => update(null)}
++        onReady={(account, schoolId) => update({ ...session, ...account, schoolId })}
++      />
++    )
++  }
++
++  return (
++    <AttendanceScreen
++      userId={session.userId}
++      schoolId={session.schoolId}
++      apiFetch={syncApiFetch}
++      onLogout={() => update({ ...session, token: null, schoolId: null })}
++    />
++  )
++}
+diff --git a/apps/desktop/src/lib/attendanceSheet.test.ts b/apps/teacher/src/lib/attendanceSheet.test.ts
+similarity index 100%
+rename from apps/desktop/src/lib/attendanceSheet.test.ts
+rename to apps/teacher/src/lib/attendanceSheet.test.ts
+diff --git a/apps/desktop/src/lib/attendanceSheet.ts b/apps/teacher/src/lib/attendanceSheet.ts
+similarity index 100%
+rename from apps/desktop/src/lib/attendanceSheet.ts
+rename to apps/teacher/src/lib/attendanceSheet.ts
+diff --git a/apps/desktop/src/lib/syncApiFetch.ts b/apps/teacher/src/lib/syncApiFetch.ts
+similarity index 100%
+rename from apps/desktop/src/lib/syncApiFetch.ts
+rename to apps/teacher/src/lib/syncApiFetch.ts
+diff --git a/apps/desktop/src/lib/tauriLocalDatabase.ts b/apps/teacher/src/lib/tauriLocalDatabase.ts
+similarity index 100%
+rename from apps/desktop/src/lib/tauriLocalDatabase.ts
+rename to apps/teacher/src/lib/tauriLocalDatabase.ts
+diff --git a/apps/desktop/src/lib/useAttendanceSheet.ts b/apps/teacher/src/lib/useAttendanceSheet.ts
+similarity index 100%
+rename from apps/desktop/src/lib/useAttendanceSheet.ts
+rename to apps/teacher/src/lib/useAttendanceSheet.ts
+diff --git a/apps/teacher/src/main.tsx b/apps/teacher/src/main.tsx
+new file mode 100644
+index 0000000..823eff9
+--- /dev/null
++++ b/apps/teacher/src/main.tsx
+@@ -0,0 +1,10 @@
++import { StrictMode } from 'react'
++import { createRoot } from 'react-dom/client'
++import '@epe/client/styles.css'
++import { App } from './App'
++
++createRoot(document.getElementById('root')!).render(
++  <StrictMode>
++    <App />
++  </StrictMode>,
++)
+diff --git a/apps/desktop/src/screens/AttendanceScreen.tsx b/apps/teacher/src/screens/AttendanceScreen.tsx
+similarity index 95%
+rename from apps/desktop/src/screens/AttendanceScreen.tsx
+rename to apps/teacher/src/screens/AttendanceScreen.tsx
+index e795ecb..f8835e2 100644
+--- a/apps/desktop/src/screens/AttendanceScreen.tsx
++++ b/apps/teacher/src/screens/AttendanceScreen.tsx
+@@ -7,11 +7,11 @@ import {
+   getLocalIsoDayOfWeek,
+ } from '../lib/attendanceSheet'
+ import { useAttendanceSheet } from '../lib/useAttendanceSheet'
+-import { FormError, inputClass, linkButtonClass, Page, statusButtonClass } from '../ui'
++import { FormError, inputClass, linkButtonClass, Page, statusButtonClass } from '@epe/client/ui'
+ 
+-type Props = { userId: string; schoolId: string; apiFetch: ApiFetch; onBack: () => void }
++type Props = { userId: string; schoolId: string; apiFetch: ApiFetch; onLogout: () => void }
+ 
+-export function AttendanceScreen({ userId, schoolId, apiFetch, onBack }: Props) {
++export function AttendanceScreen({ userId, schoolId, apiFetch, onLogout }: Props) {
+   const now = new Date()
+   const sheet = useAttendanceSheet({
+     userId,
+@@ -22,7 +22,7 @@ export function AttendanceScreen({ userId, schoolId, apiFetch, onBack }: Props)
+   })
+ 
+   return (
+-    <Page title="Appel" actions={<button className={linkButtonClass} onClick={onBack}>Classes</button>}>
++    <Page title="Appel" actions={<button className={linkButtonClass} onClick={onLogout}>Se déconnecter</button>}>
+       <div className="mb-4 flex items-center justify-between gap-4 text-sm text-[var(--muted)]">
+         <span>{describeAttendanceSyncState(sheet.sync)}</span>
+         <button className={linkButtonClass} onClick={sheet.synchronize}>Synchroniser</button>
+diff --git a/apps/teacher/tsconfig.json b/apps/teacher/tsconfig.json
+new file mode 100644
+index 0000000..29db2c7
+--- /dev/null
++++ b/apps/teacher/tsconfig.json
+@@ -0,0 +1,9 @@
++{
++  "compilerOptions": {
++    "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
++    "strict": true, "noEmit": true, "skipLibCheck": true, "jsx": "react-jsx",
++    "allowImportingTsExtensions": true, "lib": ["ES2022", "DOM", "DOM.Iterable"]
++  },
++  "include": ["src", "vite.config.ts"],
++  "exclude": ["src/**/*.test.ts"]
++}
+diff --git a/apps/teacher/vite.config.ts b/apps/teacher/vite.config.ts
+new file mode 100644
+index 0000000..20062b7
+--- /dev/null
++++ b/apps/teacher/vite.config.ts
+@@ -0,0 +1,10 @@
++import { defineConfig } from 'vite'
++import react from '@vitejs/plugin-react'
++import tailwindcss from '@tailwindcss/vite'
++
++// Port fixe : tauri.conf.json (devUrl) en dépend.
++export default defineConfig({
++  plugins: [react(), tailwindcss()],
++  clearScreen: false,
++  server: { port: 1421, strictPort: true },
++})
+diff --git a/bun.lock b/bun.lock
+index eaa2038..bcea4a1 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -12,7 +12,7 @@
+       "name": "@epe/desktop",
+       "version": "0.0.0",
+       "dependencies": {
+-        "@epe/local-db": "workspace:*",
++        "@epe/client": "workspace:*",
+         "@epe/rpc": "workspace:*",
+         "@epe/types": "workspace:*",
+         "@tauri-apps/api": "^2",
+@@ -31,6 +31,27 @@
+         "vite": "^6.0.0",
+       },
+     },
++    "apps/teacher": {
++      "name": "@epe/teacher",
++      "version": "0.0.0",
++      "dependencies": {
++        "@epe/client": "workspace:*",
++        "@epe/local-db": "workspace:*",
++        "@tauri-apps/api": "^2",
++        "react": "19.3.1",
++        "react-dom": "19.3.1",
++      },
++      "devDependencies": {
++        "@tailwindcss/vite": "4.3.3",
++        "@tauri-apps/cli": "^2",
++        "@types/react": "^19",
++        "@types/react-dom": "^19",
++        "@vitejs/plugin-react": "^4.3.4",
++        "tailwindcss": "4.3.3",
++        "typescript": "^5.9.0",
++        "vite": "^6.0.0",
++      },
++    },
+     "apps/web": {
+       "name": "@epe/web",
+       "version": "0.1.0",
+@@ -70,6 +91,20 @@
+         "typescript": "^5",
+       },
+     },
++    "packages/client": {
++      "name": "@epe/client",
++      "version": "0.0.0",
++      "dependencies": {
++        "@tauri-apps/api": "^2",
++        "@tauri-apps/plugin-http": "^2",
++        "react": "19.3.1",
++        "tailwindcss": "4.3.3",
++      },
++      "devDependencies": {
++        "@types/react": "^19",
++        "typescript": "^5.9.0",
++      },
++    },
+     "packages/local-db": {
+       "name": "@epe/local-db",
+       "devDependencies": {
+@@ -197,18 +232,18 @@
+ 
+     "@electric-sql/pglite": ["@electric-sql/pglite@0.6.3", "", {}, "sha512-iTCYXXUbH81ZxLZ2A79/pOSpVfPlP2lzxmWSCKTfvI6C6MoXuouHPl/PJwSPbvdq9YzJX+Vqp0SmsmykrUAYOQ=="],
+ 
+-    "@electric-sql/pglite-socket": ["@electric-sql/pglite-socket@0.1.3", "", { "peerDependencies": { "@electric-sql/pglite": "0.4.3" }, "bin": { "pglite-server": "dist/scripts/server.js" } }, "sha512-LAciWM0M1dCL8hlsxu2venbVZcdxema0BtDfpWYVqr+Y468UADw0pFWidhKw1M8sfJ8rdLT71tjMmnirf/IZRQ=="],
+-
+-    "@electric-sql/pglite-tools": ["@electric-sql/pglite-tools@0.3.3", "", { "peerDependencies": { "@electric-sql/pglite": "0.4.3" } }, "sha512-AlzLJTRJ8+UFgK8CmxIpyIpJ0+YaFw02IiOSdYrqxwPXdSyeIShz8aa9Tq+tYFXdPwcaMp/Fc80mQZ1dkOQ/wg=="],
+-
+     "@emnapi/runtime": ["@emnapi/runtime@1.11.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA=="],
+ 
++    "@epe/client": ["@epe/client@workspace:packages/client"],
++
+     "@epe/desktop": ["@epe/desktop@workspace:apps/desktop"],
+ 
+     "@epe/local-db": ["@epe/local-db@workspace:packages/local-db"],
+ 
+     "@epe/rpc": ["@epe/rpc@workspace:packages/rpc"],
+ 
++    "@epe/teacher": ["@epe/teacher@workspace:apps/teacher"],
++
+     "@epe/types": ["@epe/types@workspace:packages/types"],
+ 
+     "@epe/web": ["@epe/web@workspace:apps/web"],
+@@ -1677,10 +1712,6 @@
+ 
+     "@dotenvx/dotenvx/which": ["which@4.0.0", "", { "dependencies": { "isexe": "^3.1.1" }, "bin": { "node-which": "bin/which.js" } }, "sha512-GlaYyEb07DPxYCKhKzplCWBJtvxZcZMrL+4UkrTSJHHPyZU4mYYTv3qaOe77H7EODLSSopAUFAc6W8U4yqvscg=="],
+ 
+-    "@electric-sql/pglite-socket/@electric-sql/pglite": ["@electric-sql/pglite@0.4.3", "", {}, "sha512-ichuWTgtd4mOM1G4SpyGJa5trT03lWbMypDV0fUXUCXg5hiHqVAz/bZyV68NqmkLB7WcYmj1RMJVSp8HV/v/ZQ=="],
+-
+-    "@electric-sql/pglite-tools/@electric-sql/pglite": ["@electric-sql/pglite@0.4.3", "", {}, "sha512-ichuWTgtd4mOM1G4SpyGJa5trT03lWbMypDV0fUXUCXg5hiHqVAz/bZyV68NqmkLB7WcYmj1RMJVSp8HV/v/ZQ=="],
+-
+     "@epe/web/@types/node": ["@types/node@26.6.11", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ=="],
+ 
+     "@eslint-community/eslint-utils/eslint-visitor-keys": ["eslint-visitor-keys@3.4.3", "", {}, "sha512-wpc+LXeiyiisxPlEkUzU6svyS1frIO3Mgxj1fdy7Pm8Ygzguax2N3Fa/D/ag1WqbOprdI+uY6wMUl8/a2G+iag=="],
+@@ -1691,6 +1722,10 @@
+ 
+     "@prisma/dev/@electric-sql/pglite": ["@electric-sql/pglite@0.4.3", "", {}, "sha512-ichuWTgtd4mOM1G4SpyGJa5trT03lWbMypDV0fUXUCXg5hiHqVAz/bZyV68NqmkLB7WcYmj1RMJVSp8HV/v/ZQ=="],
+ 
++    "@prisma/dev/@electric-sql/pglite-socket": ["@electric-sql/pglite-socket@0.1.3", "", { "peerDependencies": { "@electric-sql/pglite": "0.4.3" }, "bin": { "pglite-server": "dist/scripts/server.js" } }, "sha512-LAciWM0M1dCL8hlsxu2venbVZcdxema0BtDfpWYVqr+Y468UADw0pFWidhKw1M8sfJ8rdLT71tjMmnirf/IZRQ=="],
++
++    "@prisma/dev/@electric-sql/pglite-tools": ["@electric-sql/pglite-tools@0.3.3", "", { "peerDependencies": { "@electric-sql/pglite": "0.4.3" } }, "sha512-AlzLJTRJ8+UFgK8CmxIpyIpJ0+YaFw02IiOSdYrqxwPXdSyeIShz8aa9Tq+tYFXdPwcaMp/Fc80mQZ1dkOQ/wg=="],
++
+     "@prisma/dev/valibot": ["valibot@1.4.2", "", { "peerDependencies": { "typescript": ">=5" }, "optionalPeers": ["typescript"] }, "sha512-gjdCvJ6d3RyHAneqxMYMW9QMCwYMb3jpOO0IyHZV1bnRHFBHrX3VkIILt5XYR0WhwHiH7Mty8ovuPZ/O3gamrg=="],
+ 
+     "@prisma/engines/@prisma/get-platform": ["@prisma/get-platform@7.10.1", "", { "dependencies": { "@prisma/debug": "7.10.1" } }, "sha512-iVnghHne5vcaobBjPVCMEjh5r/1UCj394EIGTUclasFRatpR/MQwcM2veLv5kgoFSyYP54nch/lNFCQRYcDxvg=="],
+diff --git a/crates/tauri-client/Cargo.toml b/crates/tauri-client/Cargo.toml
+new file mode 100644
+index 0000000..4abfd97
+--- /dev/null
++++ b/crates/tauri-client/Cargo.toml
+@@ -0,0 +1,9 @@
++[package]
++name = "tauri-client"
++version.workspace = true
++edition.workspace = true
++
++[dependencies]
++keyring = { workspace = true }
++lan-discovery = { path = "../lan-discovery" }
++tauri = { workspace = true }
+diff --git a/crates/tauri-client/src/hub_discovery.rs b/crates/tauri-client/src/hub_discovery.rs
+new file mode 100644
+index 0000000..ac1cdc4
+--- /dev/null
++++ b/crates/tauri-client/src/hub_discovery.rs
+@@ -0,0 +1,46 @@
++// Découverte des hubs du réseau local (balise UDP de `lan-discovery`).
++use std::sync::{Arc, Mutex as StdMutex};
++
++use lan_discovery::addr::is_pairable;
++use lan_discovery::beacon::{bind_listener, run_listener, DiscoveredHub, BEACON_PORT, HUB_TTL};
++use tauri::async_runtime::{self, JoinHandle, Mutex};
++use tauri::{AppHandle, Emitter, State};
++
++#[derive(Default)]
++pub struct HubDiscovery {
++    listener: Mutex<Option<JoinHandle<()>>>,
++    seen: Arc<StdMutex<Vec<DiscoveredHub>>>,
++}
++
++/// Écoute les balises du réseau local ; chaque changement est émis (`hubs-changed`). Idempotent.
++#[tauri::command]
++pub async fn discover_start(app: AppHandle, state: State<'_, HubDiscovery>) -> Result<(), String> {
++    let mut listener = state.listener.lock().await;
++    if listener.is_some() {
++        return Ok(());
++    }
++    let socket = bind_listener(BEACON_PORT)
++        .await
++        .map_err(|e| format!("Écoute du réseau impossible : {e}"))?;
++    let seen = state.seen.clone();
++    let handle = async_runtime::spawn(run_listener(socket, is_pairable, HUB_TTL, move |list| {
++        let _ = app.emit("hubs-changed", &list);
++        *seen.lock().unwrap() = list;
++    }));
++    *listener = Some(handle);
++    Ok(())
++}
++
++#[tauri::command]
++pub async fn discover_stop(state: State<'_, HubDiscovery>) -> Result<(), String> {
++    if let Some(handle) = state.listener.lock().await.take() {
++        handle.abort();
++    }
++    state.seen.lock().unwrap().clear();
++    Ok(())
++}
++
++#[tauri::command]
++pub fn discovered_hubs(state: State<'_, HubDiscovery>) -> Vec<DiscoveredHub> {
++    state.seen.lock().unwrap().clone()
++}
+diff --git a/crates/tauri-client/src/lib.rs b/crates/tauri-client/src/lib.rs
+new file mode 100644
+index 0000000..af34e82
+--- /dev/null
++++ b/crates/tauri-client/src/lib.rs
+@@ -0,0 +1,4 @@
++//! Commandes Tauri communes aux applications clientes (école et enseignant).
++
++pub mod hub_discovery;
++pub mod session_token;
+diff --git a/apps/desktop/src-tauri/src/session_token.rs b/crates/tauri-client/src/session_token.rs
+similarity index 54%
+rename from apps/desktop/src-tauri/src/session_token.rs
+rename to crates/tauri-client/src/session_token.rs
+index 0055883..1e84166 100644
+--- a/apps/desktop/src-tauri/src/session_token.rs
++++ b/crates/tauri-client/src/session_token.rs
+@@ -2,28 +2,32 @@
+ // Secret Service Linux). Android n'est pas pris en charge par ce mode de `keyring`.
+ use keyring::{Entry, Error};
+ use tauri::async_runtime::spawn_blocking;
++use tauri::AppHandle;
+ 
+-const SERVICE: &str = "epe-school";
+ const ACCOUNT: &str = "session-token";
+ 
+ /// Les accès au coffre sont bloquants : ils sortent du fil de l'interface.
++/// Une entrée par application (son identifiant) : les deux applications installées sur le même
++/// poste ne s'écrasent pas leur jeton.
+ async fn with_token_entry<T: Send + 'static>(
++    app: AppHandle,
+     action: impl FnOnce(Entry) -> Result<T, Error> + Send + 'static,
+ ) -> Result<T, String> {
+-    spawn_blocking(move || Entry::new(SERVICE, ACCOUNT).and_then(action))
++    let service = app.config().identifier.clone();
++    spawn_blocking(move || Entry::new(&service, ACCOUNT).and_then(action))
+         .await
+         .map_err(|e| e.to_string())?
+         .map_err(|e| format!("Coffre du système : {e}"))
+ }
+ 
+ #[tauri::command]
+-pub async fn save_session_token(token: String) -> Result<(), String> {
+-    with_token_entry(move |entry| entry.set_password(&token)).await
++pub async fn save_session_token(app: AppHandle, token: String) -> Result<(), String> {
++    with_token_entry(app, move |entry| entry.set_password(&token)).await
+ }
+ 
+ #[tauri::command]
+-pub async fn load_session_token() -> Result<Option<String>, String> {
+-    with_token_entry(|entry| match entry.get_password() {
++pub async fn load_session_token(app: AppHandle) -> Result<Option<String>, String> {
++    with_token_entry(app, |entry| match entry.get_password() {
+         Ok(token) => Ok(Some(token)),
+         Err(Error::NoEntry) => Ok(None),
+         Err(e) => Err(e),
+@@ -32,8 +36,8 @@ pub async fn load_session_token() -> Result<Option<String>, String> {
+ }
+ 
+ #[tauri::command]
+-pub async fn delete_session_token() -> Result<(), String> {
+-    with_token_entry(|entry| match entry.delete_credential() {
++pub async fn delete_session_token(app: AppHandle) -> Result<(), String> {
++    with_token_entry(app, |entry| match entry.delete_credential() {
+         Ok(()) | Err(Error::NoEntry) => Ok(()),
+         Err(e) => Err(e),
+     })
+diff --git a/docs/passasion.md b/docs/passasion.md
+index ea279e7..9bc3812 100644
+--- a/docs/passasion.md
++++ b/docs/passasion.md
+@@ -27,29 +27,30 @@ Point de sauvegarde : à coller en début de nouvelle session, **à mettre à jo
+ - **Base du hub : PGlite retenu** (`@electric-sql/pglite` 0.6.3 + `pglite-prisma-adapter` 0.7.2, détail dans `docs/tasks/hub-pglite.md`). Validé sur le schéma complet (55 tables, triggers, `btree_gist`, `daterange`, contraintes d'exclusion), persistance disque après `kill -9`, inscription d'école, connexion, RPC et concurrence (10 inscriptions simultanées pour 3 places → 3 acceptées ; 100 créations simultanées en 1,6 s ; 200 lectures simultanées en 1,2 s médiane / 2,2 s max). Repli prévu uniquement si la charge réelle sur appareils échoue : SQLite côté hub avec schéma dédié et synchro manuelle.
+ - **Protocole de synchro prévu** : ids UUID v7 côté client, opérations idempotentes (`operationId`), journal serveur à `seq` monotone, pull `since=seq`, suppressions logiques. Conflits : dernier écrivain par champ pour les fiches ; règles métier avec rejet motivé (appel, effectifs, notes verrouillées) ; paiements en ajout seul.
+ - **Actions hors ligne côté enseignant** : appel, saisie de notes, consultation des effectifs. Inscriptions, paiements et emplois du temps restent réservés au hub (cohérence immédiate : effectif max, caisse).
++- **Application enseignant séparée** (`apps/teacher`, décision du propriétaire) : les écrans enseignant n'y sont que là ; `apps/desktop` reste l'application de l'école.
+ - **Ordre des cibles** : l'application enseignant sur Android viendra **après** la version desktop.
+ - **Source de vérité en coupure Internet** : **le hub local fait foi** pendant la coupure (avec réconciliation vers le cloud au retour du réseau).
+ - **Empaquetage du hub** : sidecar = build Next.js `standalone` + binaire runtime embarqué (Tauri sidecar/resource), lancé et supervisé par `crates/lan-host` avec `DB_DRIVER=pglite`.
+ - **Découverte du hub** : balise UDP (reprise d'`attendancy`). La balise ne donne accès à rien : le jeton Better Auth reste obligatoire. Adresse du hub = adresse source du datagramme.
+ 
+ ## 5. État du code
+-Les étapes 1 à 6 sont appliquées et validées ; l'étape 7 (`lan-host-step7`) est validée par le propriétaire ; l'étape 8 (`hub-sidecar-step8`) est validée par le propriétaire (découverte entre deux machines comprise), dépôt en ligne à jour. L'étape 9 (`token-stop-hub-step9`) est livrée en patch, à valider chez le propriétaire (suite demandée avant retour de validation). L'étape 10 (`offline-attendance-step10`, appel hors ligne) est livrée en patch ; elle s'applique après l'étape 9, à valider. (`monorepo-step1`, `rpc-step2`, `desktop-step3`, `types-fix-step3b`, `pglite-spike-step4`, `hub-pglite-step5`, `lan-discovery-step6`) sont appliquées et validées.
++Les étapes 1 à 10 sont appliquées et validées par le propriétaire. L'étape 11 (`teacher-app-step11`, application enseignant séparée) est livrée en patch, à valider.
+ 
+ Structure actuelle :
+ 
+ ```
+-apps/web/            Next.js 16.5.1 (ancien src/, prisma/, scripts/, tests/ ; commandes à lancer d'ici)
+-packages/types/      @epe/types : contrat RPC et garde hasData(r), sans Prisma
+-packages/rpc/        @epe/rpc : createRpcClient, NetworkError, reviveDates
+-apps/desktop/        @epe/desktop : Tauri v2 + Vite/React (choix du hub, connexion, classes) ; hub embarqué (src-tauri/src/hub.rs, scripts/prepare-hub.mjs) ; Cargo.toml racine
+-crates/lan-discovery/ lan-discovery : balise UDP (annonce + écoute), sélection des réseaux
+-crates/lan-host/     lan-host : supervision du sidecar du hub + annonce de la balise + identité persistante du hub
+-crates/local-sqlite/  local-sqlite : bases SQLite des clients (une par utilisateur et école)
+-packages/local-db/   @epe/local-db : outbox + sync d'appel, indépendant de la plateforme (Capacitor retiré à l'étape 10)
+-docs/  skills/  turbo.json  package.json (workspaces bun)
++apps/web/              Next.js 16.5.1 (backend + web)
++apps/desktop/          @epe/desktop : application de l'école (hub embarqué, classes)
++apps/teacher/          @epe/teacher : application enseignant (appel hors ligne)
++packages/client/       @epe/client : écrans serveur/connexion, session, styles, découverte
++packages/local-db/     @epe/local-db : base locale et outbox d'appel
++packages/rpc/, types/  client et contrat RPC
++crates/tauri-client/   commandes Rust partagées (découverte, jeton)
++crates/local-sqlite/   bases SQLite des clients
++crates/lan-discovery/, lan-host/   balise UDP, supervision du hub
+ ```
+ 
+-Workspace Cargo racine : `members = ["apps/*/src-tauri", "crates/*"]`.
++Workspace Cargo racine : `members = ["apps/*/src-tauri", "crates/*"]`. Détail : `docs/techs/desktop.md`.
+ 
+ Fait et vérifié :
+ - **Étape 1 (`monorepo-step1`)** : monorepo bun + turbo, Next 16.5.1. `bun install` OK, tests de règles métier verts.
+@@ -78,8 +79,11 @@ Fait et vérifié :
+   - `apps/desktop` : écran « Appel » (séances du jour, Présent/Absent/Retard/Excusé), synchro à chaque saisie puis toutes les 15 s ; `userId` gardé dans la session (ouvre la base hors ligne ; une reconnexion est demandée une fois).
+   - `seed:demo` fonctionne aussi sur un hub (`DB_DRIVER=pglite`).
+   - Vérifié sous Linux avec la vraie application Tauri et un hub PGlite (`next dev`) : appel en ligne, hub coupé (3 saisies en attente), application fermée puis rouverte hors ligne, hub relancé, 3 pointages présents sur le hub. Jeton relu depuis le coffre Linux (Secret Service). **Non vérifié** : Windows, hub distant sur une autre machine.
++- **Étape 11 (`teacher-app-step11`, patch livré)** : `apps/teacher` créée ; appel retiré de `apps/desktop` ; code commun dans `packages/client` et `crates/tauri-client`. Le jeton est rangé par application (une reconnexion demandée dans l'application école). Vérifié sous Linux avec les deux applications Tauri et un hub `next dev` : appel en ligne, hors ligne, réouverture, resynchronisation, déconnexion, puis connexion de l'application école. **Non vérifié** : Windows, découverte réelle depuis `apps/teacher`.
+ 
+ ## 6. Pièges et limites connus
++- L'application enseignant garde l'adresse IP du hub : si elle change, il faut se déconnecter (en ligne) puis rechoisir le serveur.
++- `apps/desktop/dist/` est toujours commité (à retirer du suivi git).
+ - La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).
+ - Aucun écran ne crée d'enseignant ni d'emploi du temps : l'appel n'est utilisable qu'avec `seed:demo` (séances du lundi au vendredi uniquement).
+ - Seule la date du jour est appelable ; les effectifs doivent avoir été chargés en ligne auparavant.
+@@ -101,10 +105,11 @@ Fait et vérifié :
+ - Balise UDP : non testée sur de vrais appareils (point d'accès Android, Windows, pare-feu Windows qui peut bloquer l'écoute UDP).
+ 
+ ## 7. Prochaines étapes
+-1. **Valider les étapes 9 et 10 chez le propriétaire** (appliquer les deux patchs dans l'ordre).
+-2. **Lot 2 puis emploi du temps** : écrans enseignants et créneaux, indispensables pour un appel réel.
+-3. **Synchro, suite** : journal `seq` et pull par curseur, notes hors ligne, repli hub → cloud, chiffrement local, tests de conflits à deux appareils.
+-4. **Application enseignant Android** (après la version desktop).
++1. **Valider l'étape 11 chez le propriétaire.**
++2. **Lot 2 puis emploi du temps** dans `apps/web` / `apps/desktop` : enseignants et créneaux, indispensables pour un appel réel.
++3. **Application enseignant** : retrouver le hub par son identifiant quand son IP change ; chiffrement de la base locale.
++4. **Synchro, suite** : journal `seq` et pull par curseur, notes hors ligne, repli hub → cloud, tests de conflits.
++5. **Android** (après la version desktop) : stockage du jeton, permissions réseau.
+ 
+ ## 8. Questions encore ouvertes pour le propriétaire
+ - Mobile Money et notifications SMS : hors périmètre hors ligne, à cadrer plus tard.
+\ No newline at end of file
+diff --git a/docs/techs/desktop.md b/docs/techs/desktop.md
+index f938091..c59a2fd 100644
+--- a/docs/techs/desktop.md
++++ b/docs/techs/desktop.md
+@@ -1,15 +1,27 @@
+-# apps/desktop (Tauri v2)
++# Applications Tauri v2 (Vite + React 19 + Tailwind v4)
+ 
+-Client léger : Vite + React 19 + Tailwind v4, aucun accès Prisma. Il parle à un hub (LAN) ou au cloud via `@epe/rpc`.
++Aucun accès Prisma : elles parlent à un hub (LAN) ou au cloud.
+ 
+-- Écrans : adresse du serveur → connexion (Better Auth, jeton `set-auth-token`) → choix d'école → classes (premier écran RPC, `getClassroomsAction`).
+-- `src/lib/http.ts` : dans Tauri, `fetch` passe par `@tauri-apps/plugin-http` (Rust : pas de CORS, en-têtes lisibles) ; navigateur = fetch natif (CORS à configurer pour `vite dev` seul).
+-- `src/lib/api.ts` : type `ApiClient` importé du contrat serveur (alias `@web/*`, type seul). Un 401 efface la session.
+-- `src/lib/session.ts` : hub et école en `localStorage` ; jeton dans le coffre du système (`src-tauri/src/session_token.rs`, crate `keyring` 4). Règles pures et testées dans `sessionRules.ts` (`bun test src` depuis `apps/desktop`). Android demandera un autre stockage.
+-- Appel hors ligne : `AttendanceScreen` lit et écrit uniquement dans la base SQLite de l'appareil (`src-tauri/src/local_database.rs` → `crates/local-sqlite`, une base par utilisateur et école, sous `<app_data>/local/`, **non chiffrée**). La file d'attente et la synchro sont dans `packages/local-db` ; envoi à chaque saisie puis toutes les 15 s.
+-- Données de test sur un hub : fermer l'application, puis `seed:demo` avec `DB_DRIVER=pglite` et `PGLITE_DATA_DIR=<app_data>/hub/data` (séances du lundi au vendredi).
+-- Quitter le hub de cet appareil pour un autre serveur l'arrête (les autres appareils sont alors coupés) ; la déconnexion le laisse tourner.
+-- Hub : définir `BETTER_AUTH_URL` sur l'adresse LAN du serveur ; `RPC_ALLOWED_ORIGINS` pour les origines hors Tauri.
+-- Rust : workspace Cargo racine (`apps/*/src-tauri`) ; `tauri dev` / `tauri build` depuis `apps/desktop` (icônes provisoires : `bun tauri icon <png>`).
++| Dossier | Rôle |
++|---|---|
++| `apps/desktop` (`io.epe.school`) | Application de l'école : héberge le hub ou s'y connecte ; classes (RPC `@epe/rpc`). |
++| `apps/teacher` (`io.epe.school.teacher`) | Application enseignant : cliente seulement ; appel hors ligne. |
++| `packages/client` | Écrans choix du serveur et connexion, session, styles, découverte (partagés). |
++| `packages/local-db` | Base locale et file d'attente de l'appel. |
++| `crates/tauri-client` | Commandes Rust partagées : découverte des hubs, jeton. |
+ 
+-Non vérifié ici : compilation Rust (pas de toolchain dans le bac à sable), `ts:check` complet (dépend de `prisma generate`), exécution contre un vrai serveur.
++## Session
++
++Hub et école en `localStorage` ; jeton dans le coffre du système (`crates/tauri-client`, `keyring` 4), une entrée par application. Règles pures : `packages/client/src/sessionRules.ts`. Android demandera un autre stockage.
++
++## Appel hors ligne (`apps/teacher`)
++
++- L'écran lit et écrit uniquement dans la base SQLite de l'appareil (`src-tauri/src/local_database.rs` → `crates/local-sqlite`), une base par utilisateur et école sous `<app_data>/local/`, **non chiffrée**.
++- Envoi à chaque saisie puis toutes les 15 s.
++- Données de test : fermer l'application école, puis `seed:demo` avec `DB_DRIVER=pglite` et `PGLITE_DATA_DIR=<app_data>/hub/data` de `io.epe.school` (séances du lundi au vendredi).
++
++## Lancer
++
++- `bun run tauri:dev` dans `apps/desktop` (port 1420) ou `apps/teacher` (port 1421) ; les deux peuvent tourner en même temps.
++- Un hub lancé en dev accepte ces deux origines. Autre hub (`next dev`, application installée) utilisé par une application en dev : ajouter `http://localhost:1421` à `RPC_ALLOWED_ORIGINS`.
++- Quitter le hub de l'appareil pour un autre serveur l'arrête ; la déconnexion le laisse tourner.
+diff --git a/packages/client/package.json b/packages/client/package.json
+new file mode 100644
+index 0000000..068c439
+--- /dev/null
++++ b/packages/client/package.json
+@@ -0,0 +1,26 @@
++{
++  "name": "@epe/client",
++  "version": "0.0.0",
++  "private": true,
++  "type": "module",
++  "exports": {
++    "./*": "./src/*.ts",
++    "./ui": "./src/ui.tsx",
++    "./screens/*": "./src/screens/*.tsx",
++    "./styles.css": "./src/styles.css"
++  },
++  "scripts": {
++    "ts:check": "tsc --noEmit",
++    "test": "bun test src"
++  },
++  "dependencies": {
++    "@tauri-apps/api": "^2",
++    "@tauri-apps/plugin-http": "^2",
++    "react": "19.3.1",
++    "tailwindcss": "4.3.3"
++  },
++  "devDependencies": {
++    "@types/react": "^19",
++    "typescript": "^5.9.0"
++  }
++}
+diff --git a/apps/desktop/src/lib/auth.ts b/packages/client/src/auth.ts
+similarity index 98%
+rename from apps/desktop/src/lib/auth.ts
+rename to packages/client/src/auth.ts
+index 95257b6..2d9d215 100644
+--- a/apps/desktop/src/lib/auth.ts
++++ b/packages/client/src/auth.ts
+@@ -1,4 +1,4 @@
+-import { httpFetch } from './http'
++import { httpFetch } from './http.ts'
+ 
+ type Result<T> = { data: T } | { error: string }
+ export type School = { id: string; name: string }
+diff --git a/packages/client/src/discovery.ts b/packages/client/src/discovery.ts
+new file mode 100644
+index 0000000..da49eac
+--- /dev/null
++++ b/packages/client/src/discovery.ts
+@@ -0,0 +1,42 @@
++// Hubs vus sur le réseau local (commandes de `crates/tauri-client`).
++import { invoke } from '@tauri-apps/api/core'
++import { listen } from '@tauri-apps/api/event'
++import { useEffect, useState } from 'react'
++
++export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
++
++/** Hub vu sur le réseau local (balise UDP). `host` est l'adresse d'où vient la balise. */
++export type DiscoveredHub = { host: string; port: number; name: string; hub: string }
++
++export function hubUrlOf(hub: DiscoveredHub): string {
++  return `http://${hub.host}:${hub.port}`
++}
++
++/** Hubs du réseau local, tenus à jour tant que l'écran est monté. Vide hors Tauri. */
++export function useDiscoveredHubs(): { hubs: DiscoveredHub[]; error: string | null } {
++  const [hubs, setHubs] = useState<DiscoveredHub[]>([])
++  const [error, setError] = useState<string | null>(null)
++
++  useEffect(() => {
++    if (!inTauri) return
++    let cancelled = false
++    let unlisten: (() => void) | undefined
++
++    listen<DiscoveredHub[]>('hubs-changed', (event) => setHubs(event.payload)).then((off) => {
++      if (cancelled) off()
++      else unlisten = off
++    })
++    // L'écoute reste ouverte (idempotent) : revenir sur l'écran ne la relance pas
++    invoke('discover_start')
++      .then(() => invoke<DiscoveredHub[]>('discovered_hubs'))
++      .then((current) => !cancelled && setHubs(current))
++      .catch((e) => !cancelled && setError(String(e)))
++
++    return () => {
++      cancelled = true
++      unlisten?.()
++    }
++  }, [])
++
++  return { hubs, error }
++}
+diff --git a/apps/desktop/src/lib/http.ts b/packages/client/src/http.ts
+similarity index 100%
+rename from apps/desktop/src/lib/http.ts
+rename to packages/client/src/http.ts
+diff --git a/apps/desktop/src/screens/HubScreen.tsx b/packages/client/src/screens/HubScreen.tsx
+similarity index 88%
+rename from apps/desktop/src/screens/HubScreen.tsx
+rename to packages/client/src/screens/HubScreen.tsx
+index 58550c9..fb715d4 100644
+--- a/apps/desktop/src/screens/HubScreen.tsx
++++ b/packages/client/src/screens/HubScreen.tsx
+@@ -1,14 +1,17 @@
+ import { useState } from 'react'
+-import { hubUrlOf, inTauri, startHub, useDiscoveredHubs } from '../lib/native'
+-import { normalizeHubUrl } from '../lib/session'
+-import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui'
++import { hubUrlOf, inTauri, useDiscoveredHubs } from '../discovery.ts'
++import { normalizeHubUrl } from '../session.ts'
++import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui.tsx'
+ 
+ export function HubScreen({
+   initial,
+   onSelect,
++  onStartLocalHub,
+ }: {
+   initial: string
+   onSelect: (hubUrl: string, local?: boolean) => void
++  /** Fourni par la seule application capable d'héberger le serveur. */
++  onStartLocalHub?: () => Promise<{ url: string }>
+ }) {
+   const { hubs, error: discoveryError } = useDiscoveredHubs()
+   const [url, setUrl] = useState(initial)
+@@ -28,10 +31,11 @@ export function HubScreen({
+   }
+ 
+   async function startHere() {
++    if (!onStartLocalHub) return
+     setError(null)
+     setStarting(true)
+     try {
+-      const hub = await startHub()
++      const hub = await onStartLocalHub()
+       onSelect(hub.url, true)
+     } catch (e) {
+       setError(String(e))
+@@ -63,7 +67,7 @@ export function HubScreen({
+           </section>
+         )}
+ 
+-        {inTauri && (
++        {inTauri && onStartLocalHub && (
+           <section className="space-y-2">
+             <h2 className="text-sm text-[var(--muted)]">Cet appareil</h2>
+             <button className={buttonClass} onClick={startHere} disabled={starting}>
+diff --git a/apps/desktop/src/screens/LoginScreen.tsx b/packages/client/src/screens/LoginScreen.tsx
+similarity index 97%
+rename from apps/desktop/src/screens/LoginScreen.tsx
+rename to packages/client/src/screens/LoginScreen.tsx
+index 8ecaaec..d0dbd23 100644
+--- a/apps/desktop/src/screens/LoginScreen.tsx
++++ b/packages/client/src/screens/LoginScreen.tsx
+@@ -1,6 +1,6 @@
+ import { useState } from 'react'
+-import { getSchools, setActiveSchool, signIn, type School, type SignedInAccount } from '../lib/auth'
+-import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui'
++import { getSchools, setActiveSchool, signIn, type School, type SignedInAccount } from '../auth.ts'
++import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui.tsx'
+ 
+ type Props = {
+   hubUrl: string
+diff --git a/apps/desktop/src/lib/session.ts b/packages/client/src/session.ts
+similarity index 94%
+rename from apps/desktop/src/lib/session.ts
+rename to packages/client/src/session.ts
+index fc58fb6..e3fdb37 100644
+--- a/apps/desktop/src/lib/session.ts
++++ b/packages/client/src/session.ts
+@@ -1,8 +1,8 @@
+-// Hub choisi dans localStorage ; jeton Bearer dans le coffre du système (Tauri). En `vite dev` seul
++// Hub choisi dans localStorage ; jeton Bearer dans le coffre du système (crates/tauri-client). En `vite dev` seul
+ // (navigateur), le jeton ne vit que le temps de la page.
+ import { invoke } from '@tauri-apps/api/core'
+-import { inTauri } from './native'
+-import { restoreSession, toPersistedSession, type StoredSession } from './sessionRules'
++import { inTauri } from './discovery.ts'
++import { restoreSession, toPersistedSession, type StoredSession } from './sessionRules.ts'
+ 
+ export type { StoredSession }
+ 
+diff --git a/apps/desktop/src/lib/sessionRules.test.ts b/packages/client/src/sessionRules.test.ts
+similarity index 100%
+rename from apps/desktop/src/lib/sessionRules.test.ts
+rename to packages/client/src/sessionRules.test.ts
+diff --git a/apps/desktop/src/lib/sessionRules.ts b/packages/client/src/sessionRules.ts
+similarity index 100%
+rename from apps/desktop/src/lib/sessionRules.ts
+rename to packages/client/src/sessionRules.ts
+diff --git a/apps/desktop/src/styles.css b/packages/client/src/styles.css
+similarity index 77%
+rename from apps/desktop/src/styles.css
+rename to packages/client/src/styles.css
+index 1f3fafe..b710808 100644
+--- a/apps/desktop/src/styles.css
++++ b/packages/client/src/styles.css
+@@ -1,4 +1,6 @@
+ @import "tailwindcss";
++/* Les classes des écrans partagés doivent être générées dans chaque application */
++@source "./";
+ 
+ :root {
+   --background: #ffffff;
+diff --git a/apps/desktop/src/ui.tsx b/packages/client/src/ui.tsx
+similarity index 100%
+rename from apps/desktop/src/ui.tsx
+rename to packages/client/src/ui.tsx
+diff --git a/packages/client/tsconfig.json b/packages/client/tsconfig.json
+new file mode 100644
+index 0000000..e0dadb6
+--- /dev/null
++++ b/packages/client/tsconfig.json
+@@ -0,0 +1,9 @@
++{
++  "compilerOptions": {
++    "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
++    "strict": true, "noEmit": true, "skipLibCheck": true, "jsx": "react-jsx",
++    "allowImportingTsExtensions": true, "lib": ["ES2022", "DOM", "DOM.Iterable"]
++  },
++  "include": ["src"],
++  "exclude": ["src/**/*.test.ts"]
++}

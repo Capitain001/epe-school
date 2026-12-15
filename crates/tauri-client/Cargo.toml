@@ -1,0 +1,9 @@
+[package]
+name = "tauri-client"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+keyring = { workspace = true }
+lan-discovery = { path = "../lan-discovery" }
+tauri = { workspace = true }

@@ -1,13 +1,9 @@
-// Commandes natives du hub : découverte des hubs du réseau local et hub embarqué sur cet appareil
-// (sidecar Next.js standalone + runtime, supervisé par `lan-host`).
+// Hub embarqué sur cet appareil (sidecar Next.js standalone + runtime, supervisé par `lan-host`).
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex as StdMutex};
 
-use lan_discovery::addr::is_pairable;
-use lan_discovery::beacon::{bind_listener, run_listener, DiscoveredHub, BEACON_PORT, HUB_TTL};
 use lan_host::{identity, pick_port, strip_verbatim, HostConfig, HostState, HubHost, DEFAULT_PORT};
 use serde::Serialize;
-use tauri::async_runtime::{self, JoinHandle, Mutex};
+use tauri::async_runtime::{self, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 struct RunningHub {
@@ -18,8 +14,6 @@ struct RunningHub {
 #[derive(Default)]
 pub struct HubRuntime {
     hub: Mutex<Option<RunningHub>>,
-    discovery: Mutex<Option<JoinHandle<()>>>,
-    seen: Arc<StdMutex<Vec<DiscoveredHub>>>,
 }
 
 /// Hub lancé sur cet appareil, tel que vu par l'interface.
@@ -50,41 +44,6 @@ fn event_of(state: &HostState) -> HubStateEvent {
 
 fn local_hub(port: u16, hub_id: &str) -> LocalHub {
     LocalHub { url: format!("http://127.0.0.1:{port}"), port, hub_id: hub_id.to_string() }
-}
-
-// ── Découverte ─────────────────────────────────────────────────────────────
-
-/// Écoute les balises du réseau local ; chaque changement est émis (`hubs-changed`). Idempotent.
-#[tauri::command]
-pub async fn discover_start(app: AppHandle, state: State<'_, HubRuntime>) -> Result<(), String> {
-    let mut discovery = state.discovery.lock().await;
-    if discovery.is_some() {
-        return Ok(());
-    }
-    let socket = bind_listener(BEACON_PORT)
-        .await
-        .map_err(|e| format!("Écoute du réseau impossible : {e}"))?;
-    let seen = state.seen.clone();
-    let handle = async_runtime::spawn(run_listener(socket, is_pairable, HUB_TTL, move |list| {
-        let _ = app.emit("hubs-changed", &list);
-        *seen.lock().unwrap() = list;
-    }));
-    *discovery = Some(handle);
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn discover_stop(state: State<'_, HubRuntime>) -> Result<(), String> {
-    if let Some(handle) = state.discovery.lock().await.take() {
-        handle.abort();
-    }
-    state.seen.lock().unwrap().clear();
-    Ok(())
-}
-
-#[tauri::command]
-pub fn discovered_hubs(state: State<'_, HubRuntime>) -> Vec<DiscoveredHub> {
-    state.seen.lock().unwrap().clone()
 }
 
 // ── Hub sur cet appareil ───────────────────────────────────────────────────
@@ -126,9 +85,10 @@ fn build_config(app: &AppHandle, name: String) -> Result<(HostConfig, String), S
         ("BETTER_AUTH_URL".into(), format!("http://127.0.0.1:{port}")),
         ("NEXT_TELEMETRY_DISABLED".into(), "1".into()),
     ];
-    // En `tauri:dev`, la webview charge `http://localhost:1420` : Better Auth et CORS doivent l'accepter.
+    // En `tauri:dev`, les webviews chargent Vite (école : 1420, enseignant : 1421) : Better Auth et
+    // CORS doivent accepter ces origines.
     let dev_origins = if cfg!(debug_assertions) {
-        "http://localhost:1420,http://127.0.0.1:1420"
+        "http://localhost:1420,http://127.0.0.1:1420,http://localhost:1421,http://127.0.0.1:1421"
     } else {
         ""
     };
@@ -220,9 +180,6 @@ pub fn shutdown(app: &AppHandle) {
     async_runtime::block_on(async {
         if let Some(running) = state.hub.lock().await.take() {
             running.host.stop().await;
-        }
-        if let Some(handle) = state.discovery.lock().await.take() {
-            handle.abort();
         }
     });
 }

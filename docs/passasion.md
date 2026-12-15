@@ -27,29 +27,30 @@ Point de sauvegarde : à coller en début de nouvelle session, **à mettre à jo
 - **Base du hub : PGlite retenu** (`@electric-sql/pglite` 0.6.3 + `pglite-prisma-adapter` 0.7.2, détail dans `docs/tasks/hub-pglite.md`). Validé sur le schéma complet (55 tables, triggers, `btree_gist`, `daterange`, contraintes d'exclusion), persistance disque après `kill -9`, inscription d'école, connexion, RPC et concurrence (10 inscriptions simultanées pour 3 places → 3 acceptées ; 100 créations simultanées en 1,6 s ; 200 lectures simultanées en 1,2 s médiane / 2,2 s max). Repli prévu uniquement si la charge réelle sur appareils échoue : SQLite côté hub avec schéma dédié et synchro manuelle.
 - **Protocole de synchro prévu** : ids UUID v7 côté client, opérations idempotentes (`operationId`), journal serveur à `seq` monotone, pull `since=seq`, suppressions logiques. Conflits : dernier écrivain par champ pour les fiches ; règles métier avec rejet motivé (appel, effectifs, notes verrouillées) ; paiements en ajout seul.
 - **Actions hors ligne côté enseignant** : appel, saisie de notes, consultation des effectifs. Inscriptions, paiements et emplois du temps restent réservés au hub (cohérence immédiate : effectif max, caisse).
+- **Application enseignant séparée** (`apps/teacher`, décision du propriétaire) : les écrans enseignant n'y sont que là ; `apps/desktop` reste l'application de l'école.
 - **Ordre des cibles** : l'application enseignant sur Android viendra **après** la version desktop.
 - **Source de vérité en coupure Internet** : **le hub local fait foi** pendant la coupure (avec réconciliation vers le cloud au retour du réseau).
 - **Empaquetage du hub** : sidecar = build Next.js `standalone` + binaire runtime embarqué (Tauri sidecar/resource), lancé et supervisé par `crates/lan-host` avec `DB_DRIVER=pglite`.
 - **Découverte du hub** : balise UDP (reprise d'`attendancy`). La balise ne donne accès à rien : le jeton Better Auth reste obligatoire. Adresse du hub = adresse source du datagramme.
 
 ## 5. État du code
-Les étapes 1 à 6 sont appliquées et validées ; l'étape 7 (`lan-host-step7`) est validée par le propriétaire ; l'étape 8 (`hub-sidecar-step8`) est validée par le propriétaire (découverte entre deux machines comprise), dépôt en ligne à jour. L'étape 9 (`token-stop-hub-step9`) est livrée en patch, à valider chez le propriétaire (suite demandée avant retour de validation). L'étape 10 (`offline-attendance-step10`, appel hors ligne) est livrée en patch ; elle s'applique après l'étape 9, à valider. (`monorepo-step1`, `rpc-step2`, `desktop-step3`, `types-fix-step3b`, `pglite-spike-step4`, `hub-pglite-step5`, `lan-discovery-step6`) sont appliquées et validées.
+Les étapes 1 à 10 sont appliquées et validées par le propriétaire. L'étape 11 (`teacher-app-step11`, application enseignant séparée) est livrée en patch, à valider.
 
 Structure actuelle :
 
 ```
-apps/web/            Next.js 16.5.1 (ancien src/, prisma/, scripts/, tests/ ; commandes à lancer d'ici)
-packages/types/      @epe/types : contrat RPC et garde hasData(r), sans Prisma
-packages/rpc/        @epe/rpc : createRpcClient, NetworkError, reviveDates
-apps/desktop/        @epe/desktop : Tauri v2 + Vite/React (choix du hub, connexion, classes) ; hub embarqué (src-tauri/src/hub.rs, scripts/prepare-hub.mjs) ; Cargo.toml racine
-crates/lan-discovery/ lan-discovery : balise UDP (annonce + écoute), sélection des réseaux
-crates/lan-host/     lan-host : supervision du sidecar du hub + annonce de la balise + identité persistante du hub
-crates/local-sqlite/  local-sqlite : bases SQLite des clients (une par utilisateur et école)
-packages/local-db/   @epe/local-db : outbox + sync d'appel, indépendant de la plateforme (Capacitor retiré à l'étape 10)
-docs/  skills/  turbo.json  package.json (workspaces bun)
+apps/web/              Next.js 16.5.1 (backend + web)
+apps/desktop/          @epe/desktop : application de l'école (hub embarqué, classes)
+apps/teacher/          @epe/teacher : application enseignant (appel hors ligne)
+packages/client/       @epe/client : écrans serveur/connexion, session, styles, découverte
+packages/local-db/     @epe/local-db : base locale et outbox d'appel
+packages/rpc/, types/  client et contrat RPC
+crates/tauri-client/   commandes Rust partagées (découverte, jeton)
+crates/local-sqlite/   bases SQLite des clients
+crates/lan-discovery/, lan-host/   balise UDP, supervision du hub
 ```
 
-Workspace Cargo racine : `members = ["apps/*/src-tauri", "crates/*"]`.
+Workspace Cargo racine : `members = ["apps/*/src-tauri", "crates/*"]`. Détail : `docs/techs/desktop.md`.
 
 Fait et vérifié :
 - **Étape 1 (`monorepo-step1`)** : monorepo bun + turbo, Next 16.5.1. `bun install` OK, tests de règles métier verts.
@@ -78,8 +79,11 @@ Fait et vérifié :
   - `apps/desktop` : écran « Appel » (séances du jour, Présent/Absent/Retard/Excusé), synchro à chaque saisie puis toutes les 15 s ; `userId` gardé dans la session (ouvre la base hors ligne ; une reconnexion est demandée une fois).
   - `seed:demo` fonctionne aussi sur un hub (`DB_DRIVER=pglite`).
   - Vérifié sous Linux avec la vraie application Tauri et un hub PGlite (`next dev`) : appel en ligne, hub coupé (3 saisies en attente), application fermée puis rouverte hors ligne, hub relancé, 3 pointages présents sur le hub. Jeton relu depuis le coffre Linux (Secret Service). **Non vérifié** : Windows, hub distant sur une autre machine.
+- **Étape 11 (`teacher-app-step11`, patch livré)** : `apps/teacher` créée ; appel retiré de `apps/desktop` ; code commun dans `packages/client` et `crates/tauri-client`. Le jeton est rangé par application (une reconnexion demandée dans l'application école). Vérifié sous Linux avec les deux applications Tauri et un hub `next dev` : appel en ligne, hors ligne, réouverture, resynchronisation, déconnexion, puis connexion de l'application école. **Non vérifié** : Windows, découverte réelle depuis `apps/teacher`.
 
 ## 6. Pièges et limites connus
+- L'application enseignant garde l'adresse IP du hub : si elle change, il faut se déconnecter (en ligne) puis rechoisir le serveur.
+- `apps/desktop/dist/` est toujours commité (à retirer du suivi git).
 - La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).
 - Aucun écran ne crée d'enseignant ni d'emploi du temps : l'appel n'est utilisable qu'avec `seed:demo` (séances du lundi au vendredi uniquement).
 - Seule la date du jour est appelable ; les effectifs doivent avoir été chargés en ligne auparavant.
@@ -101,10 +105,11 @@ Fait et vérifié :
 - Balise UDP : non testée sur de vrais appareils (point d'accès Android, Windows, pare-feu Windows qui peut bloquer l'écoute UDP).
 
 ## 7. Prochaines étapes
-1. **Valider les étapes 9 et 10 chez le propriétaire** (appliquer les deux patchs dans l'ordre).
-2. **Lot 2 puis emploi du temps** : écrans enseignants et créneaux, indispensables pour un appel réel.
-3. **Synchro, suite** : journal `seq` et pull par curseur, notes hors ligne, repli hub → cloud, chiffrement local, tests de conflits à deux appareils.
-4. **Application enseignant Android** (après la version desktop).
+1. **Valider l'étape 11 chez le propriétaire.**
+2. **Lot 2 puis emploi du temps** dans `apps/web` / `apps/desktop` : enseignants et créneaux, indispensables pour un appel réel.
+3. **Application enseignant** : retrouver le hub par son identifiant quand son IP change ; chiffrement de la base locale.
+4. **Synchro, suite** : journal `seq` et pull par curseur, notes hors ligne, repli hub → cloud, tests de conflits.
+5. **Android** (après la version desktop) : stockage du jeton, permissions réseau.
 
 ## 8. Questions encore ouvertes pour le propriétaire
 - Mobile Money et notifications SMS : hors périmètre hors ligne, à cadrer plus tard.

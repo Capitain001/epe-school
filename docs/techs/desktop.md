@@ -1,15 +1,27 @@
-# apps/desktop (Tauri v2)
+# Applications Tauri v2 (Vite + React 19 + Tailwind v4)
 
-Client léger : Vite + React 19 + Tailwind v4, aucun accès Prisma. Il parle à un hub (LAN) ou au cloud via `@epe/rpc`.
+Aucun accès Prisma : elles parlent à un hub (LAN) ou au cloud.
 
-- Écrans : adresse du serveur → connexion (Better Auth, jeton `set-auth-token`) → choix d'école → classes (premier écran RPC, `getClassroomsAction`).
-- `src/lib/http.ts` : dans Tauri, `fetch` passe par `@tauri-apps/plugin-http` (Rust : pas de CORS, en-têtes lisibles) ; navigateur = fetch natif (CORS à configurer pour `vite dev` seul).
-- `src/lib/api.ts` : type `ApiClient` importé du contrat serveur (alias `@web/*`, type seul). Un 401 efface la session.
-- `src/lib/session.ts` : hub et école en `localStorage` ; jeton dans le coffre du système (`src-tauri/src/session_token.rs`, crate `keyring` 4). Règles pures et testées dans `sessionRules.ts` (`bun test src` depuis `apps/desktop`). Android demandera un autre stockage.
-- Appel hors ligne : `AttendanceScreen` lit et écrit uniquement dans la base SQLite de l'appareil (`src-tauri/src/local_database.rs` → `crates/local-sqlite`, une base par utilisateur et école, sous `<app_data>/local/`, **non chiffrée**). La file d'attente et la synchro sont dans `packages/local-db` ; envoi à chaque saisie puis toutes les 15 s.
-- Données de test sur un hub : fermer l'application, puis `seed:demo` avec `DB_DRIVER=pglite` et `PGLITE_DATA_DIR=<app_data>/hub/data` (séances du lundi au vendredi).
-- Quitter le hub de cet appareil pour un autre serveur l'arrête (les autres appareils sont alors coupés) ; la déconnexion le laisse tourner.
-- Hub : définir `BETTER_AUTH_URL` sur l'adresse LAN du serveur ; `RPC_ALLOWED_ORIGINS` pour les origines hors Tauri.
-- Rust : workspace Cargo racine (`apps/*/src-tauri`) ; `tauri dev` / `tauri build` depuis `apps/desktop` (icônes provisoires : `bun tauri icon <png>`).
+| Dossier | Rôle |
+|---|---|
+| `apps/desktop` (`io.epe.school`) | Application de l'école : héberge le hub ou s'y connecte ; classes (RPC `@epe/rpc`). |
+| `apps/teacher` (`io.epe.school.teacher`) | Application enseignant : cliente seulement ; appel hors ligne. |
+| `packages/client` | Écrans choix du serveur et connexion, session, styles, découverte (partagés). |
+| `packages/local-db` | Base locale et file d'attente de l'appel. |
+| `crates/tauri-client` | Commandes Rust partagées : découverte des hubs, jeton. |
 
-Non vérifié ici : compilation Rust (pas de toolchain dans le bac à sable), `ts:check` complet (dépend de `prisma generate`), exécution contre un vrai serveur.
+## Session
+
+Hub et école en `localStorage` ; jeton dans le coffre du système (`crates/tauri-client`, `keyring` 4), une entrée par application. Règles pures : `packages/client/src/sessionRules.ts`. Android demandera un autre stockage.
+
+## Appel hors ligne (`apps/teacher`)
+
+- L'écran lit et écrit uniquement dans la base SQLite de l'appareil (`src-tauri/src/local_database.rs` → `crates/local-sqlite`), une base par utilisateur et école sous `<app_data>/local/`, **non chiffrée**.
+- Envoi à chaque saisie puis toutes les 15 s.
+- Données de test : fermer l'application école, puis `seed:demo` avec `DB_DRIVER=pglite` et `PGLITE_DATA_DIR=<app_data>/hub/data` de `io.epe.school` (séances du lundi au vendredi).
+
+## Lancer
+
+- `bun run tauri:dev` dans `apps/desktop` (port 1420) ou `apps/teacher` (port 1421) ; les deux peuvent tourner en même temps.
+- Un hub lancé en dev accepte ces deux origines. Autre hub (`next dev`, application installée) utilisé par une application en dev : ajouter `http://localhost:1421` à `RPC_ALLOWED_ORIGINS`.
+- Quitter le hub de l'appareil pour un autre serveur l'arrête ; la déconnexion le laisse tourner.

@@ -1,0 +1,19 @@
+[package]
+name = "epe-teacher"
+version.workspace = true
+description = "EPE school enseignant"
+authors = []
+edition.workspace = true
+
+[lib]
+name = "epe_teacher_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dependencies]
+tauri = { workspace = true }
+tauri-plugin-http = { workspace = true }
+local-sqlite = { path = "../../../crates/local-sqlite" }
+tauri-client = { path = "../../../crates/tauri-client" }

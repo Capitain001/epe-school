@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { getSchools, setActiveSchool, signIn, type School, type SignedInAccount } from '../lib/auth'
-import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui'
+import { getSchools, setActiveSchool, signIn, type School, type SignedInAccount } from '../auth.ts'
+import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui.tsx'
 
 type Props = {
   hubUrl: string

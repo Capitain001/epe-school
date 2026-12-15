@@ -1,8 +1,8 @@
-// Hub choisi dans localStorage ; jeton Bearer dans le coffre du système (Tauri). En `vite dev` seul
+// Hub choisi dans localStorage ; jeton Bearer dans le coffre du système (crates/tauri-client). En `vite dev` seul
 // (navigateur), le jeton ne vit que le temps de la page.
 import { invoke } from '@tauri-apps/api/core'
-import { inTauri } from './native'
-import { restoreSession, toPersistedSession, type StoredSession } from './sessionRules'
+import { inTauri } from './discovery.ts'
+import { restoreSession, toPersistedSession, type StoredSession } from './sessionRules.ts'
 
 export type { StoredSession }
 

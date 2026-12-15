@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* Les classes des écrans partagés doivent être générées dans chaque application */
+@source "./";
 
 :root {
   --background: #ffffff;
