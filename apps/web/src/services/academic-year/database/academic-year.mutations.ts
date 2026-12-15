@@ -16,9 +16,12 @@ const academicYearSelect = {
 export async function createAcademicYear(
   data: AcademicYearRecordData & { schoolId: string },
 ) {
+  // La première année d'une école devient l'année en cours : sans elle, rien d'autre ne peut se créer.
+  // Lecture hors transaction (PGlite : une seule connexion) ; un doublon de « courante » reste rattrapable via setCurrent.
+  const isFirstYear = (await prisma.academicYear.count({ where: { schoolId: data.schoolId } })) === 0
   const academicYear = await tryConstraint(
     prisma.academicYear.create({
-      data: { ...data, isCurrent: false },
+      data: { ...data, isCurrent: isFirstYear },
       select: academicYearSelect,
     }),
   )

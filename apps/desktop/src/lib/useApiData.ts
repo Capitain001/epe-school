@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NetworkError } from '@epe/rpc'
+import { hasData } from '@epe/types'
 
 /** Données `{ data }` d'un retour d'action (hors branche `{ error }`). */
 export type DataOf<F extends (...args: never[]) => Promise<unknown>> = Extract<Awaited<ReturnType<F>>, { data: unknown }>['data']
@@ -32,4 +33,44 @@ export function useApiData<T>(load: () => Promise<T>, deps: readonly unknown[]) 
 /** Message affichable pour un échec d'écriture (réseau ou refus du serveur). */
 export function failureMessage(error: unknown) {
   return error instanceof NetworkError ? 'Serveur injoignable.' : 'Une erreur est survenue.'
+}
+
+/** Lignes d'un retour d'action `{ data }` (null tant que rien n'est chargé ou si le serveur a refusé). */
+export function dataOf<R>(result: R | null): Extract<R, { data: unknown }>['data'] | null {
+  return result && hasData(result as { data?: unknown }) ? (result as unknown as { data: never }).data : null
+}
+
+/** Le serveur a refusé une écriture : le message est destiné à l'utilisateur. */
+export class ActionRefused extends Error {}
+
+/** Données d'un retour d'action ; lève `ActionRefused` (message du serveur) si l'action a été refusée. */
+export function expectData<R>(result: R): Extract<R, { data: unknown }>['data'] {
+  if (hasData(result as { data?: unknown })) return (result as { data: never }).data
+  throw new ActionRefused((result as { error?: string }).error ?? 'Une erreur est survenue.')
+}
+
+/**
+ * Exécute des écritures : suit « en cours » et l'erreur à afficher. `run` rend true si tout a été accepté.
+ * Un enchaînement où une écriture dépend de la précédente (créer un cycle puis ses niveaux) passe par
+ * `expectData`, qui arrête le flux au premier refus.
+ */
+export function useActionRunner() {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function run(flow: () => Promise<unknown>): Promise<boolean> {
+    setBusy(true)
+    setError(null)
+    try {
+      await flow()
+      return true
+    } catch (e) {
+      setError(e instanceof ActionRefused ? e.message : failureMessage(e))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return { busy, error, setError, run }
 }

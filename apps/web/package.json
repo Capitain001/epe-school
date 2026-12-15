@@ -38,6 +38,7 @@
     "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
     "db:backfill-school-functions": "tsx --env-file=.env scripts/backfillSchoolFunctions.ts",
     "postinstall": "prisma generate",
+    "test:restrict-violation": "node --experimental-strip-types --test tests/restrictViolation.test.ts",
     "test:rpc": "node --experimental-strip-types --test tests/rpcHandler.test.ts"
   },
   "dependencies": {

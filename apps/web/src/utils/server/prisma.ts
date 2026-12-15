@@ -9,6 +9,7 @@ import type { ConstraintName } from '@/config'
 import { PrismaClientKnownRequestError } from '@prisma/client/runtime/client'
 import { debugPrismaError } from './debug'
 import { AppError } from './error'
+import { describeRestrictViolation, parseRestrictViolation } from './restrictViolation'
 
 
 export function ScheduleConflict(error: unknown): boolean {
@@ -104,6 +105,16 @@ export async function tryConstraint<T>(promise: Promise<T>): Promise<T> {
 
       case 'P2025':
         throw new AppError({ message: ERRORS.DB.NOT_FOUND, code: ERROR_CODES.NOT_FOUND })
+
+      // PGlite : un refus de suppression RESTRICT (23001) arrive en P2039 sans nom de contrainte exploitable.
+      case 'P2039': {
+        const violation = parseRestrictViolation(error.message)
+        if (!violation) throw error
+        throw new AppError({
+          message: describeRestrictViolation(violation, ERRORS.DB.FOREIGN_KEY),
+          code: ERROR_CODES.CONFLICT,
+        })
+      }
 
       default:
         throw error

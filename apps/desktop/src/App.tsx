@@ -7,6 +7,9 @@ import { buttonClass, FormError, Page } from '@epe/client/ui'
 import { createApi } from './lib/api'
 import { startHub, stopHub } from './lib/native'
 import { Shell, type ViewId } from './Shell'
+import { HomeScreen } from './screens/HomeScreen'
+import { YearScreen } from './screens/YearScreen'
+import { SubjectsScreen } from './screens/SubjectsScreen'
 import { ClassroomsScreen } from './screens/ClassroomsScreen'
 import { AccessScreen } from './screens/AccessScreen'
 import { TeachersScreen } from './screens/TeachersScreen'
@@ -17,7 +20,7 @@ export function App() {
   const [session, setSession] = useState<StoredSession | null | undefined>(undefined)
   const [localReady, setLocalReady] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
-  const [view, setView] = useState<ViewId>('classrooms')
+  const [view, setView] = useState<ViewId>('home')
   const needsLocal = !!session?.local
 
   useEffect(() => {
@@ -107,7 +110,10 @@ export function App() {
   }
   return (
     <Shell view={view} onNavigate={setView} onLogout={() => update({ ...session, token: null, schoolId: null })}>
-      {view === 'classrooms' && <ClassroomsScreen api={api} />}
+      {view === 'home' && <HomeScreen api={api} onNavigate={setView} />}
+      {view === 'year' && <YearScreen api={api} />}
+      {view === 'classrooms' && <ClassroomsScreen api={api} onNavigate={setView} />}
+      {view === 'subjects' && <SubjectsScreen api={api} />}
       {view === 'teachers' && <TeachersScreen api={api} />}
       {view === 'timetable' && <TimetableScreen api={api} />}
       {view === 'access' && <AccessScreen api={api} />}

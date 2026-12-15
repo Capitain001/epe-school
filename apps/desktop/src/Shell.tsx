@@ -2,7 +2,10 @@ import type { ReactNode } from 'react'
 import { linkButtonClass, Page } from '@epe/client/ui'
 
 export const VIEWS = [
+  { id: 'home', label: 'Accueil' },
+  { id: 'year', label: 'Année' },
   { id: 'classrooms', label: 'Classes' },
+  { id: 'subjects', label: 'Matières et salles' },
   { id: 'teachers', label: 'Enseignants' },
   { id: 'timetable', label: 'Emploi du temps' },
   { id: 'access', label: 'Accès' },
@@ -32,7 +35,7 @@ export function Shell({
         </button>
       }
     >
-      <nav className="mb-6 flex gap-5 text-sm">
+      <nav className="mb-6 flex flex-wrap gap-x-5 gap-y-1 text-sm">
         {VIEWS.map((item) => (
           <button
             key={item.id}

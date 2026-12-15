@@ -1,0 +1,1311 @@
+diff --git a/apps/desktop/src/App.tsx b/apps/desktop/src/App.tsx
+index 14d21d1..8d54b54 100644
+--- a/apps/desktop/src/App.tsx
++++ b/apps/desktop/src/App.tsx
+@@ -7,6 +7,9 @@ import { buttonClass, FormError, Page } from '@epe/client/ui'
+ import { createApi } from './lib/api'
+ import { startHub, stopHub } from './lib/native'
+ import { Shell, type ViewId } from './Shell'
++import { HomeScreen } from './screens/HomeScreen'
++import { YearScreen } from './screens/YearScreen'
++import { SubjectsScreen } from './screens/SubjectsScreen'
+ import { ClassroomsScreen } from './screens/ClassroomsScreen'
+ import { AccessScreen } from './screens/AccessScreen'
+ import { TeachersScreen } from './screens/TeachersScreen'
+@@ -17,7 +20,7 @@ export function App() {
+   const [session, setSession] = useState<StoredSession | null | undefined>(undefined)
+   const [localReady, setLocalReady] = useState(false)
+   const [localError, setLocalError] = useState<string | null>(null)
+-  const [view, setView] = useState<ViewId>('classrooms')
++  const [view, setView] = useState<ViewId>('home')
+   const needsLocal = !!session?.local
+ 
+   useEffect(() => {
+@@ -107,7 +110,10 @@ export function App() {
+   }
+   return (
+     <Shell view={view} onNavigate={setView} onLogout={() => update({ ...session, token: null, schoolId: null })}>
+-      {view === 'classrooms' && <ClassroomsScreen api={api} />}
++      {view === 'home' && <HomeScreen api={api} onNavigate={setView} />}
++      {view === 'year' && <YearScreen api={api} />}
++      {view === 'classrooms' && <ClassroomsScreen api={api} onNavigate={setView} />}
++      {view === 'subjects' && <SubjectsScreen api={api} />}
+       {view === 'teachers' && <TeachersScreen api={api} />}
+       {view === 'timetable' && <TimetableScreen api={api} />}
+       {view === 'access' && <AccessScreen api={api} />}
+diff --git a/apps/desktop/src/Shell.tsx b/apps/desktop/src/Shell.tsx
+index 9bf8783..8bdf419 100644
+--- a/apps/desktop/src/Shell.tsx
++++ b/apps/desktop/src/Shell.tsx
+@@ -2,7 +2,10 @@ import type { ReactNode } from 'react'
+ import { linkButtonClass, Page } from '@epe/client/ui'
+ 
+ export const VIEWS = [
++  { id: 'home', label: 'Accueil' },
++  { id: 'year', label: 'Année' },
+   { id: 'classrooms', label: 'Classes' },
++  { id: 'subjects', label: 'Matières et salles' },
+   { id: 'teachers', label: 'Enseignants' },
+   { id: 'timetable', label: 'Emploi du temps' },
+   { id: 'access', label: 'Accès' },
+@@ -32,7 +35,7 @@ export function Shell({
+         </button>
+       }
+     >
+-      <nav className="mb-6 flex gap-5 text-sm">
++      <nav className="mb-6 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+         {VIEWS.map((item) => (
+           <button
+             key={item.id}
+diff --git a/apps/desktop/src/lib/academicCalendar.ts b/apps/desktop/src/lib/academicCalendar.ts
+new file mode 100644
+index 0000000..6ae9f18
+--- /dev/null
++++ b/apps/desktop/src/lib/academicCalendar.ts
+@@ -0,0 +1,49 @@
++// Calendrier d'une année scolaire : dates proposées, découpage en périodes. Fonctions pures.
++
++export type PeriodKind = 'TRIMESTER' | 'SEMESTER'
++
++const DAY = 86_400_000
++const toIsoDate = (date: Date) => date.toISOString().slice(0, 10)
++const fromIso = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
++
++/**
++ * Les dates reçues du serveur sont typées `Date` mais arrivent en texte ISO (JSON) : on accepte les deux
++ * et on ne garde que le jour AAAA-MM-JJ.
++ */
++export const asIsoDate = (value: string | Date): string => (typeof value === 'string' ? value.slice(0, 10) : toIsoDate(value))
++
++/** « 30/06/2027 » */
++export function formatIsoDate(value: string | Date): string {
++  const [year, month, day] = asIsoDate(value).split('-')
++  return `${day}/${month}/${year}`
++}
++
++/** Année en cours de route (avant juillet) : celle qui a commencé en septembre dernier ; sinon la prochaine. */
++export function suggestAcademicYearDates(today: Date) {
++  const startYear = today.getUTCMonth() < 6 ? today.getUTCFullYear() - 1 : today.getUTCFullYear()
++  return { startDate: `${startYear}-09-01`, endDate: `${startYear + 1}-06-30` }
++}
++
++/** Périodes contiguës de durée égale (à un jour près) : trimestres (3) ou semestres (2). */
++export function splitYearIntoPeriods(startInput: string | Date, endInput: string | Date, kind: PeriodKind) {
++  const startDate = asIsoDate(startInput)
++  const endDate = asIsoDate(endInput)
++  const count = kind === 'TRIMESTER' ? 3 : 2
++  const label = kind === 'TRIMESTER' ? 'Trimestre' : 'Semestre'
++  const start = fromIso(startDate).getTime()
++  const days = Math.round((fromIso(endDate).getTime() - start) / DAY) + 1
++  if (!(days >= count)) return []
++
++  const periods: { name: string; startDate: string; endDate: string }[] = []
++  let cursor = 0
++  for (let index = 0; index < count; index++) {
++    const length = Math.floor(days / count) + (index < days % count ? 1 : 0)
++    periods.push({
++      name: `${label} ${index + 1}`,
++      startDate: toIsoDate(new Date(start + cursor * DAY)),
++      endDate: toIsoDate(new Date(start + (cursor + length - 1) * DAY)),
++    })
++    cursor += length
++  }
++  return periods
++}
+diff --git a/apps/desktop/src/lib/schoolSetup.test.ts b/apps/desktop/src/lib/schoolSetup.test.ts
+new file mode 100644
+index 0000000..8fa72c0
+--- /dev/null
++++ b/apps/desktop/src/lib/schoolSetup.test.ts
+@@ -0,0 +1,63 @@
++import { expect, test } from 'bun:test'
++import { buildSetupSteps, countSetupGaps, findNextStep, type SetupCounts } from './schoolSetup'
++import { asIsoDate, formatIsoDate, splitYearIntoPeriods, suggestAcademicYearDates } from './academicCalendar'
++import { buildClassNames, describeTeacher, excludeExistingNames, parseNameList } from './schoolStructure'
++
++const empty: SetupCounts = { hasCurrentYear: false, termCount: 0, gradeLevelCount: 0, classroomCount: 0, subjectCount: 0, teacherCount: 0,
++  classroomsWithoutSubjectCount: 0, classroomsWithoutTeacherCount: 0, classroomsWithoutTimetableCount: 0 }
++
++test('école neuve : première étape = année, suivantes bloquées', () => {
++  const steps = buildSetupSteps(empty)
++  expect(findNextStep(steps)?.id).toBe('year')
++  expect(steps.find((s) => s.id === 'terms')?.blockedBy).not.toBeNull()
++  expect(steps.find((s) => s.id === 'classrooms')?.blockedBy).not.toBeNull()
++  expect(countSetupGaps(steps)).toBe(8)
++})
++
++test('après année, périodes et niveaux : prochaine étape = classes', () => {
++  const steps = buildSetupSteps({ ...empty, hasCurrentYear: true, termCount: 3, gradeLevelCount: 13 })
++  expect(findNextStep(steps)).toMatchObject({ id: 'classrooms', view: 'classrooms' })
++})
++
++test('classes sans matière : affectations à faire, emploi du temps bloqué', () => {
++  const steps = buildSetupSteps({ ...empty, hasCurrentYear: true, termCount: 3, gradeLevelCount: 3, classroomCount: 2, subjectCount: 5, teacherCount: 2, classroomsWithoutSubjectCount: 2, classroomsWithoutTeacherCount: 2, classroomsWithoutTimetableCount: 2 })
++  const next = findNextStep(steps)
++  expect(next?.id).toBe('assignments')
++  expect(next?.detail).toContain('2 classes sans matière')
++  expect(steps.find((s) => s.id === 'timetable')?.blockedBy).not.toBeNull()
++})
++
++test('tout est fait : plus d’étape', () => {
++  const steps = buildSetupSteps({ ...empty, hasCurrentYear: true, termCount: 3, gradeLevelCount: 3, classroomCount: 2, subjectCount: 5, teacherCount: 2 })
++  expect(findNextStep(steps)).toBeNull()
++  expect(countSetupGaps(steps)).toBe(0)
++})
++
++test('périodes : trimestres contigus couvrant toute l’année', () => {
++  const p = splitYearIntoPeriods('2026-09-01', '2027-06-30', 'TRIMESTER')
++  expect(p).toHaveLength(3)
++  expect(p[0]).toMatchObject({ name: 'Trimestre 1', startDate: '2026-09-01' })
++  expect(p[2].endDate).toBe('2027-06-30')
++  for (let i = 1; i < 3; i++) expect(new Date(p[i].startDate).getTime() - new Date(p[i - 1].endDate).getTime()).toBe(86_400_000)
++  expect(splitYearIntoPeriods('2026-09-01', '2027-06-30', 'SEMESTER')).toHaveLength(2)
++  expect(splitYearIntoPeriods('2026-09-02', '2026-09-01', 'SEMESTER')).toHaveLength(0)
++})
++
++test('dates : proposition et texte ISO ou objet Date', () => {
++  expect(suggestAcademicYearDates(new Date('2026-12-15T00:00:00Z'))).toEqual({ startDate: '2026-09-01', endDate: '2027-06-30' })
++  expect(suggestAcademicYearDates(new Date('2027-03-01T00:00:00Z')).startDate).toBe('2026-09-01')
++  expect(suggestAcademicYearDates(new Date('2027-08-01T00:00:00Z')).startDate).toBe('2027-09-01')
++  expect(asIsoDate('2026-09-01T00:00:00.000Z')).toBe('2026-09-01')
++  expect(asIsoDate(new Date('2026-09-01T00:00:00Z'))).toBe('2026-09-01')
++  expect(formatIsoDate(new Date('2027-06-30T00:00:00Z'))).toBe('30/06/2027')
++  expect(splitYearIntoPeriods(new Date('2026-09-01T00:00:00Z'), '2027-06-30T00:00:00.000Z', 'SEMESTER')).toHaveLength(2)
++})
++
++test('listes de noms et noms de classes', () => {
++  expect(parseNameList('Français, Maths\nfrançais ; Anglais')).toEqual(['Français', 'Maths', 'Anglais'])
++  expect(excludeExistingNames(['Anglais', 'Éveil'], ['anglais'])).toEqual(['Éveil'])
++  expect(buildClassNames('6e', 3)).toEqual(['6e A', '6e B', '6e C'])
++  expect(buildClassNames('CP1', 2, 'NUMBERS')).toEqual(['CP1 1', 'CP1 2'])
++  expect(describeTeacher({ user: { firstName: null, lastName: null, email: 'a@b.c' } })).toBe('a@b.c')
++  expect(describeTeacher({ user: { firstName: 'Ama', lastName: 'Agbo', email: 'a@b.c' } })).toBe('Ama Agbo')
++})
+diff --git a/apps/desktop/src/lib/schoolSetup.ts b/apps/desktop/src/lib/schoolSetup.ts
+new file mode 100644
+index 0000000..29c163e
+--- /dev/null
++++ b/apps/desktop/src/lib/schoolSetup.ts
+@@ -0,0 +1,66 @@
++// Parcours de mise en place d'une école : quelles étapes sont faites, laquelle vient ensuite.
++// Fonctions pures (testables sans interface) ; l'écran d'accueil ne fait que les afficher.
++
++export type SetupView = 'year' | 'classrooms' | 'subjects' | 'teachers' | 'timetable'
++
++export type SetupCounts = {
++  hasCurrentYear: boolean
++  termCount: number
++  gradeLevelCount: number
++  classroomCount: number
++  subjectCount: number
++  teacherCount: number
++  classroomsWithoutSubjectCount: number
++  classroomsWithoutTeacherCount: number
++  classroomsWithoutTimetableCount: number
++}
++
++export type SetupStep = {
++  id: 'year' | 'terms' | 'levels' | 'classrooms' | 'subjects' | 'teachers' | 'assignments' | 'timetable'
++  label: string
++  /** Ce qui manque, ou l'état atteint. */
++  detail: string
++  done: boolean
++  /** Étape impossible tant que les précédentes ne sont pas faites. */
++  blockedBy: string | null
++  view: SetupView
++}
++
++const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`
++
++export function buildSetupSteps(c: SetupCounts): SetupStep[] {
++  const noClass = c.classroomCount === 0
++  const assignmentsDone = !noClass && c.classroomsWithoutSubjectCount === 0 && c.classroomsWithoutTeacherCount === 0
++  return [
++    { id: 'year', label: 'Année scolaire', view: 'year', done: c.hasCurrentYear, blockedBy: null,
++      detail: c.hasCurrentYear ? 'Année en cours définie' : 'Créez l’année scolaire en cours' },
++    { id: 'terms', label: 'Trimestres ou semestres', view: 'year', done: c.termCount > 0,
++      blockedBy: c.hasCurrentYear ? null : 'Créez d’abord l’année scolaire',
++      detail: c.termCount > 0 ? plural(c.termCount, 'période', 'périodes') : 'Découpez l’année en périodes' },
++    { id: 'levels', label: 'Niveaux', view: 'classrooms', done: c.gradeLevelCount > 0, blockedBy: null,
++      detail: c.gradeLevelCount > 0 ? plural(c.gradeLevelCount, 'niveau', 'niveaux') : 'Ajoutez primaire, collège ou lycée' },
++    { id: 'classrooms', label: 'Classes', view: 'classrooms', done: c.classroomCount > 0,
++      blockedBy: !c.hasCurrentYear ? 'Créez d’abord l’année scolaire' : c.gradeLevelCount === 0 ? 'Ajoutez d’abord les niveaux' : null,
++      detail: c.classroomCount > 0 ? plural(c.classroomCount, 'classe', 'classes') : 'Créez les classes de l’année' },
++    { id: 'subjects', label: 'Matières', view: 'subjects', done: c.subjectCount > 0, blockedBy: null,
++      detail: c.subjectCount > 0 ? plural(c.subjectCount, 'matière', 'matières') : 'Ajoutez les matières enseignées' },
++    { id: 'teachers', label: 'Enseignants', view: 'teachers', done: c.teacherCount > 0, blockedBy: null,
++      detail: c.teacherCount > 0 ? plural(c.teacherCount, 'enseignant', 'enseignants') : 'Créez les comptes enseignants' },
++    { id: 'assignments', label: 'Matières et enseignants par classe', view: 'classrooms', done: assignmentsDone,
++      blockedBy: noClass ? 'Créez d’abord les classes' : c.subjectCount === 0 ? 'Ajoutez d’abord les matières' : null,
++      detail: noClass ? 'Aucune classe' : assignmentsDone ? 'Chaque classe a ses matières et enseignants'
++        : [c.classroomsWithoutSubjectCount > 0 && `${plural(c.classroomsWithoutSubjectCount, 'classe', 'classes')} sans matière`,
++           c.classroomsWithoutTeacherCount > 0 && `${plural(c.classroomsWithoutTeacherCount, 'classe', 'classes')} sans enseignant`]
++            .filter(Boolean).join(' · ') },
++    { id: 'timetable', label: 'Emploi du temps', view: 'timetable',
++      done: !noClass && c.classroomsWithoutTimetableCount === 0,
++      blockedBy: !assignmentsDone ? 'Affectez d’abord matières et enseignants' : null,
++      detail: noClass ? 'Aucune classe' : c.classroomsWithoutTimetableCount === 0 ? 'Toutes les classes ont des séances'
++        : `${plural(c.classroomsWithoutTimetableCount, 'classe', 'classes')} sans séance` },
++  ]
++}
++
++/** Première étape à faire et non bloquée. */
++export const findNextStep = (steps: SetupStep[]) => steps.find((s) => !s.done && !s.blockedBy) ?? null
++
++export const countSetupGaps = (steps: SetupStep[]) => steps.filter((s) => !s.done).length
+diff --git a/apps/desktop/src/lib/schoolStructure.ts b/apps/desktop/src/lib/schoolStructure.ts
+new file mode 100644
+index 0000000..5899701
+--- /dev/null
++++ b/apps/desktop/src/lib/schoolStructure.ts
+@@ -0,0 +1,43 @@
++// Structure d'une école : modèles de niveaux et de matières, noms de classes, listes saisies. Fonctions pures.
++
++export const CYCLE_PRESETS = [
++  { name: 'Primaire', levels: ['CP1', 'CP2', 'CE1', 'CE2', 'CM1', 'CM2'] },
++  { name: 'Collège', levels: ['6e', '5e', '4e', '3e'] },
++  { name: 'Lycée', levels: ['2nde', '1ère', 'Tle'] },
++] as const
++
++export const SUBJECT_PRESETS = [
++  'Français', 'Mathématiques', 'Anglais', 'Histoire-Géographie', 'Sciences de la vie et de la Terre',
++  'Physique-Chimie', 'Éducation civique et morale', 'Éducation physique et sportive', 'Arts plastiques', 'Informatique',
++] as const
++
++const normalize = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
++
++/** Noms séparés par retour à la ligne, virgule ou point-virgule ; sans doublon (accents et casse ignorés). */
++export function parseNameList(text: string): string[] {
++  const seen = new Set<string>()
++  const names: string[] = []
++  for (const raw of text.split(/[\n,;]+/)) {
++    const name = raw.trim().replace(/\s+/g, ' ')
++    if (!name || seen.has(normalize(name))) continue
++    seen.add(normalize(name))
++    names.push(name)
++  }
++  return names
++}
++
++/** Retire les noms déjà présents (accents et casse ignorés). */
++export function excludeExistingNames(names: string[], existing: string[]): string[] {
++  const taken = new Set(existing.map(normalize))
++  return names.filter((name) => !taken.has(normalize(name)))
++}
++
++/** « 6e A », « 6e B »… (lettres) ou « 6e 1 », « 6e 2 »… (numéros). */
++export function buildClassNames(gradeName: string, count: number, style: 'LETTERS' | 'NUMBERS' = 'LETTERS'): string[] {
++  const total = Math.max(0, Math.min(Math.floor(count), 26))
++  return Array.from({ length: total }, (_, i) => `${gradeName} ${style === 'LETTERS' ? String.fromCharCode(65 + i) : i + 1}`)
++}
++
++/** Nom affichable d'un enseignant ; le courriel si le nom n'est pas renseigné. */
++export const describeTeacher = (teacher: { user: { firstName: string | null; lastName: string | null; email: string } }) =>
++  [teacher.user.firstName, teacher.user.lastName].filter(Boolean).join(' ') || teacher.user.email
+diff --git a/apps/desktop/src/lib/useApiData.ts b/apps/desktop/src/lib/useApiData.ts
+index f2fc93d..ce0db59 100644
+--- a/apps/desktop/src/lib/useApiData.ts
++++ b/apps/desktop/src/lib/useApiData.ts
+@@ -1,5 +1,6 @@
+ import { useEffect, useState } from 'react'
+ import { NetworkError } from '@epe/rpc'
++import { hasData } from '@epe/types'
+ 
+ /** Données `{ data }` d'un retour d'action (hors branche `{ error }`). */
+ export type DataOf<F extends (...args: never[]) => Promise<unknown>> = Extract<Awaited<ReturnType<F>>, { data: unknown }>['data']
+@@ -33,3 +34,43 @@ export function useApiData<T>(load: () => Promise<T>, deps: readonly unknown[])
+ export function failureMessage(error: unknown) {
+   return error instanceof NetworkError ? 'Serveur injoignable.' : 'Une erreur est survenue.'
+ }
++
++/** Lignes d'un retour d'action `{ data }` (null tant que rien n'est chargé ou si le serveur a refusé). */
++export function dataOf<R>(result: R | null): Extract<R, { data: unknown }>['data'] | null {
++  return result && hasData(result as { data?: unknown }) ? (result as unknown as { data: never }).data : null
++}
++
++/** Le serveur a refusé une écriture : le message est destiné à l'utilisateur. */
++export class ActionRefused extends Error {}
++
++/** Données d'un retour d'action ; lève `ActionRefused` (message du serveur) si l'action a été refusée. */
++export function expectData<R>(result: R): Extract<R, { data: unknown }>['data'] {
++  if (hasData(result as { data?: unknown })) return (result as { data: never }).data
++  throw new ActionRefused((result as { error?: string }).error ?? 'Une erreur est survenue.')
++}
++
++/**
++ * Exécute des écritures : suit « en cours » et l'erreur à afficher. `run` rend true si tout a été accepté.
++ * Un enchaînement où une écriture dépend de la précédente (créer un cycle puis ses niveaux) passe par
++ * `expectData`, qui arrête le flux au premier refus.
++ */
++export function useActionRunner() {
++  const [busy, setBusy] = useState(false)
++  const [error, setError] = useState<string | null>(null)
++
++  async function run(flow: () => Promise<unknown>): Promise<boolean> {
++    setBusy(true)
++    setError(null)
++    try {
++      await flow()
++      return true
++    } catch (e) {
++      setError(e instanceof ActionRefused ? e.message : failureMessage(e))
++      return false
++    } finally {
++      setBusy(false)
++    }
++  }
++
++  return { busy, error, setError, run }
++}
+diff --git a/apps/desktop/src/screens/ClassroomsScreen.tsx b/apps/desktop/src/screens/ClassroomsScreen.tsx
+index 079cdd7..7103a57 100644
+--- a/apps/desktop/src/screens/ClassroomsScreen.tsx
++++ b/apps/desktop/src/screens/ClassroomsScreen.tsx
+@@ -1,44 +1,82 @@
+-import { useEffect, useState } from 'react'
++import { useState } from 'react'
++import { linkButtonClass } from '@epe/client/ui'
+ import type { createApi } from '../lib/api'
+-import { NetworkError } from '@epe/rpc'
+-import { hasData } from '@epe/types'
++import { describeTeacher } from '../lib/schoolStructure'
++import { dataOf, useApiData } from '../lib/useApiData'
++import type { ViewId } from '../Shell'
++import { ClassroomDetail } from './classrooms/ClassroomDetail'
++import { ClassroomForm } from './classrooms/ClassroomForm'
++import { GradeLevelsPanel } from './classrooms/GradeLevelsPanel'
+ 
+ type Api = ReturnType<typeof createApi>
+-type Rows = Awaited<ReturnType<Api['getClassroomsAction']>>
+ 
+-export function ClassroomsScreen({ api }: { api: Api }) {
+-  const [rows, setRows] = useState<Rows | null>(null)
+-  const [offline, setOffline] = useState(false)
++/** Niveaux, classes de l'année en cours, et pour chaque classe ses matières et enseignants. */
++export function ClassroomsScreen({ api, onNavigate }: { api: Api; onNavigate: (view: ViewId) => void }) {
++  const years = useApiData(() => api.getAcademicYearsAction(), [api])
++  const current = dataOf(years.result)?.find((year) => year.isCurrent) ?? null
++  const levels = useApiData(() => api.getGradeLevelsAction(), [api])
++  const classrooms = useApiData(() => api.getClassroomsAction(current?.id), [api, current?.id])
++  const teachers = useApiData(() => api.getTeachersAction(), [api])
++  const subjects = useApiData(() => api.getSubjectsAction(), [api])
++  const [openId, setOpenId] = useState<string | null>(null)
+ 
+-  useEffect(() => {
+-    let cancelled = false
+-    api.getClassroomsAction().then(
+-      (res) => !cancelled && setRows(res),
+-      (error) => !cancelled && setOffline(error instanceof NetworkError),
++  const levelRows = dataOf(levels.result) ?? []
++  const classRows = dataOf(classrooms.result) ?? []
++  const teacherRows = dataOf(teachers.result) ?? []
++  const subjectRows = dataOf(subjects.result) ?? []
++  const open = classRows.find((c) => c.id === openId)
++
++  if (years.offline || levels.offline) return <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>
++
++  if (open) {
++    return (
++      <ClassroomDetail
++        api={api} classroom={open} classrooms={classRows} teachers={teacherRows} subjects={subjectRows}
++        onBack={() => setOpenId(null)} onChanged={classrooms.reload}
++      />
+     )
+-    return () => { cancelled = true }
+-  }, [api])
++  }
+ 
+   return (
+-    <>
+-      {offline && <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>}
+-      {rows && 'error' in rows && <p className="text-sm text-red-600">{rows.error}</p>}
+-      {rows && hasData(rows) && (
+-        <table className="w-full text-sm">
+-          <thead className="text-left text-[var(--muted)]">
+-            <tr><th className="py-2 font-normal">Classe</th><th className="font-normal">Niveau</th><th className="text-right font-normal">Effectif</th></tr>
+-          </thead>
+-          <tbody>
+-            {rows.data.map((c) => (
+-              <tr key={c.id} className="border-t border-[var(--border)]">
+-                <td className="py-2">{c.name}</td>
+-                <td>{c.gradeLevel.name}</td>
+-                <td className="text-right">{c._count.enrollments}{c.maxStudents ? ` / ${c.maxStudents}` : ''}</td>
+-              </tr>
+-            ))}
+-          </tbody>
+-        </table>
+-      )}
+-    </>
++    <div className="space-y-10">
++      <GradeLevelsPanel api={api} levels={levelRows} onChanged={levels.reload} />
++
++      <section className="space-y-4">
++        <h2 className="text-sm font-medium">Classes{current ? ` · ${current.name}` : ''}</h2>
++        {!current ? (
++          <p className="text-sm text-[var(--muted)]">
++            Il faut d’abord une année scolaire en cours.{' '}
++            <button className={linkButtonClass} onClick={() => onNavigate('year')}>Créer l’année</button>
++          </p>
++        ) : levelRows.length === 0 ? (
++          <p className="text-sm text-[var(--muted)]">Ajoutez d’abord les niveaux ci-dessus.</p>
++        ) : (
++          <ClassroomForm api={api} academicYearId={current.id} levels={levelRows} classrooms={classRows} onChanged={classrooms.reload} />
++        )}
++
++        {current && classRows.length === 0 && levelRows.length > 0 && <p className="text-sm text-[var(--muted)]">Aucune classe pour cette année.</p>}
++        {classRows.length > 0 && (
++          <table className="w-full text-sm">
++            <thead className="text-left text-[var(--muted)]">
++              <tr><th className="py-2 font-normal">Classe</th><th className="font-normal">Niveau</th><th className="font-normal">Prof. principal</th><th className="text-right font-normal">Effectif</th><th /></tr>
++            </thead>
++            <tbody>
++              {classRows.map((c) => {
++                const main = teacherRows.find((t) => t.id === c.mainTeacherId)
++                return (
++                  <tr key={c.id} className="border-t border-[var(--border)]">
++                    <td className="py-2">{c.name}</td>
++                    <td>{c.gradeLevel.name}</td>
++                    <td className="text-[var(--muted)]">{main ? describeTeacher(main) : '—'}</td>
++                    <td className="text-right">{c._count.enrollments}{c.maxStudents ? ` / ${c.maxStudents}` : ''}</td>
++                    <td className="text-right"><button className={linkButtonClass} onClick={() => setOpenId(c.id)}>Matières et enseignants</button></td>
++                  </tr>
++                )
++              })}
++            </tbody>
++          </table>
++        )}
++      </section>
++    </div>
+   )
+ }
+diff --git a/apps/desktop/src/screens/HomeScreen.tsx b/apps/desktop/src/screens/HomeScreen.tsx
+new file mode 100644
+index 0000000..c39eae3
+--- /dev/null
++++ b/apps/desktop/src/screens/HomeScreen.tsx
+@@ -0,0 +1,78 @@
++import { buttonClass, linkButtonClass } from '@epe/client/ui'
++import type { createApi } from '../lib/api'
++import { buildSetupSteps, countSetupGaps, findNextStep, type SetupCounts } from '../lib/schoolSetup'
++import { dataOf, useApiData } from '../lib/useApiData'
++import type { ViewId } from '../Shell'
++
++type Api = ReturnType<typeof createApi>
++const rowsOf = (result: unknown) => dataOf(result as { data?: never[] } | null) ?? []
++
++/** Charge les effectifs de la structure de l'école (lectures seulement). */
++async function loadCounts(api: Api): Promise<SetupCounts> {
++  const [years, levels, classes, subjects, teachers, slots] = await Promise.all([
++    api.getAcademicYearsAction(), api.getGradeLevelsAction(), api.getClassroomsAction(),
++    api.getSubjectsAction(), api.getTeachersAction(), api.getTimetableSlotsAction(),
++  ])
++  const current = rowsOf(years).find((y: { isCurrent: boolean }) => y.isCurrent)
++  const currentYear = current as { id: string } | undefined
++  const terms = currentYear ? rowsOf(await api.getTermsAction(currentYear.id)) : []
++  const classRows = (rowsOf(classes) as { id: string; academicYearId: string }[]).filter((c) => !currentYear || c.academicYearId === currentYear.id)
++  const bySlots = new Set((rowsOf(slots) as { classroomId: string }[]).map((s) => s.classroomId))
++
++  let withoutSubject = 0
++  let withoutTeacher = 0
++  for (const classroom of classRows) {
++    const list = rowsOf(await api.getClassSubjectsAction(classroom.id)) as { teacherId: string | null }[]
++    if (list.length === 0) withoutSubject++
++    else if (!list.some((row) => row.teacherId)) withoutTeacher++
++  }
++  return {
++    hasCurrentYear: !!currentYear,
++    termCount: terms.length,
++    gradeLevelCount: rowsOf(levels).length,
++    classroomCount: classRows.length,
++    subjectCount: rowsOf(subjects).length,
++    teacherCount: rowsOf(teachers).length,
++    classroomsWithoutSubjectCount: withoutSubject,
++    classroomsWithoutTeacherCount: withoutTeacher,
++    classroomsWithoutTimetableCount: classRows.filter((c) => !bySlots.has(c.id)).length,
++  }
++}
++
++/** Accueil : checklist de mise en place de l'école et prochaine étape. */
++export function HomeScreen({ api, onNavigate }: { api: Api; onNavigate: (view: ViewId) => void }) {
++  const state = useApiData(() => loadCounts(api), [api])
++  if (state.offline) return <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>
++  if (!state.result) return <p className="text-sm text-[var(--muted)]">{state.loading ? 'Chargement…' : 'Données indisponibles.'}</p>
++
++  const steps = buildSetupSteps(state.result)
++  const next = findNextStep(steps)
++  const gaps = countSetupGaps(steps)
++
++  return (
++    <div className="space-y-6">
++      <p className="text-sm">
++        {gaps === 0 ? 'L’école est prête : année, classes, matières, enseignants et emploi du temps sont en place.' : `Mise en place de l’école : ${steps.length - gaps} étape${steps.length - gaps > 1 ? 's' : ''} sur ${steps.length}.`}
++      </p>
++      {next && (
++        <button className={buttonClass} onClick={() => onNavigate(next.view)}>
++          Continuer : {next.label}
++        </button>
++      )}
++      <ol className="text-sm">
++        {steps.map((step, index) => (
++          <li key={step.id} className="flex items-baseline gap-3 border-t border-[var(--border)] py-2.5">
++            <span className="w-5 text-[var(--muted)]">{step.done ? '✓' : index + 1}</span>
++            <span className="flex-1">
++              <span className={step.done ? 'text-[var(--muted)]' : 'font-medium'}>{step.label}</span>
++              <span className="block text-xs text-[var(--muted)]">{step.blockedBy ?? step.detail}</span>
++            </span>
++            {!step.blockedBy && (
++              <button className={linkButtonClass} onClick={() => onNavigate(step.view)}>{step.done ? 'Modifier' : 'Faire'}</button>
++            )}
++          </li>
++        ))}
++      </ol>
++    </div>
++  )
++}
+diff --git a/apps/desktop/src/screens/SubjectsScreen.tsx b/apps/desktop/src/screens/SubjectsScreen.tsx
+new file mode 100644
+index 0000000..dd2866c
+--- /dev/null
++++ b/apps/desktop/src/screens/SubjectsScreen.tsx
+@@ -0,0 +1,118 @@
++import { useState, type FormEvent } from 'react'
++import { buttonClass, dangerLinkClass, Field, FormError, inputClass } from '@epe/client/ui'
++import type { createApi } from '../lib/api'
++import { excludeExistingNames, parseNameList, SUBJECT_PRESETS } from '../lib/schoolStructure'
++import { dataOf, expectData, useActionRunner, useApiData } from '../lib/useApiData'
++
++type Api = ReturnType<typeof createApi>
++
++/** Matières enseignées et salles de l'école. */
++export function SubjectsScreen({ api }: { api: Api }) {
++  const subjects = useApiData(() => api.getSubjectsAction(), [api])
++  const rooms = useApiData(() => api.getRoomsAction(), [api])
++  const subjectRows = dataOf(subjects.result)
++  const roomRows = dataOf(rooms.result)
++  const writer = useActionRunner()
++  const [text, setText] = useState('')
++  const [roomForm, setRoomForm] = useState({ name: '', capacity: '' })
++
++  const existing = (subjectRows ?? []).map((s) => s.name)
++  const missingPresets = excludeExistingNames([...SUBJECT_PRESETS], existing)
++
++  async function addSubjects(names: string[]) {
++    const toAdd = excludeExistingNames(names, existing)
++    if (toAdd.length === 0) return
++    const ok = await writer.run(async () => {
++      for (const name of toAdd) expectData(await api.createSubjectAction({ name }))
++    })
++    subjects.reload()
++    if (ok) setText('')
++  }
++
++  async function removeSubject(subjectId: string) {
++    if (await writer.run(async () => expectData(await api.deleteSubjectAction({ subjectId })))) subjects.reload()
++  }
++
++  async function addRoom(event: FormEvent) {
++    event.preventDefault()
++    const capacity = roomForm.capacity ? Number(roomForm.capacity) : null
++    if (await writer.run(async () => expectData(await api.createRoomAction({ name: roomForm.name, capacity })))) {
++      setRoomForm({ name: '', capacity: '' })
++      rooms.reload()
++    }
++  }
++
++  async function removeRoom(roomId: string) {
++    if (await writer.run(async () => expectData(await api.deleteRoomAction({ roomId })))) rooms.reload()
++  }
++
++  return (
++    <div className="space-y-10">
++      <FormError message={writer.error} />
++
++      <section className="space-y-3">
++        <h2 className="text-sm font-medium">Matières</h2>
++        {subjectRows && subjectRows.length === 0 && <p className="text-sm text-[var(--muted)]">Aucune matière pour l’instant.</p>}
++        {missingPresets.length > 0 && (
++          <div className="space-y-2">
++            <button className={buttonClass} disabled={writer.busy} onClick={() => addSubjects(missingPresets)}>
++              Ajouter les matières usuelles ({missingPresets.length})
++            </button>
++            <p className="text-xs text-[var(--muted)]">{missingPresets.join(', ')}</p>
++          </div>
++        )}
++        <form onSubmit={(e) => { e.preventDefault(); addSubjects(parseNameList(text)) }} className="flex items-end gap-3">
++          <div className="flex-1">
++            <Field label="Autres matières (séparées par une virgule ou un retour à la ligne)">
++              <input className={inputClass} value={text} onChange={(e) => setText(e.target.value)} />
++            </Field>
++          </div>
++          <button className={buttonClass} disabled={writer.busy || !text.trim()}>Ajouter</button>
++        </form>
++        {subjectRows && subjectRows.length > 0 && (
++          <table className="w-full text-sm">
++            <tbody>
++              {subjectRows.map((subject) => (
++                <tr key={subject.id} className="border-t border-[var(--border)]">
++                  <td className="py-2">{subject.name}</td>
++                  <td className="text-right">
++                    <button className={dangerLinkClass} disabled={writer.busy} onClick={() => removeSubject(subject.id)}>Supprimer</button>
++                  </td>
++                </tr>
++              ))}
++            </tbody>
++          </table>
++        )}
++      </section>
++
++      <section className="space-y-3">
++        <h2 className="text-sm font-medium">Salles</h2>
++        <form onSubmit={addRoom} className="flex flex-wrap items-end gap-4">
++          <Field label="Nom">
++            <input className={inputClass} value={roomForm.name} onChange={(e) => setRoomForm({ ...roomForm, name: e.target.value })} required />
++          </Field>
++          <Field label="Capacité (facultatif)">
++            <input className={inputClass} type="number" min={1} value={roomForm.capacity} onChange={(e) => setRoomForm({ ...roomForm, capacity: e.target.value })} />
++          </Field>
++          <button className={buttonClass} disabled={writer.busy}>Ajouter la salle</button>
++        </form>
++        {roomRows && roomRows.length === 0 && <p className="text-sm text-[var(--muted)]">Aucune salle. Facultatif : une classe peut avoir sa salle fixe, sinon laissez vide.</p>}
++        {roomRows && roomRows.length > 0 && (
++          <table className="w-full text-sm">
++            <tbody>
++              {roomRows.map((room) => (
++                <tr key={room.id} className="border-t border-[var(--border)]">
++                  <td className="py-2">{room.name}</td>
++                  <td className="text-[var(--muted)]">{room.capacity ? `${room.capacity} places` : ''}</td>
++                  <td className="text-right">
++                    <button className={dangerLinkClass} disabled={writer.busy} onClick={() => removeRoom(room.id)}>Supprimer</button>
++                  </td>
++                </tr>
++              ))}
++            </tbody>
++          </table>
++        )}
++      </section>
++    </div>
++  )
++}
+diff --git a/apps/desktop/src/screens/YearScreen.tsx b/apps/desktop/src/screens/YearScreen.tsx
+new file mode 100644
+index 0000000..0b40061
+--- /dev/null
++++ b/apps/desktop/src/screens/YearScreen.tsx
+@@ -0,0 +1,116 @@
++import { useState, type FormEvent } from 'react'
++import { buttonClass, dangerLinkClass, Field, FormError, inputClass, linkButtonClass } from '@epe/client/ui'
++import type { createApi } from '../lib/api'
++import { formatIsoDate, splitYearIntoPeriods, suggestAcademicYearDates, type PeriodKind } from '../lib/academicCalendar'
++import { dataOf, expectData, useActionRunner, useApiData } from '../lib/useApiData'
++
++type Api = ReturnType<typeof createApi>
++
++/** Années scolaires et leurs périodes (trimestres ou semestres). */
++export function YearScreen({ api }: { api: Api }) {
++  const years = useApiData(() => api.getAcademicYearsAction(), [api])
++  const rows = dataOf(years.result)
++  const current = rows?.find((year) => year.isCurrent) ?? null
++  const terms = useApiData(() => (current ? api.getTermsAction(current.id) : Promise.resolve(null)), [api, current?.id])
++  const termRows = dataOf(terms.result) ?? []
++  const writer = useActionRunner()
++  const [form, setForm] = useState(suggestAcademicYearDates(new Date()))
++
++  const reloadAll = () => {
++    years.reload()
++    terms.reload()
++  }
++
++  async function createYear(event: FormEvent) {
++    event.preventDefault()
++    if (await writer.run(async () => expectData(await api.createAcademicYearAction(form)))) reloadAll()
++  }
++
++  async function makeCurrent(academicYearId: string) {
++    if (await writer.run(async () => expectData(await api.setCurrentAcademicYearAction({ academicYearId })))) reloadAll()
++  }
++
++  async function createPeriods(kind: PeriodKind) {
++    if (!current) return
++    const periods = splitYearIntoPeriods(current.startDate, current.endDate, kind)
++    await writer.run(async () => {
++      for (const period of periods) expectData(await api.createTermAction({ academicYearId: current.id, ...period }))
++    })
++    terms.reload()
++  }
++
++  async function removeTerm(termId: string) {
++    if (await writer.run(async () => expectData(await api.deleteTermAction({ termId })))) terms.reload()
++  }
++
++  return (
++    <div className="space-y-8">
++      <FormError message={writer.error} />
++      {years.offline && <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>}
++
++      <section className="space-y-3">
++        <h2 className="text-sm font-medium">Années scolaires</h2>
++        {rows && rows.length === 0 && <p className="text-sm text-[var(--muted)]">Aucune année scolaire. Créez la première ci-dessous.</p>}
++        {rows && rows.length > 0 && (
++          <table className="w-full text-sm">
++            <tbody>
++              {rows.map((year) => (
++                <tr key={year.id} className="border-t border-[var(--border)]">
++                  <td className="py-2">{year.name}</td>
++                  <td className="text-[var(--muted)]">{formatIsoDate(year.startDate)} – {formatIsoDate(year.endDate)}</td>
++                  <td className="text-right">
++                    {year.isCurrent ? (
++                      <span className="font-medium">En cours</span>
++                    ) : (
++                      <button className={linkButtonClass} disabled={writer.busy} onClick={() => makeCurrent(year.id)}>
++                        Définir en cours
++                      </button>
++                    )}
++                  </td>
++                </tr>
++              ))}
++            </tbody>
++          </table>
++        )}
++        <form onSubmit={createYear} className="flex flex-wrap items-end gap-4 pt-2">
++          <Field label="Début">
++            <input className={inputClass} type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} required />
++          </Field>
++          <Field label="Fin">
++            <input className={inputClass} type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} required />
++          </Field>
++          <button className={buttonClass} disabled={writer.busy}>Créer l’année</button>
++        </form>
++      </section>
++
++      {current && (
++        <section className="space-y-3">
++          <h2 className="text-sm font-medium">Périodes de {current.name}</h2>
++          {termRows.length === 0 ? (
++            <div className="space-y-3">
++              <p className="text-sm text-[var(--muted)]">Aucune période. Découpez l’année en un clic :</p>
++              <div className="flex gap-3">
++                <button className={buttonClass} disabled={writer.busy} onClick={() => createPeriods('TRIMESTER')}>3 trimestres</button>
++                <button className={buttonClass} disabled={writer.busy} onClick={() => createPeriods('SEMESTER')}>2 semestres</button>
++              </div>
++            </div>
++          ) : (
++            <table className="w-full text-sm">
++              <tbody>
++                {termRows.map((term) => (
++                  <tr key={term.id} className="border-t border-[var(--border)]">
++                    <td className="py-2">{term.name}</td>
++                    <td className="text-[var(--muted)]">{formatIsoDate(term.startDate)} – {formatIsoDate(term.endDate)}</td>
++                    <td className="text-right">
++                      <button className={dangerLinkClass} disabled={writer.busy} onClick={() => removeTerm(term.id)}>Supprimer</button>
++                    </td>
++                  </tr>
++                ))}
++              </tbody>
++            </table>
++          )}
++        </section>
++      )}
++    </div>
++  )
++}
+diff --git a/apps/desktop/src/screens/classrooms/ClassroomDetail.tsx b/apps/desktop/src/screens/classrooms/ClassroomDetail.tsx
+new file mode 100644
+index 0000000..30c6005
+--- /dev/null
++++ b/apps/desktop/src/screens/classrooms/ClassroomDetail.tsx
+@@ -0,0 +1,160 @@
++import { useState, type FormEvent } from 'react'
++import { buttonClass, dangerLinkClass, Field, FormError, inputClass, linkButtonClass, selectClass } from '@epe/client/ui'
++import type { createApi } from '../../lib/api'
++import { describeTeacher } from '../../lib/schoolStructure'
++import { dataOf, expectData, useActionRunner, useApiData, type DataOf } from '../../lib/useApiData'
++
++type Api = ReturnType<typeof createApi>
++type Classroom = DataOf<Api['getClassroomsAction']>[number]
++type Teacher = DataOf<Api['getTeachersAction']>[number]
++type Subject = DataOf<Api['getSubjectsAction']>[number]
++
++type Props = { api: Api; classroom: Classroom; classrooms: Classroom[]; teachers: Teacher[]; subjects: Subject[]; onBack: () => void; onChanged: () => void }
++
++/** Une classe : professeur principal, matières enseignées, enseignant, coefficient et volume horaire. */
++export function ClassroomDetail({ api, classroom, classrooms, teachers, subjects, onBack, onChanged }: Props) {
++  const classSubjects = useApiData(() => api.getClassSubjectsAction(classroom.id), [api, classroom.id])
++  const rows = dataOf(classSubjects.result) ?? []
++  const writer = useActionRunner()
++  const [form, setForm] = useState({ subjectId: '', teacherId: '', coefficient: '1', hoursPerWeek: '' })
++  const [copyFromId, setCopyFromId] = useState('')
++
++  const assigned = new Set(rows.map((row) => row.subjectId))
++  const available = subjects.filter((subject) => !assigned.has(subject.id))
++  const teacherName = (id: string | null) => {
++    const teacher = teachers.find((t) => t.id === id)
++    return teacher ? describeTeacher(teacher) : null
++  }
++
++  const refresh = () => {
++    classSubjects.reload()
++    onChanged()
++  }
++
++  async function setMainTeacher(mainTeacherId: string) {
++    if (await writer.run(async () => expectData(await api.updateClassroomAction({ classroomId: classroom.id, data: { mainTeacherId: mainTeacherId || null } })))) onChanged()
++  }
++
++  async function add(event: FormEvent) {
++    event.preventDefault()
++    const ok = await writer.run(async () =>
++      expectData(await api.createClassSubjectAction({
++        classroomId: classroom.id,
++        subjectId: form.subjectId,
++        teacherId: form.teacherId || null,
++        coefficient: Number(form.coefficient) || 1,
++        hoursPerWeek: form.hoursPerWeek ? Number(form.hoursPerWeek) : null,
++      })),
++    )
++    if (ok) setForm({ ...form, subjectId: '', hoursPerWeek: '' })
++    refresh()
++  }
++
++  async function setTeacher(classSubjectId: string, teacherId: string) {
++    if (await writer.run(async () => expectData(await api.updateClassSubjectAction({ classSubjectId, data: { teacherId: teacherId || null } })))) refresh()
++  }
++
++  async function remove(classSubjectId: string) {
++    if (await writer.run(async () => expectData(await api.deleteClassSubjectAction({ classSubjectId })))) refresh()
++  }
++
++  async function copyFrom() {
++    await writer.run(async () => {
++      const source = expectData(await api.getClassSubjectsAction(copyFromId))
++      for (const row of source.filter((r) => !assigned.has(r.subjectId))) {
++        expectData(await api.createClassSubjectAction({
++          classroomId: classroom.id, subjectId: row.subjectId, teacherId: row.teacherId,
++          coefficient: Number(row.coefficient), hoursPerWeek: row.hoursPerWeek === null ? null : Number(row.hoursPerWeek),
++        }))
++      }
++    })
++    setCopyFromId('')
++    refresh()
++  }
++
++  return (
++    <div className="space-y-8">
++      <div className="flex items-baseline justify-between">
++        <button className={linkButtonClass} onClick={onBack}>← Classes</button>
++        <h2 className="text-base font-semibold">{classroom.name}</h2>
++      </div>
++      <FormError message={writer.error} />
++
++      <section className="space-y-2">
++        <Field label="Professeur principal">
++          <select className={selectClass} value={classroom.mainTeacherId ?? ''} onChange={(e) => setMainTeacher(e.target.value)} disabled={writer.busy}>
++            <option value="">Non défini</option>
++            {teachers.map((t) => <option key={t.id} value={t.id}>{describeTeacher(t)}</option>)}
++          </select>
++        </Field>
++        {teachers.length === 0 && <p className="text-xs text-[var(--muted)]">Aucun enseignant : créez-les dans l’onglet Enseignants.</p>}
++      </section>
++
++      <section className="space-y-3">
++        <h3 className="text-sm font-medium">Matières de la classe</h3>
++        {rows.length === 0 && <p className="text-sm text-[var(--muted)]">Aucune matière pour cette classe.</p>}
++        {rows.length > 0 && (
++          <table className="w-full text-sm">
++            <thead className="text-left text-[var(--muted)]">
++              <tr><th className="py-2 font-normal">Matière</th><th className="font-normal">Enseignant</th><th className="font-normal">Coef.</th><th className="font-normal">H/sem.</th><th /></tr>
++            </thead>
++            <tbody>
++              {rows.map((row) => (
++                <tr key={row.id} className="border-t border-[var(--border)]">
++                  <td className="py-2">{row.subject.name}</td>
++                  <td>
++                    <select className={selectClass} value={row.teacherId ?? ''} onChange={(e) => setTeacher(row.id, e.target.value)} disabled={writer.busy} aria-label={`Enseignant de ${row.subject.name}`}>
++                      <option value="">{row.teacherId && !teacherName(row.teacherId) ? 'Enseignant retiré' : 'Non affecté'}</option>
++                      {teachers.map((t) => <option key={t.id} value={t.id}>{describeTeacher(t)}</option>)}
++                    </select>
++                  </td>
++                  <td>{String(row.coefficient)}</td>
++                  <td>{row.hoursPerWeek === null ? '' : String(row.hoursPerWeek)}</td>
++                  <td className="text-right"><button className={dangerLinkClass} disabled={writer.busy} onClick={() => remove(row.id)}>Retirer</button></td>
++                </tr>
++              ))}
++            </tbody>
++          </table>
++        )}
++
++        {subjects.length === 0 ? (
++          <p className="text-sm text-[var(--muted)]">Aucune matière dans l’école : ajoutez-les dans l’onglet Matières et salles.</p>
++        ) : available.length > 0 && (
++          <form onSubmit={add} className="flex flex-wrap items-end gap-4 pt-2">
++            <Field label="Matière">
++              <select className={selectClass} value={form.subjectId} onChange={(e) => setForm({ ...form, subjectId: e.target.value })} required>
++                <option value="">Choisir…</option>
++                {available.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
++              </select>
++            </Field>
++            <Field label="Enseignant">
++              <select className={selectClass} value={form.teacherId} onChange={(e) => setForm({ ...form, teacherId: e.target.value })}>
++                <option value="">Non affecté</option>
++                {teachers.map((t) => <option key={t.id} value={t.id}>{describeTeacher(t)}</option>)}
++              </select>
++            </Field>
++            <Field label="Coefficient">
++              <input className={inputClass} type="number" step="0.5" min="0.5" value={form.coefficient} onChange={(e) => setForm({ ...form, coefficient: e.target.value })} />
++            </Field>
++            <Field label="Heures / semaine">
++              <input className={inputClass} type="number" step="0.5" min="0.5" value={form.hoursPerWeek} onChange={(e) => setForm({ ...form, hoursPerWeek: e.target.value })} />
++            </Field>
++            <button className={buttonClass} disabled={writer.busy}>Ajouter</button>
++          </form>
++        )}
++
++        {classrooms.length > 1 && available.length > 0 && (
++          <div className="flex items-end gap-3 pt-2">
++            <Field label="Copier les matières d’une autre classe">
++              <select className={selectClass} value={copyFromId} onChange={(e) => setCopyFromId(e.target.value)}>
++                <option value="">Choisir une classe…</option>
++                {classrooms.filter((c) => c.id !== classroom.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
++              </select>
++            </Field>
++            <button className={buttonClass} disabled={writer.busy || !copyFromId} onClick={copyFrom}>Copier</button>
++          </div>
++        )}
++      </section>
++    </div>
++  )
++}
+diff --git a/apps/desktop/src/screens/classrooms/ClassroomForm.tsx b/apps/desktop/src/screens/classrooms/ClassroomForm.tsx
+new file mode 100644
+index 0000000..b5ea5e1
+--- /dev/null
++++ b/apps/desktop/src/screens/classrooms/ClassroomForm.tsx
+@@ -0,0 +1,70 @@
++import { useState, type FormEvent } from 'react'
++import { buttonClass, Field, FormError, inputClass, selectClass } from '@epe/client/ui'
++import type { createApi } from '../../lib/api'
++import { buildClassNames, excludeExistingNames } from '../../lib/schoolStructure'
++import { expectData, useActionRunner, type DataOf } from '../../lib/useApiData'
++
++type Api = ReturnType<typeof createApi>
++type GradeLevel = DataOf<Api['getGradeLevelsAction']>[number]
++type Classroom = DataOf<Api['getClassroomsAction']>[number]
++
++/** Création de classes en lot : un niveau, un nombre de divisions (6e A, 6e B…), effectif maximum commun. */
++export function ClassroomForm({ api, academicYearId, levels, classrooms, onChanged }: {
++  api: Api
++  academicYearId: string
++  levels: GradeLevel[]
++  classrooms: Classroom[]
++  onChanged: () => void
++}) {
++  const writer = useActionRunner()
++  const [form, setForm] = useState({ gradeLevelId: '', count: '1', style: 'LETTERS' as 'LETTERS' | 'NUMBERS', maxStudents: '' })
++  const level = levels.find((l) => l.id === form.gradeLevelId)
++  const count = Number(form.count)
++  const names = level
++    ? excludeExistingNames(buildClassNames(level.name, count === 1 ? 1 : count, count === 1 ? 'LETTERS' : form.style), classrooms.map((c) => c.name))
++    : []
++  // Une seule division : le nom du niveau seul (« CP1 »), sans lettre.
++  const finalNames = level && count === 1 ? excludeExistingNames([level.name], classrooms.map((c) => c.name)) : names
++
++  async function submit(event: FormEvent) {
++    event.preventDefault()
++    if (!level) return
++    const maxStudents = form.maxStudents ? Number(form.maxStudents) : null
++    const ok = await writer.run(async () => {
++      for (const name of finalNames) {
++        expectData(await api.createClassroomAction({ academicYearId, gradeLevelId: level.id, name, maxStudents }))
++      }
++    })
++    onChanged()
++    if (ok) setForm({ ...form, count: '1' })
++  }
++
++  return (
++    <form onSubmit={submit} className="space-y-3">
++      <div className="flex flex-wrap items-end gap-4">
++        <Field label="Niveau">
++          <select className={selectClass} value={form.gradeLevelId} onChange={(e) => setForm({ ...form, gradeLevelId: e.target.value })} required>
++            <option value="">Choisir…</option>
++            {levels.map((l) => <option key={l.id} value={l.id}>{l.cycle.name} · {l.name}</option>)}
++          </select>
++        </Field>
++        <Field label="Nombre de classes">
++          <input className={inputClass} type="number" min={1} max={26} value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} required />
++        </Field>
++        <Field label="Noms">
++          <select className={selectClass} value={form.style} onChange={(e) => setForm({ ...form, style: e.target.value as 'LETTERS' | 'NUMBERS' })}>
++            <option value="LETTERS">A, B, C…</option>
++            <option value="NUMBERS">1, 2, 3…</option>
++          </select>
++        </Field>
++        <Field label="Effectif max (facultatif)">
++          <input className={inputClass} type="number" min={1} value={form.maxStudents} onChange={(e) => setForm({ ...form, maxStudents: e.target.value })} />
++        </Field>
++      </div>
++      {finalNames.length > 0 && <p className="text-xs text-[var(--muted)]">Seront créées : {finalNames.join(', ')}</p>}
++      {level && finalNames.length === 0 && <p className="text-xs text-[var(--muted)]">Ces classes existent déjà.</p>}
++      <FormError message={writer.error} />
++      <button className={buttonClass} disabled={writer.busy || finalNames.length === 0}>Créer les classes</button>
++    </form>
++  )
++}
+diff --git a/apps/desktop/src/screens/classrooms/GradeLevelsPanel.tsx b/apps/desktop/src/screens/classrooms/GradeLevelsPanel.tsx
+new file mode 100644
+index 0000000..29e2392
+--- /dev/null
++++ b/apps/desktop/src/screens/classrooms/GradeLevelsPanel.tsx
+@@ -0,0 +1,102 @@
++import { useState, type FormEvent } from 'react'
++import { buttonClass, dangerLinkClass, Field, FormError, inputClass, selectClass } from '@epe/client/ui'
++import type { createApi } from '../../lib/api'
++import { CYCLE_PRESETS } from '../../lib/schoolStructure'
++import { dataOf, expectData, useActionRunner, useApiData, type DataOf } from '../../lib/useApiData'
++
++type Api = ReturnType<typeof createApi>
++type GradeLevel = DataOf<Api['getGradeLevelsAction']>[number]
++
++/** Niveaux de l'école (primaire, collège, lycée) : modèles en un clic, ajout libre, suppression. */
++export function GradeLevelsPanel({ api, levels, onChanged }: { api: Api; levels: GradeLevel[]; onChanged: () => void }) {
++  const cycles = useApiData(() => api.getCyclesAction(), [api, levels.length])
++  const cycleRows = dataOf(cycles.result) ?? []
++  const writer = useActionRunner()
++  const [picked, setPicked] = useState<string[]>(['Primaire', 'Collège', 'Lycée'])
++  const [custom, setCustom] = useState({ cycleId: '', name: '' })
++
++  async function ensureCycle(name: string, order: number) {
++    const found = cycleRows.find((cycle) => cycle.name === name)
++    return found ?? expectData(await api.createCycleAction({ name, order }))
++  }
++
++  async function addPresets() {
++    await writer.run(async () => {
++      for (const [index, preset] of CYCLE_PRESETS.entries()) {
++        if (!picked.includes(preset.name)) continue
++        const cycle = await ensureCycle(preset.name, index)
++        const taken = new Set(levels.filter((l) => l.cycleId === cycle.id).map((l) => l.name))
++        for (const [order, name] of preset.levels.entries()) {
++          if (!taken.has(name)) expectData(await api.createGradeLevelAction({ cycleId: cycle.id, name, order }))
++        }
++      }
++    })
++    onChanged()
++  }
++
++  async function addCustom(event: FormEvent) {
++    event.preventDefault()
++    const ok = await writer.run(async () => {
++      const cycleId = custom.cycleId || (await ensureCycle('Autres niveaux', 9)).id
++      expectData(await api.createGradeLevelAction({ cycleId, name: custom.name }))
++    })
++    if (ok) setCustom({ ...custom, name: '' })
++    cycles.reload()
++    onChanged()
++  }
++
++  async function remove(gradeLevelId: string) {
++    if (await writer.run(async () => expectData(await api.deleteGradeLevelAction({ gradeLevelId })))) onChanged()
++  }
++
++  const byCycle = new Map<string, GradeLevel[]>()
++  for (const level of levels) byCycle.set(level.cycle.name, [...(byCycle.get(level.cycle.name) ?? []), level])
++
++  return (
++    <section className="space-y-3">
++      <h2 className="text-sm font-medium">Niveaux</h2>
++      <FormError message={writer.error} />
++      <fieldset className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
++        {CYCLE_PRESETS.map((preset) => (
++          <label key={preset.name} className="flex items-center gap-2">
++            <input
++              type="checkbox"
++              checked={picked.includes(preset.name)}
++              onChange={(e) => setPicked(e.target.checked ? [...picked, preset.name] : picked.filter((n) => n !== preset.name))}
++            />
++            {preset.name} <span className="text-xs text-[var(--muted)]">({preset.levels.join(', ')})</span>
++          </label>
++        ))}
++        <button className={buttonClass} disabled={writer.busy || picked.length === 0} onClick={addPresets} type="button">
++          Ajouter ces niveaux
++        </button>
++      </fieldset>
++      <form onSubmit={addCustom} className="flex flex-wrap items-end gap-4">
++        <Field label="Autre niveau">
++          <input className={inputClass} value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} required />
++        </Field>
++        <Field label="Cycle">
++          <select className={selectClass} value={custom.cycleId} onChange={(e) => setCustom({ ...custom, cycleId: e.target.value })}>
++            <option value="">Autres niveaux</option>
++            {cycleRows.map((cycle) => <option key={cycle.id} value={cycle.id}>{cycle.name}</option>)}
++          </select>
++        </Field>
++        <button className={buttonClass} disabled={writer.busy}>Ajouter</button>
++      </form>
++      {levels.length === 0 && <p className="text-sm text-[var(--muted)]">Aucun niveau. Cochez vos cycles puis ajoutez-les.</p>}
++      <div className="space-y-1 text-sm">
++        {[...byCycle.entries()].map(([cycle, list]) => (
++          <p key={cycle} className="flex flex-wrap items-center gap-x-3">
++            <span className="text-[var(--muted)]">{cycle}</span>
++            {list.map((level) => (
++              <span key={level.id}>
++                {level.name}{' '}
++                <button className={dangerLinkClass} disabled={writer.busy} onClick={() => remove(level.id)} aria-label={`Supprimer ${level.name}`}>×</button>
++              </span>
++            ))}
++          </p>
++        ))}
++      </div>
++    </section>
++  )
++}
+diff --git a/apps/web/package.json b/apps/web/package.json
+index e1b89a2..d240b86 100644
+--- a/apps/web/package.json
++++ b/apps/web/package.json
+@@ -38,6 +38,7 @@
+     "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
+     "db:backfill-school-functions": "tsx --env-file=.env scripts/backfillSchoolFunctions.ts",
+     "postinstall": "prisma generate",
++    "test:restrict-violation": "node --experimental-strip-types --test tests/restrictViolation.test.ts",
+     "test:rpc": "node --experimental-strip-types --test tests/rpcHandler.test.ts"
+   },
+   "dependencies": {
+diff --git a/apps/web/src/services/academic-year/database/academic-year.mutations.ts b/apps/web/src/services/academic-year/database/academic-year.mutations.ts
+index 0f6c351..329ecab 100644
+--- a/apps/web/src/services/academic-year/database/academic-year.mutations.ts
++++ b/apps/web/src/services/academic-year/database/academic-year.mutations.ts
+@@ -16,9 +16,12 @@ const academicYearSelect = {
+ export async function createAcademicYear(
+   data: AcademicYearRecordData & { schoolId: string },
+ ) {
++  // La première année d'une école devient l'année en cours : sans elle, rien d'autre ne peut se créer.
++  // Lecture hors transaction (PGlite : une seule connexion) ; un doublon de « courante » reste rattrapable via setCurrent.
++  const isFirstYear = (await prisma.academicYear.count({ where: { schoolId: data.schoolId } })) === 0
+   const academicYear = await tryConstraint(
+     prisma.academicYear.create({
+-      data: { ...data, isCurrent: false },
++      data: { ...data, isCurrent: isFirstYear },
+       select: academicYearSelect,
+     }),
+   )
+diff --git a/apps/web/src/utils/server/prisma.ts b/apps/web/src/utils/server/prisma.ts
+index fd59d3c..bd4c7c5 100644
+--- a/apps/web/src/utils/server/prisma.ts
++++ b/apps/web/src/utils/server/prisma.ts
+@@ -9,6 +9,7 @@ import type { ConstraintName } from '@/config'
+ import { PrismaClientKnownRequestError } from '@prisma/client/runtime/client'
+ import { debugPrismaError } from './debug'
+ import { AppError } from './error'
++import { describeRestrictViolation, parseRestrictViolation } from './restrictViolation'
+ 
+ 
+ export function ScheduleConflict(error: unknown): boolean {
+@@ -105,6 +106,16 @@ export async function tryConstraint<T>(promise: Promise<T>): Promise<T> {
+       case 'P2025':
+         throw new AppError({ message: ERRORS.DB.NOT_FOUND, code: ERROR_CODES.NOT_FOUND })
+ 
++      // PGlite : un refus de suppression RESTRICT (23001) arrive en P2039 sans nom de contrainte exploitable.
++      case 'P2039': {
++        const violation = parseRestrictViolation(error.message)
++        if (!violation) throw error
++        throw new AppError({
++          message: describeRestrictViolation(violation, ERRORS.DB.FOREIGN_KEY),
++          code: ERROR_CODES.CONFLICT,
++        })
++      }
++
+       default:
+         throw error
+     }
+diff --git a/apps/web/src/utils/server/restrictViolation.ts b/apps/web/src/utils/server/restrictViolation.ts
+new file mode 100644
+index 0000000..c2b775f
+--- /dev/null
++++ b/apps/web/src/utils/server/restrictViolation.ts
+@@ -0,0 +1,35 @@
++// Lecture d'un refus de suppression Postgres « RESTRICT » (code 23001, remonté par Prisma en P2039 sur PGlite).
++// Fichier sans dépendance : testable seul.
++
++const BLOCKING_TABLE_LABELS: Record<string, string> = {
++  Classroom: 'des classes',
++  ClassSubject: 'les matières d’une classe',
++  TimetableSlot: 'l’emploi du temps',
++  Enrollment: 'des inscriptions',
++  GradeLevel: 'des niveaux',
++  Teacher: 'un enseignant',
++  Term: 'des périodes',
++  Evaluation: 'des évaluations',
++  Attendance: 'des présences',
++  Room: 'des salles',
++  Subject: 'des matières',
++}
++
++export type RestrictViolation = { blockingTable: string | null; constraint: string | null }
++
++/** null si le message n'est pas un refus RESTRICT (ce n'est alors pas à ce code de le traiter). */
++export function parseRestrictViolation(message: string): RestrictViolation | null {
++  if (!/violates RESTRICT setting of foreign key constraint/i.test(message)) return null
++  return {
++    constraint: /foreign key constraint "([^"]+)"/i.exec(message)?.[1] ?? null,
++    // « …on table "Subject" violates RESTRICT … constraint "X" on table "ClassSubject" » : la bloquante est la dernière.
++    blockingTable: /foreign key constraint "[^"]+" on table "([^"]+)"/i.exec(message)?.[1] ?? null,
++  }
++}
++
++/** Phrase pour l'utilisateur : ce qui empêche la suppression, ou la phrase générique. */
++export function describeRestrictViolation(violation: RestrictViolation, fallback: string): string {
++  const label = violation.blockingTable ? BLOCKING_TABLE_LABELS[violation.blockingTable] : undefined
++  if (!label) return fallback
++  return `Suppression impossible : cet élément est utilisé par ${label}. Retirez-les d’abord.`
++}
+diff --git a/apps/web/tests/restrictViolation.test.ts b/apps/web/tests/restrictViolation.test.ts
+new file mode 100644
+index 0000000..bcdec65
+--- /dev/null
++++ b/apps/web/tests/restrictViolation.test.ts
+@@ -0,0 +1,21 @@
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import { describeRestrictViolation, parseRestrictViolation } from '../src/utils/server/restrictViolation.ts'
++
++const subject = 'Database error. Code: `23001`. Message: `update or delete on table "Subject" violates RESTRICT setting of foreign key constraint "ClassSubject_subjectId_schoolId_fkey" on table "ClassSubject"`'
++const level = 'update or delete on table "GradeLevel" violates RESTRICT setting of foreign key constraint "Classroom_gradeLevelId_schoolId_fkey" on table "Classroom"'
++
++test('refus RESTRICT : contrainte et table bloquante lues dans le message', () => {
++  assert.deepEqual(parseRestrictViolation(subject), { constraint: 'ClassSubject_subjectId_schoolId_fkey', blockingTable: 'ClassSubject' })
++  assert.equal(parseRestrictViolation(level)?.blockingTable, 'Classroom')
++})
++
++test('autre message : pas un refus RESTRICT', () => {
++  assert.equal(parseRestrictViolation('duplicate key value violates unique constraint'), null)
++})
++
++test('phrase utilisateur : ce qui bloque, sinon la phrase générique', () => {
++  assert.match(describeRestrictViolation(parseRestrictViolation(subject)!, 'x'), /utilisé par les matières d’une classe/)
++  assert.match(describeRestrictViolation(parseRestrictViolation(level)!, 'x'), /utilisé par des classes/)
++  assert.equal(describeRestrictViolation({ blockingTable: 'Inconnue', constraint: null }, 'x'), 'x')
++})
+diff --git a/docs/passasion.md b/docs/passasion.md
+index c56ae55..5187d54 100644
+--- a/docs/passasion.md
++++ b/docs/passasion.md
+@@ -94,11 +94,18 @@ Fait et vérifié :
+   - Application école : écran **Accès** (comptes avec première/dernière connexion et mot de passe à changer ; connexions récentes avec détails ; déconnecter une session, bloquer un appareil, bloquer un compte). 7 actions RPC de plus (59 au total). Présentation extraite en fonctions pures testées (`apps/desktop/src/lib/accessView.ts`).
+   - Vérifié : `tsc` vert (web, desktop, teacher, client), tests unitaires (`test:login-tracking` 6, desktop 5, client 10, `test:rpc` 7, `test:timetable-rules` 6), scénario de bout en bout sur hub PGlite (`next dev`) : 51 contrôles (modes de mot de passe, changement forcé sur RPC/synchro/choix d'école, première connexion / nouvel appareil, révocation, blocage d'appareil et de compte, isolation entre écoles), rejoué aussi sur un hub dont la base préexistait sans la migration. Pages web `/login` et `/change-password` répondent 200. **Non vérifié** : écrans dans une fenêtre Tauri, formulaire `/change-password` dans un navigateur, Postgres réel, Windows, `vite build` et `next build` (polices Google bloquées dans le bac à sable).
+ 
++- **Lot A « usage réel de l'école » (`school-structure-lotA`, patch livré, à valider)** : parcours de mise en place dans `apps/desktop`. Reconstruit après perte du travail non commité de la session précédente.
++  - Écrans : **Accueil** (checklist 8 étapes + « Continuer »), **Année** (création, année en cours, trimestres/semestres en un clic), **Classes** (niveaux par modèles Primaire/Collège/Lycée, création de classes en lot, détail : professeur principal, matières, enseignant, coefficient, heures, copie depuis une autre classe), **Matières et salles** (matières usuelles en un clic, liste libre, salles).
++  - Logique pure testée (`bun test src`, 12 ok) : `lib/schoolSetup.ts`, `academicCalendar.ts`, `schoolStructure.ts` ; hook `useActionRunner`/`expectData` dans `lib/useApiData.ts`.
++  - Serveur : la première année d'une école devient l'année en cours ; un refus de suppression RESTRICT (PGlite, P2039) donne un message clair (`utils/server/restrictViolation.ts`, `bun run test:restrict-violation` dans `apps/web`).
++  - Vérifié : `tsc` vert (web, desktop, teacher, client), `vite build`, scénario de bout en bout sur hub PGlite (25 contrôles). **Non vérifié** : interface ouverte dans un navigateur ou Tauri (aucun navigateur dans le bac à sable).
++  - Pièges : une action RPC sans argument doit recevoir un corps vide (pas `{}`) ; les dates serveur sont typées `Date` mais arrivent en texte ISO (`asIsoDate`) ; ne pas utiliser `pkill -f "next dev"` dans une commande qui contient cette chaîne.
++  - Reste à faire : **lot B** (écran Élèves, import Excel/CSV avec modèle, aperçu et erreurs, affectation par classe) puis **lot C** (créneaux fixes, grille classe/enseignant/salle, états vides explicites de l'emploi du temps).
++
+ ## 6. Pièges et limites connus
+ - L'application enseignant garde l'adresse IP du hub : si elle change, il faut se déconnecter (en ligne) puis rechoisir le serveur.
+ - `apps/desktop/dist/` est toujours commité (à retirer du suivi git).
+ - La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).
+-- Classes, matières et salles ne se créent toujours que dans l'interface web du serveur (`/structure`) : l'application école ne sait pas les créer.
+ - Enseignants : pas de modification du nom ou du courriel, pas d'habilitations (`TeacherSubject`).
+ - Suivi des connexions : l'identifiant d'appareil vient du client (repérage, pas preuve) ; l'IP dépend de ce que le serveur reçoit (127.0.0.1 en local, absente derrière certains proxys) ; `lastActivityAt` n'est mis à jour qu'au choix de l'école ; les tentatives échouées ne sont pas tracées ; pas de réinitialisation de mot de passe par l'école.
+ - **PGlite (une seule connexion)** : dans un `prisma.$transaction`, ne jamais appeler `prisma` hors de `tx` (ni un autre service) ; la requête attend la fin de la transaction et bloque jusqu'au délai de 5 s. Faire ces contrôles avant la transaction.
