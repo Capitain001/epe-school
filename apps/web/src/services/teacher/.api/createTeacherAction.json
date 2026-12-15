@@ -1,0 +1,11 @@
+{
+  "name": "createTeacherAction",
+  "file": "src/services/teacher/actions/teacher.mutations.ts",
+  "sig": "(input: CreateTeacherInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { temporaryPassword: string; firstName: string; lastName: string; email: string; id: string; }; error?: undefined; }>",
+  "calls": [
+    "logAuditAsync"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

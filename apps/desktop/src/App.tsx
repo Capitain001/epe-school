@@ -6,13 +6,17 @@ import { LoginScreen } from '@epe/client/screens/LoginScreen'
 import { buttonClass, FormError, Page } from '@epe/client/ui'
 import { createApi } from './lib/api'
 import { startHub, stopHub } from './lib/native'
+import { Shell, type ViewId } from './Shell'
 import { ClassroomsScreen } from './screens/ClassroomsScreen'
+import { TeachersScreen } from './screens/TeachersScreen'
+import { TimetableScreen } from './screens/TimetableScreen'
 
 export function App() {
   // `undefined` : session en cours de lecture (le jeton vient du coffre du système)
   const [session, setSession] = useState<StoredSession | null | undefined>(undefined)
   const [localReady, setLocalReady] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
+  const [view, setView] = useState<ViewId>('classrooms')
   const needsLocal = !!session?.local
 
   useEffect(() => {
@@ -99,5 +103,11 @@ export function App() {
       />
     )
   }
-  return <ClassroomsScreen api={api} onLogout={() => update({ ...session, token: null, schoolId: null })} />
+  return (
+    <Shell view={view} onNavigate={setView} onLogout={() => update({ ...session, token: null, schoolId: null })}>
+      {view === 'classrooms' && <ClassroomsScreen api={api} />}
+      {view === 'teachers' && <TeachersScreen api={api} />}
+      {view === 'timetable' && <TimetableScreen api={api} />}
+    </Shell>
+  )
 }

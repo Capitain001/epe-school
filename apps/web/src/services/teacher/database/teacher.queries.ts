@@ -1,0 +1,29 @@
+import { cacheLife, cacheTag } from 'next/cache'
+import { CACHE } from '@/cache/server/key'
+import { prisma } from '@/lib/prisma'
+
+const teacherSelect = {
+  id: true,
+  user: { select: { firstName: true, lastName: true, email: true } },
+} as const
+
+export async function getTeachers(schoolId: string) {
+  'use cache'
+  cacheTag(CACHE.TEACHER(schoolId))
+  cacheLife(CACHE.TEACHER.life)
+
+  return prisma.teacher.findMany({
+    where: { schoolId, deletedAt: null },
+    select: teacherSelect,
+    orderBy: [{ user: { lastName: 'asc' } }, { user: { firstName: 'asc' } }],
+  })
+}
+
+/** Contrôle d'existence (non caché) pour les services qui écrivent un lien vers un enseignant. */
+export async function isTeacherActive(teacherId: string, schoolId: string) {
+  const teacher = await prisma.teacher.findFirst({
+    where: { id: teacherId, schoolId, deletedAt: null },
+    select: { id: true },
+  })
+  return teacher !== null
+}

@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react'
 import type { createApi } from '../lib/api'
 import { NetworkError } from '@epe/rpc'
 import { hasData } from '@epe/types'
-import { linkButtonClass, Page } from '@epe/client/ui'
 
 type Api = ReturnType<typeof createApi>
 type Rows = Awaited<ReturnType<Api['getClassroomsAction']>>
 
-export function ClassroomsScreen({ api, onLogout }: { api: Api; onLogout: () => void }) {
+export function ClassroomsScreen({ api }: { api: Api }) {
   const [rows, setRows] = useState<Rows | null>(null)
   const [offline, setOffline] = useState(false)
 
@@ -21,7 +20,7 @@ export function ClassroomsScreen({ api, onLogout }: { api: Api; onLogout: () => 
   }, [api])
 
   return (
-    <Page title="Classes" actions={<button className={linkButtonClass} onClick={onLogout}>Se déconnecter</button>}>
+    <>
       {offline && <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>}
       {rows && 'error' in rows && <p className="text-sm text-red-600">{rows.error}</p>}
       {rows && hasData(rows) && (
@@ -40,6 +39,6 @@ export function ClassroomsScreen({ api, onLogout }: { api: Api; onLogout: () => 
           </tbody>
         </table>
       )}
-    </Page>
+    </>
   )
 }

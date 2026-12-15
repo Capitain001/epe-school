@@ -1,0 +1,8 @@
+{
+  "name": "getTimetableSlotForAttendance",
+  "file": "src/services/timetable-slot/database/timetable-slot.queries.ts",
+  "sig": "(schoolId: string, slotId: string) => Promise<{ teacher: { userId: string; deletedAt: Date | null; }; classroomId: string; dayOfWeek: number; } | null>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

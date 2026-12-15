@@ -1,22 +1,27 @@
+# patch : 
+school-people-timetable-step12.patch
 
-`apps/teacher` fonctionne : appel hors ligne puis resynchronisation vérifiés avec la vraie application. Je fais un dernier contrôle du patch.
+# details 
+Ce qui est fait
 
-`apps/teacher` est créée et contient l'écran d'appel. `apps/desktop` reste l'application de l'école, sans l'appel. Tout est dans `teacher-app-step11.patch`, à appliquer sur votre dépôt à jour (vos correctifs CORS et Windows sont conservés).
+Backend (apps/web)
 
-- **`apps/teacher` :** choix du serveur (découverte ou adresse), connexion, puis appel. Elle se connecte à un hub mais ne peut pas en héberger un.
-- **Code commun :** les écrans de serveur et de connexion et la session sont dans `packages/client`. La découverte et le stockage du jeton en Rust sont dans `crates/tauri-client`.
-- **Passation :** `docs/passasion.md` et `docs/techs/desktop.md` sont à jour dans le patch.
+Service teacher : lecture, création et retrait.
+Création directe : le compte et la fiche enseignant sont créés ensemble. Le mot de passe provisoire (12 caractères) est généré côté serveur et n'est renvoyé qu'une fois. Il n'est ni stocké en clair ni journalisé.
+Un courriel déjà connu est refusé : il faut passer par une invitation, pour ne pas rattacher un compte tiers en silence.
+Le retrait est refusé tant que l'enseignant a des créneaux. Il désactive aussi son accès à l'école.
+Service timetable-slot : lecture (école ou classe), création, modification et retrait. La base n'interdit pas les chevauchements. Je les contrôle donc moi-même (classe, enseignant, salle, bords contigus autorisés), sous un verrou par école.
+Les 7 actions sont ajoutées à l'allowlist RPC, qui passe à 52 actions. Les graphes de cache sont branchés, et j'ai ajouté les CLAUDE.md des deux services.
+Les droits utilisés sont TEACHER pour les enseignants et TIMETABLE pour l'emploi du temps. Je retire un créneau avec le droit UPDATE, parce que la fonction « Scolarité » n'a pas DELETE sur TIMETABLE.
 
-Vérifié sous Linux avec les deux applications et un hub local : appel en ligne, puis hub coupé, fermeture et réouverture, et les trois pointages partent au retour du hub. L'application de l'école se connecte toujours au même hub. **Non vérifié :** Windows, et la découverte d'un hub réel depuis `apps/teacher`.
+Application école (apps/desktop)
 
-Pour essayer, à la racine du dépôt :
-```powershell
-git apply teacher-app-step11.patch
-bun install
-```
-Puis lancez `bun run tauri:dev` dans `apps/desktop`, démarrez le serveur, et lancez la même commande dans `apps/teacher` depuis un second terminal.
+Une navigation Classes / Enseignants / Emploi du temps.
+L'écran Enseignants : formulaire à plat, mot de passe provisoire affiché avec un bouton Copier, retrait en deux clics.
+L'écran Emploi du temps : choix de la classe, ajout d'un créneau et liste par jour. Les matières sont celles de la classe si elles sont définies, et l'enseignant est pré-rempli depuis l'affectation classe × matière. Les erreurs de conflit viennent du serveur.
 
-- L'application de l'école vous demandera de vous reconnecter une fois, car chaque application range désormais son jeton à part.
-- Si `apps/teacher` tourne sur une autre machine, son pare-feu doit aussi autoriser l'UDP 47811 en entrée.
-
-Il manque toujours les écrans pour créer les enseignants et l'emploi du temps, sans lesquels l'appel ne marche qu'avec les données de démonstration. C'est la suite côté application de l'école.
+Limites à connaître
+Les classes, matières et salles ne se créent toujours que dans l'interface web du serveur (/structure). Les écrans le disent quand elles manquent, mais l'application école ne peut pas encore les créer.
+Pas de modification du nom ni du courriel d'un enseignant, et pas d'habilitations par matière.
+Le mot de passe provisoire n'est pas forcé au changement à la première connexion.
+Le verrou par école n'est testé que sur PGlite, pas sur un vrai Postgres.

@@ -1,0 +1,8 @@
+{
+  "name": "getTeacherTimetableSlots",
+  "file": "src/services/timetable-slot/database/timetable-slot.queries.ts",
+  "sig": "(schoolId: string, userId: string) => Promise<{ id: string; classroom: { name: string; }; subject: { name: string; }; classroomId: string; dayOfWeek: number; startTime: string; endTime: string; }[]>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

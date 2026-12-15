@@ -1,0 +1,8 @@
+{
+  "name": "isTeacherActive",
+  "file": "src/services/teacher/database/teacher.queries.ts",
+  "sig": "(teacherId: string, schoolId: string) => Promise<boolean>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

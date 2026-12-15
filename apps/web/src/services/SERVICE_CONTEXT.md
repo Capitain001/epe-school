@@ -26,8 +26,8 @@ service dans `src/services/*`. Adapté d'attendancy-sys (référence technique).
 | `ClassSubject` | Class subject (`class-subject`) |
 | `Student`, `Enrollment`, `Guardian`, `GuardianStudent` | Student (`student`) |
 | `Invitation` | Invitation (`invitation`) |
-| `Teacher`, `TeacherSubject` | Teacher (`teacher`) — profil créé par la tx d'acceptation d'invitation |
-| `TimetableSlot` | Timetable (`timetable`) |
+| `Teacher`, `TeacherSubject` | Teacher (`teacher`) — profil créé par la tx d'acceptation d'invitation ou par `modules/teacher/manageTeacher` (création directe depuis l'école) |
+| `TimetableSlot` | TimetableSlot (`timetable-slot`) — chevauchements classe/enseignant/salle contrôlés dans la transaction d'écriture (aucune contrainte SQL) |
 | `Attendance` | Attendance (`attendance`) |
 | `Evaluation`, `Grade` | Evaluation (`evaluation`) |
 | `FeeStructure`, `StudentFee`, `Payment`, `CashSession`, `ExpenseCategory`, `Expense` | Finance (`finance`) |

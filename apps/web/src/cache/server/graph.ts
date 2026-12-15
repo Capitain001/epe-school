@@ -12,6 +12,8 @@ import { CLASSROOM_GRAPH } from "@/services/classroom/cache";
 import { CLASS_SUBJECT_GRAPH } from "@/services/class-subject/cache";
 import { STUDENT_GRAPH } from "@/services/student/cache";
 import { ENROLLMENT_GRAPH } from "@/services/enrollment/cache";
+import { TEACHER_GRAPH } from "@/services/teacher/cache";
+import { TIMETABLE_SLOT_GRAPH } from "@/services/timetable-slot/cache";
 
 export { CACHE };
 
@@ -27,6 +29,8 @@ export const CACHE_GRAPH = {
   ...CLASS_SUBJECT_GRAPH,
   ...STUDENT_GRAPH,
   ...ENROLLMENT_GRAPH,
+  ...TEACHER_GRAPH,
+  ...TIMETABLE_SLOT_GRAPH,
 } as const;
 
 export const { invalidateCache, invalidateEvent } = createInvalidators(

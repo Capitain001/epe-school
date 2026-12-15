@@ -1,0 +1,11 @@
+{
+  "name": "updateTimetableSlotAction",
+  "file": "src/services/timetable-slot/actions/timetable-slot.mutations.ts",
+  "sig": "(input: UpdateTimetableSlotInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; }; error?: undefined; }>",
+  "calls": [
+    "updateTimetableSlot"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

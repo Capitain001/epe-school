@@ -12,6 +12,8 @@ import { createRoomAction, updateRoomAction, deleteRoomAction, getRoomsAction } 
 import { createSeriesAction, updateSeriesAction, deleteSeriesAction, getSeriesListAction } from '@/services/series/actions'
 import { createStudentAction, updateStudentAction, removeStudentAction, getStudentsAction, getStudentAction } from '@/services/student/actions'
 import { createSubjectAction, updateSubjectAction, deleteSubjectAction, getSubjectsAction } from '@/services/subject/actions'
+import { createTeacherAction, removeTeacherAction, getTeachersAction } from '@/services/teacher/actions'
+import { createTimetableSlotAction, updateTimetableSlotAction, removeTimetableSlotAction, getTimetableSlotsAction } from '@/services/timetable-slot/actions'
 import { createTermAction, updateTermAction, deleteTermAction, getTermsAction } from '@/services/term/actions'
 
 export const ACTIONS = {
@@ -66,11 +68,20 @@ export const ACTIONS = {
   updateSubjectAction,
   deleteSubjectAction,
   getSubjectsAction,
+  // teacher
+  createTeacherAction,
+  removeTeacherAction,
+  getTeachersAction,
   // term
   createTermAction,
   updateTermAction,
   deleteTermAction,
   getTermsAction,
+  // timetable-slot
+  createTimetableSlotAction,
+  updateTimetableSlotAction,
+  removeTimetableSlotAction,
+  getTimetableSlotsAction,
 } as const
 
 /** Actions appelables sans session (aucune pour l'instant : tout est authentifié par défaut). */

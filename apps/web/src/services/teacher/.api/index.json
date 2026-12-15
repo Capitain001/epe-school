@@ -1,0 +1,62 @@
+{
+  "service": "teacher",
+  "path": "src/services/teacher/",
+  "claude_md": "./CLAUDE.md",
+  "derived_at": "0e45c6e",
+  "utils_dir": null,
+  "fns": {
+    "activateTeacher": {
+      "f": ".api/activateTeacher.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "removeTeacherRecord": {
+      "f": ".api/removeTeacherRecord.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "getTeachers": {
+      "f": ".api/getTeachers.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "isTeacherActive": {
+      "f": ".api/isTeacherActive.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "createTeacherAction": {
+      "f": ".api/createTeacherAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "removeTeacherAction": {
+      "f": ".api/removeTeacherAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "getTeachersAction": {
+      "f": ".api/getTeachersAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    }
+  },
+  "edges": {
+    "activateTeacher": [],
+    "removeTeacherRecord": [],
+    "getTeachers": [
+      "getTeachersAction"
+    ],
+    "isTeacherActive": [],
+    "createTeacherAction": [],
+    "removeTeacherAction": [],
+    "getTeachersAction": [],
+    "logAuditAsync": [
+      "createTeacherAction",
+      "removeTeacherAction"
+    ]
+  },
+  "deps": {
+    "logAuditAsync": "audit-log"
+  }
+}

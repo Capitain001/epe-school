@@ -10,6 +10,10 @@ Aucun accès Prisma : elles parlent à un hub (LAN) ou au cloud.
 | `packages/local-db` | Base locale et file d'attente de l'appel. |
 | `crates/tauri-client` | Commandes Rust partagées : découverte des hubs, jeton. |
 
+## Écrans de l'application école
+
+`Shell` (navigation) puis `ClassroomsScreen`, `TeachersScreen` (création avec mot de passe provisoire affiché une fois, retrait), `TimetableScreen` (créneaux par classe, conflits signalés par le serveur). Données via `useApiData`.
+
 ## Session
 
 Hub et école en `localStorage` ; jeton dans le coffre du système (`crates/tauri-client`, `keyring` 4), une entrée par application. Règles pures : `packages/client/src/sessionRules.ts`. Android demandera un autre stockage.
@@ -18,7 +22,7 @@ Hub et école en `localStorage` ; jeton dans le coffre du système (`crates/taur
 
 - L'écran lit et écrit uniquement dans la base SQLite de l'appareil (`src-tauri/src/local_database.rs` → `crates/local-sqlite`), une base par utilisateur et école sous `<app_data>/local/`, **non chiffrée**.
 - Envoi à chaque saisie puis toutes les 15 s.
-- Données de test : fermer l'application école, puis `seed:demo` avec `DB_DRIVER=pglite` et `PGLITE_DATA_DIR=<app_data>/hub/data` de `io.epe.school` (séances du lundi au vendredi).
+- Les séances viennent désormais des écrans Enseignants et Emploi du temps de l'application école. Données de test (optionnel) : fermer l'application école, puis `seed:demo` avec `DB_DRIVER=pglite` et `PGLITE_DATA_DIR=<app_data>/hub/data` de `io.epe.school` (séances du lundi au vendredi).
 
 ## Lancer
 

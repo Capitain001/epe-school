@@ -1,0 +1,8 @@
+{
+  "name": "removeTeacherRecord",
+  "file": "src/services/teacher/database/teacher.mutations.ts",
+  "sig": "(tx: Prisma.TransactionClient, teacherId: string, schoolId: string) => Promise<{ id: string; userId: string; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

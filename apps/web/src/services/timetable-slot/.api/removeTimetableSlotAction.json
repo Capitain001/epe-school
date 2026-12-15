@@ -1,0 +1,12 @@
+{
+  "name": "removeTimetableSlotAction",
+  "file": "src/services/timetable-slot/actions/timetable-slot.mutations.ts",
+  "sig": "(input: RemoveTimetableSlotInput) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; }; error?: undefined; }>",
+  "calls": [
+    "removeTimetableSlot",
+    "logAuditAsync"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

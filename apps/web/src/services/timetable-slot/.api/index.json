@@ -1,0 +1,91 @@
+{
+  "service": "timetable-slot",
+  "path": "src/services/timetable-slot/",
+  "claude_md": "./CLAUDE.md",
+  "derived_at": "0e45c6e",
+  "utils_dir": null,
+  "fns": {
+    "createTimetableSlot": {
+      "f": ".api/createTimetableSlot.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "updateTimetableSlot": {
+      "f": ".api/updateTimetableSlot.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "removeTimetableSlot": {
+      "f": ".api/removeTimetableSlot.json",
+      "layer": "db",
+      "kind": "mutation"
+    },
+    "getTimetableSlotForAttendance": {
+      "f": ".api/getTimetableSlotForAttendance.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "getTeacherTimetableSlots": {
+      "f": ".api/getTeacherTimetableSlots.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "getTimetableSlots": {
+      "f": ".api/getTimetableSlots.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "countTeacherTimetableSlots": {
+      "f": ".api/countTeacherTimetableSlots.json",
+      "layer": "db",
+      "kind": "query"
+    },
+    "createTimetableSlotAction": {
+      "f": ".api/createTimetableSlotAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "updateTimetableSlotAction": {
+      "f": ".api/updateTimetableSlotAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "removeTimetableSlotAction": {
+      "f": ".api/removeTimetableSlotAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    },
+    "getTimetableSlotsAction": {
+      "f": ".api/getTimetableSlotsAction.json",
+      "layer": "action",
+      "kind": "server-action"
+    }
+  },
+  "edges": {
+    "createTimetableSlot": [
+      "createTimetableSlotAction"
+    ],
+    "updateTimetableSlot": [
+      "updateTimetableSlotAction"
+    ],
+    "removeTimetableSlot": [
+      "removeTimetableSlotAction"
+    ],
+    "getTimetableSlotForAttendance": [],
+    "getTeacherTimetableSlots": [],
+    "getTimetableSlots": [
+      "getTimetableSlotsAction"
+    ],
+    "countTeacherTimetableSlots": [],
+    "createTimetableSlotAction": [],
+    "updateTimetableSlotAction": [],
+    "removeTimetableSlotAction": [],
+    "getTimetableSlotsAction": [],
+    "logAuditAsync": [
+      "removeTimetableSlotAction"
+    ]
+  },
+  "deps": {
+    "logAuditAsync": "audit-log"
+  }
+}

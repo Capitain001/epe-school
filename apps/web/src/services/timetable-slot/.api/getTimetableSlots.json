@@ -1,0 +1,15 @@
+{
+  "name": "getTimetableSlots",
+  "file": "src/services/timetable-slot/database/timetable-slot.queries.ts",
+  "sig": "(schoolId: string, classroomId?: string) => Promise<{ id: string; classroom: { name: string; }; subject: { name: string; }; room: { name: string; } | null; teacher: { user: { firstName: string | null; lastName: string | null; }; }; classroomId: string; ... 5 more ...; endTime: string; }[]>",
+  "cache": {
+    "strategy": "use cache",
+    "tags": [
+      "CACHE.TIMETABLE_SLOT(schoolId)"
+    ],
+    "life": "CACHE.TIMETABLE_SLOT.life"
+  },
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

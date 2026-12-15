@@ -39,3 +39,12 @@ export async function getClassroom(classroomId: string, schoolId: string) {
     select: classroomSelect,
   })
 }
+
+/** Contrôle d'existence (non caché) pour les services qui écrivent un lien vers une classe. */
+export async function isClassroomActive(classroomId: string, schoolId: string) {
+  const classroom = await prisma.classroom.findFirst({
+    where: { id: classroomId, schoolId, deletedAt: null },
+    select: { id: true },
+  })
+  return classroom !== null
+}

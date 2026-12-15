@@ -18,9 +18,19 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   )
 }
 
-export function Page({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+export function Page({
+  title,
+  children,
+  actions,
+  wide,
+}: {
+  title: string
+  children: ReactNode
+  actions?: ReactNode
+  wide?: boolean
+}) {
   return (
-    <main className="mx-auto w-full max-w-3xl px-6 py-10">
+    <main className={`mx-auto w-full px-6 py-10 ${wide ? 'max-w-5xl' : 'max-w-3xl'}`}>
       <div className="mb-6 flex items-center justify-between border-b border-[var(--border)] pb-3">
         <h1 className="text-lg font-semibold">{title}</h1>
         {actions}
@@ -33,3 +43,6 @@ export function Page({ title, children, actions }: { title: string; children: Re
 export function FormError({ message }: { message: string | null }) {
   return message ? <p className="text-sm text-red-600">{message}</p> : null
 }
+
+export const selectClass = inputClass
+export const dangerLinkClass = 'text-sm text-red-600 underline-offset-2 hover:underline'

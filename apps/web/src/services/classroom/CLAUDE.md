@@ -16,6 +16,7 @@ Service du modèle `Classroom` — norme : skills/service-module-pattern/SKILL.m
 | `generated.types.ts` | Types générés automatiquement (DTOs de lecture) |
 | `index.ts` | Point d'entrée du service (export actions + types) |
 | `policy.ts` | Règles d'autorisation métier |
+| `server.ts` | Fichier interne |
 | `types.ts` | DTOs et types du domaine |
 | `validation.ts` | Schémas Valibot |
 ## Règles propres au service

@@ -11,3 +11,14 @@ export async function activateUserSchool(tx: Prisma.TransactionClient, data: Mem
     select: { id: true },
   })
 }
+
+/** Coupe l'accès d'un rôle à l'école (sans supprimer l'historique). L'appelant invalide le cache. */
+export async function deactivateUserSchool(
+  tx: Prisma.TransactionClient,
+  data: Pick<Membership, 'userId' | 'schoolId' | 'role'>,
+) {
+  await tx.userSchool.updateMany({
+    where: { userId: data.userId, schoolId: data.schoolId, role: data.role },
+    data: { status: 'INACTIVE' },
+  })
+}

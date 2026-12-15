@@ -6,7 +6,8 @@
 - **Fait** : service `academic-year` + page `/academic-years`
 - **Fait** : moteur de synchro d'appel (`attendance-sync`, `/api/sync/attendance`, `/api/sync/roster`) — sans écran
 - **Fait** : services `student` et `enrollment` + gestion des élèves et affectation/changement/retrait de classe depuis `/students`
-- **Fait (couche DB seulement, sans actions ni cache)** : `attendance`, `teacher`, `timetable-slot`, `invitation`, `user-function`
+- **Fait** : services `teacher` et `timetable-slot` complets (création directe d'enseignant, emploi du temps avec contrôle des chevauchements) + écrans Enseignants et Emploi du temps dans `apps/desktop`
+- **Fait (couche DB seulement, sans actions ni cache)** : `attendance`, `invitation`, `user-function`
 - **Fait** : Étape 0 (contraintes DB, gabarit de service, granularité un modèle = un service, `seed:demo`)
 - **Fait** : Lot 1 couche services — `term`, `cycle`, `grade-level`, `series`, `subject`, `room`, `classroom`, `class-subject`
 - **Fait** : Shell applicatif — groupe de routes `(app)` (sidebar, en-têtes, tables à plat via `src/components/app/`), `EntityManager` en liste + formulaire à plat
@@ -21,8 +22,8 @@
 | ~~0b~~ | ~~Seed démo~~ ✅ | 0 |
 | ~~1~~ | ~~Services term/cycle/grade-level/series/subject/room/classroom/class-subject~~ ✅ | 0 |
 | ~~1b~~ | ~~Écrans de structure~~ ✅ | 1 |
-| **2** | **Services `guardian`, `guardian-student`, `teacher`, `teacher-subject` (+ liens et affectations) puis leurs pages** | 1 |
-| 3 | Emploi du temps + écran mobile d'appel branché sur le moteur de synchro | 1, 2 |
+| **2** | **Services `guardian`, `guardian-student`, `teacher-subject` (+ liens et affectations) puis leurs pages** (`teacher` fait) | 1 |
+| ~~3~~ | ~~Emploi du temps~~ ✅ (écran d'appel : application enseignant) | 1, 2 |
 | 5 | Évaluations, saisie, verrouillage, bulletins | 2 |
 | 6 | Finances : frais, paiements/reçus, caisse, dépenses | 2 |
 | 7 | Abonnement/limites (`school-usage`), chiffrement local, rate limiting, desktop | tout |

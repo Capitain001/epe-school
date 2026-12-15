@@ -1,3 +1,5 @@
+import { cacheLife, cacheTag } from 'next/cache'
+import { CACHE } from '@/cache/server/key'
 import { prisma } from '@/lib/prisma'
 
 export async function getTimetableSlotForAttendance(schoolId: string, slotId: string) {
@@ -16,4 +18,37 @@ export async function getTeacherTimetableSlots(schoolId: string, userId: string)
       subject: { select: { name: true } },
     },
   })
+}
+
+const timetableSlotSelect = {
+  id: true,
+  classroomId: true,
+  subjectId: true,
+  teacherId: true,
+  roomId: true,
+  dayOfWeek: true,
+  startTime: true,
+  endTime: true,
+  classroom: { select: { name: true } },
+  subject: { select: { name: true } },
+  teacher: { select: { user: { select: { firstName: true, lastName: true } } } },
+  room: { select: { name: true } },
+} as const
+
+/** Emploi du temps de l'école, ou d'une seule classe si `classroomId` est donné. */
+export async function getTimetableSlots(schoolId: string, classroomId?: string) {
+  'use cache'
+  cacheTag(CACHE.TIMETABLE_SLOT(schoolId))
+  cacheLife(CACHE.TIMETABLE_SLOT.life)
+
+  return prisma.timetableSlot.findMany({
+    where: { schoolId, deletedAt: null, isActive: true, ...(classroomId ? { classroomId } : {}) },
+    select: timetableSlotSelect,
+    orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+  })
+}
+
+/** Créneaux actifs d'un enseignant (non caché : sert à refuser son retrait de l'école). */
+export async function countTeacherTimetableSlots(schoolId: string, teacherId: string) {
+  return prisma.timetableSlot.count({ where: { schoolId, teacherId, deletedAt: null, isActive: true } })
 }

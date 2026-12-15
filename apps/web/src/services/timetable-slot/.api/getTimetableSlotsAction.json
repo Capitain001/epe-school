@@ -1,0 +1,11 @@
+{
+  "name": "getTimetableSlotsAction",
+  "file": "src/services/timetable-slot/actions/timetable-slot.queries.ts",
+  "sig": "(classroomId?: string) => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; classroom: { name: string; }; subject: { name: string; }; room: { name: string; } | null; teacher: { ...; }; ... 6 more ...; endTime: string; }[]; error?: undefined; }>",
+  "calls": [
+    "getTimetableSlots"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}

@@ -34,7 +34,7 @@ Point de sauvegarde : à coller en début de nouvelle session, **à mettre à jo
 - **Découverte du hub** : balise UDP (reprise d'`attendancy`). La balise ne donne accès à rien : le jeton Better Auth reste obligatoire. Adresse du hub = adresse source du datagramme.
 
 ## 5. État du code
-Les étapes 1 à 10 sont appliquées et validées par le propriétaire. L'étape 11 (`teacher-app-step11`, application enseignant séparée) est livrée en patch, à valider.
+Les étapes 1 à 10 sont appliquées et validées par le propriétaire. L'étape 11 (`teacher-app-step11`) est validée. L'étape 12 (`school-people-timetable-step12`, enseignants et emploi du temps dans l'application école) est livrée en patch, à valider.
 
 Structure actuelle :
 
@@ -81,11 +81,21 @@ Fait et vérifié :
   - Vérifié sous Linux avec la vraie application Tauri et un hub PGlite (`next dev`) : appel en ligne, hub coupé (3 saisies en attente), application fermée puis rouverte hors ligne, hub relancé, 3 pointages présents sur le hub. Jeton relu depuis le coffre Linux (Secret Service). **Non vérifié** : Windows, hub distant sur une autre machine.
 - **Étape 11 (`teacher-app-step11`, patch livré)** : `apps/teacher` créée ; appel retiré de `apps/desktop` ; code commun dans `packages/client` et `crates/tauri-client`. Le jeton est rangé par application (une reconnexion demandée dans l'application école). Vérifié sous Linux avec les deux applications Tauri et un hub `next dev` : appel en ligne, hors ligne, réouverture, resynchronisation, déconnexion, puis connexion de l'application école. **Non vérifié** : Windows, découverte réelle depuis `apps/teacher`.
 
+- **Étape 12 (`school-people-timetable-step12`, patch livré)** : écrans de création des enseignants et de l'emploi du temps dans `apps/desktop`.
+  - Services complets `teacher` (lecture, `createTeacherAction`, `removeTeacherAction`) et `timetable-slot` (lecture école/classe, création, modification, retrait) ; 7 actions ajoutées à l'allowlist RPC (52 au total). Orchestration dans `modules/teacher/manageTeacher.ts` (compte + `UserSchool` TEACHER + fiche `Teacher` en une transaction ; compensation par `deleteJustCreatedUser`).
+  - Création directe : mot de passe provisoire de 12 caractères généré côté serveur, rendu une seule fois, jamais journalisé. Courriel déjà connu : refusé (passer par une invitation). Retrait : soft delete + `UserSchool` `INACTIVE`, refusé tant que des créneaux existent.
+  - Emploi du temps : aucune contrainte SQL n'interdit les chevauchements ; contrôle classe / enseignant / salle dans la transaction d'écriture (`timetable-slot/policy.ts`), sous verrou consultatif par école. Retrait et modification : droit `TIMETABLE`/`UPDATE`.
+  - Interface : `Shell` (Classes, Enseignants, Emploi du temps), `TeachersScreen`, `TimetableScreen`, hook `useApiData` ; `Page` accepte `wide`.
+  - Vérifié : `tsc` vert (web, desktop, teacher), `vite build`, `test:rpc`, `test:timetable-rules` (6), et un scénario de bout en bout sur hub PGlite (`next dev`) : 32 contrôles (création, doublons, conflits, droits, isolation entre écoles, retrait, accès coupé) et 5 créations simultanées identiques → 1 seule acceptée. La feuille d'appel (`/api/sync/roster`) d'un enseignant créé par ces écrans contient ses créneaux, sans `seed:demo`. **Non vérifié** : écrans ouverts dans une fenêtre Tauri, verrou sur un vrai Postgres, Windows.
+
 ## 6. Pièges et limites connus
 - L'application enseignant garde l'adresse IP du hub : si elle change, il faut se déconnecter (en ligne) puis rechoisir le serveur.
 - `apps/desktop/dist/` est toujours commité (à retirer du suivi git).
 - La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).
-- Aucun écran ne crée d'enseignant ni d'emploi du temps : l'appel n'est utilisable qu'avec `seed:demo` (séances du lundi au vendredi uniquement).
+- Classes, matières et salles ne se créent toujours que dans l'interface web du serveur (`/structure`) : l'application école ne sait pas les créer.
+- Enseignants : pas de modification du nom ou du courriel, pas d'habilitations (`TeacherSubject`), pas de changement de mot de passe forcé à la première connexion.
+- **PGlite (une seule connexion)** : dans un `prisma.$transaction`, ne jamais appeler `prisma` hors de `tx` (ni un autre service) ; la requête attend la fin de la transaction et bloque jusqu'au délai de 5 s. Faire ces contrôles avant la transaction.
+- Le verrou consultatif de l'emploi du temps n'est testé que sur PGlite.
 - Seule la date du jour est appelable ; les effectifs doivent avoir été chargés en ligne auparavant.
 - La session garde l'adresse IP du hub distant : si elle change, il faut rechoisir le serveur.
 - Les scripts de génération utilisent `process.cwd()` : les lancer depuis `apps/web/`.
@@ -105,8 +115,8 @@ Fait et vérifié :
 - Balise UDP : non testée sur de vrais appareils (point d'accès Android, Windows, pare-feu Windows qui peut bloquer l'écoute UDP).
 
 ## 7. Prochaines étapes
-1. **Valider l'étape 11 chez le propriétaire.**
-2. **Lot 2 puis emploi du temps** dans `apps/web` / `apps/desktop` : enseignants et créneaux, indispensables pour un appel réel.
+1. **Valider l'étape 12 chez le propriétaire** (ouvrir les écrans dans Tauri).
+2. **Lot 2, suite** : tuteurs (`guardian`, `guardian-student`), habilitations `teacher-subject`, professeur principal ; écrans de structure (classes, matières, salles) dans l'application école.
 3. **Application enseignant** : retrouver le hub par son identifiant quand son IP change ; chiffrement de la base locale.
 4. **Synchro, suite** : journal `seq` et pull par curseur, notes hors ligne, repli hub → cloud, tests de conflits.
 5. **Android** (après la version desktop) : stockage du jeton, permissions réseau.

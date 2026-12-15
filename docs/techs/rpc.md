@@ -4,7 +4,7 @@ Les clients n'importent ni Prisma ni les server actions : ils appellent `POST /a
 
 | Fichier | Rôle |
 |---|---|
-| `apps/web/src/lib/rpc/actions.ts` | Allowlist `ACTIONS` (45 actions) ; absente = 404 |
+| `apps/web/src/lib/rpc/actions.ts` | Allowlist `ACTIONS` (52 actions) ; absente = 404 |
 | `apps/web/src/lib/rpc/handle.ts` | Transport pur : 404/401/400/500, CORS (origines Tauri + `RPC_ALLOWED_ORIGINS`) |
 | `apps/web/src/lib/rpc/contract.ts` | Type `ApiClient` dérivé des signatures serveur |
 | `apps/web/src/app/api/rpc/[action]/route.ts` | Route Next ; session Better Auth (Bearer déjà activé) |

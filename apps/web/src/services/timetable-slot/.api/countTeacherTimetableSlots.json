@@ -1,0 +1,8 @@
+{
+  "name": "countTeacherTimetableSlots",
+  "file": "src/services/timetable-slot/database/timetable-slot.queries.ts",
+  "sig": "(schoolId: string, teacherId: string) => Promise<number>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

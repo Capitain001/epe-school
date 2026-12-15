@@ -1,0 +1,8 @@
+{
+  "name": "updateTimetableSlot",
+  "file": "src/services/timetable-slot/database/timetable-slot.mutations.ts",
+  "sig": "(slotId: string, schoolId: string, data: UpdateTimetableSlotOutput['data']) => Promise<{ id: string; }>",
+  "composes": [],
+  "rules": [],
+  "why_ref": ""
+}

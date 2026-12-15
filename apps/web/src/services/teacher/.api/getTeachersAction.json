@@ -1,0 +1,11 @@
+{
+  "name": "getTeachersAction",
+  "file": "src/services/teacher/actions/teacher.queries.ts",
+  "sig": "() => Promise<{ error: string; code: ErrorCode; } | { error: string; data?: undefined; } | { data: { id: string; user: { email: string; firstName: string | null; lastName: string | null; }; }[]; error?: undefined; }>",
+  "calls": [
+    "getTeachers"
+  ],
+  "auth": {},
+  "rules": [],
+  "why_ref": ""
+}
