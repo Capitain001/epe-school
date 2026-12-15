@@ -1,29 +1,64 @@
-// Hub choisi + jeton Bearer. localStorage pour l'instant ; à passer au stockage sécurisé (Stronghold/keyring)
-// avant la mise en production.
-const KEY = 'epe.session'
+// Hub choisi dans localStorage ; jeton Bearer dans le coffre du système (Tauri). En `vite dev` seul
+// (navigateur), le jeton ne vit que le temps de la page.
+import { invoke } from '@tauri-apps/api/core'
+import { inTauri } from './native'
+import { restoreSession, toPersistedSession, type StoredSession } from './sessionRules'
 
-// `local` : le hub tourne sur cet appareil (relancé au démarrage de l'application)
-export type StoredSession = { hubUrl: string; token: string | null; schoolId: string | null; local?: boolean }
+export type { StoredSession }
+
+const KEY = 'epe.session'
 
 export function normalizeHubUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '')
   return /^https?:\/\//.test(trimmed) ? trimmed : `http://${trimmed}`
 }
 
-export function loadSession(): StoredSession | null {
+function readRaw(): string | null {
   try {
-    const raw = localStorage.getItem(KEY)
-    return raw ? (JSON.parse(raw) as StoredSession) : null
+    return localStorage.getItem(KEY)
   } catch {
     return null
   }
 }
 
-export function saveSession(session: StoredSession | null) {
+function writeRaw(session: StoredSession | null) {
   try {
-    if (session) localStorage.setItem(KEY, JSON.stringify(session))
+    if (session) localStorage.setItem(KEY, JSON.stringify(toPersistedSession(session)))
     else localStorage.removeItem(KEY)
   } catch {
     /* stockage indisponible : la session ne survivra pas au redémarrage */
   }
+}
+
+// Les écritures du coffre se font dans l'ordre des appels (déconnexion puis reconnexion rapides)
+let tokenQueue: Promise<unknown> = Promise.resolve()
+
+function writeToken(token: string | null) {
+  if (!inTauri) return
+  tokenQueue = tokenQueue
+    .then(() => (token ? invoke('save_session_token', { token }) : invoke('delete_session_token')))
+    .catch((error) => console.warn(error))
+}
+
+async function readToken(): Promise<string | null> {
+  if (!inTauri) return null
+  try {
+    return await invoke<string | null>('load_session_token')
+  } catch (error) {
+    console.warn(error)
+    return null
+  }
+}
+
+export async function loadSession(): Promise<StoredSession | null> {
+  const raw = readRaw()
+  const session = restoreSession(raw, raw ? await readToken() : null)
+  // Réécrit sans jeton : efface celui qu'une version précédente laissait en clair
+  if (session) writeRaw(session)
+  return session
+}
+
+export function saveSession(session: StoredSession | null) {
+  writeRaw(session)
+  writeToken(session?.token ?? null)
 }

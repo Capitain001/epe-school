@@ -1,19 +1,30 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createApi } from './lib/api'
-import { startHub } from './lib/native'
+import { startHub, stopHub } from './lib/native'
 import { loadSession, saveSession, type StoredSession } from './lib/session'
+import { shouldStopLocalHub } from './lib/sessionRules'
 import { ClassroomsScreen } from './screens/ClassroomsScreen'
 import { HubScreen } from './screens/HubScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { buttonClass, FormError, Page } from './ui'
 
 export function App() {
-  const [session, setSession] = useState<StoredSession | null>(loadSession)
+  // `undefined` : session en cours de lecture (le jeton vient du coffre du système)
+  const [session, setSession] = useState<StoredSession | null | undefined>(undefined)
   const [localReady, setLocalReady] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const needsLocal = !!session?.local
 
+  useEffect(() => {
+    let cancelled = false
+    loadSession().then((restored) => !cancelled && setSession(restored))
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   function update(next: StoredSession | null) {
+    if (shouldStopLocalHub(session ?? null, next)) stopHub().catch((error) => console.warn(error))
     saveSession(next)
     setSession(next)
   }
@@ -49,6 +60,8 @@ export function App() {
         : null,
     [session],
   )
+
+  if (session === undefined) return null
 
   if (!session) return <HubScreen initial="" onSelect={(hubUrl, local) => update({ hubUrl, token: null, schoolId: null, local })} />
 
