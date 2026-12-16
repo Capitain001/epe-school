@@ -3,7 +3,7 @@ import { PERSONNEL_ASSIGNABLE_FUNCTION_NAMES } from '@/services/user-function/po
 
 const activeMembershipWhere = {
   status: 'ACTIVE',
-  user: { status: 'ACTIVE', deletedAt: null },
+  user: { deletedAt: null, authUser: { is: { status: 'ACTIVE' } } },
   school: { deletedAt: null },
 } as const
 
@@ -31,7 +31,7 @@ export async function getActiveSchoolPersonnel(schoolId: string) {
       user: {
         select: {
           id: true,
-          email: true,
+          authUser: { select: { email: true } },
           firstName: true,
           lastName: true,
           functions: {
@@ -54,8 +54,8 @@ export async function getActiveSchoolPersonnel(schoolId: string) {
     {
       id: string
       email: string
-      firstName: string | null
-      lastName: string | null
+      firstName: string
+      lastName: string
       roles: typeof memberships[number]['role'][]
       functionNames: Set<string>
     }
@@ -63,6 +63,7 @@ export async function getActiveSchoolPersonnel(schoolId: string) {
 
   for (const membership of memberships) {
     const user = membership.user
+    if (!user.authUser) continue // le personnel listé est celui qui peut se connecter
     const existing = byUserId.get(user.id)
     if (existing) {
       existing.roles.push(membership.role)
@@ -74,7 +75,7 @@ export async function getActiveSchoolPersonnel(schoolId: string) {
 
     byUserId.set(user.id, {
       id: user.id,
-      email: user.email,
+      email: user.authUser.email,
       firstName: user.firstName,
       lastName: user.lastName,
       roles: [membership.role],
@@ -89,8 +90,8 @@ export async function getActiveSchoolPersonnel(schoolId: string) {
       functionNames: [...functionNames],
     }))
     .sort((left, right) =>
-      `${left.lastName ?? ''} ${left.firstName ?? ''}`.localeCompare(
-        `${right.lastName ?? ''} ${right.firstName ?? ''}`,
+      `${left.lastName} ${left.firstName}`.localeCompare(
+        `${right.lastName} ${right.firstName}`,
         'fr',
       ),
     )
@@ -102,16 +103,21 @@ export async function getUserRolesInSchool(schoolId: string, userId: string) {
   return rows.map((row) => row.role)
 }
 
-/** Membres actifs ou bloqués de l'école (les retirés n'apparaissent plus). */
+/** Comptes des membres actifs ou bloqués de l'école (les retirés et les personnes sans compte n'apparaissent pas). */
 export async function getSchoolMemberships(schoolId: string) {
-  return prisma.userSchool.findMany({
-    where: { schoolId, status: { in: ['ACTIVE', 'SUSPENDED'] } },
+  const memberships = await prisma.userSchool.findMany({
+    where: { schoolId, status: { in: ['ACTIVE', 'SUSPENDED'] }, user: { authUser: { isNot: null } } },
     select: {
       role: true,
       status: true,
-      user: { select: { id: true, firstName: true, lastName: true, email: true, mustChangePassword: true } },
+      user: {
+        select: { id: true, firstName: true, lastName: true, authUser: { select: { email: true, mustChangePassword: true } } },
+      },
     },
   })
+  return memberships.flatMap(({ user: { authUser, ...person }, ...membership }) =>
+    authUser ? [{ ...membership, user: { ...person, ...authUser } }] : [],
+  )
 }
 
 /** Statuts de toutes les appartenances d'un utilisateur (garde à la connexion). */

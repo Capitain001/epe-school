@@ -102,6 +102,17 @@ Fait et vérifié :
   - Pièges : une action RPC sans argument doit recevoir un corps vide (pas `{}`) ; les dates serveur sont typées `Date` mais arrivent en texte ISO (`asIsoDate`) ; ne pas utiliser `pkill -f "next dev"` dans une commande qui contient cette chaîne.
   - Reste à faire : **lot B** (écran Élèves, import Excel/CSV avec modèle, aperçu et erreurs, affectation par classe) puis **lot C** (créneaux fixes, grille classe/enseignant/salle, états vides explicites de l'emploi du temps).
 
+- **Étape 14 (`auth-person-split-step14`, patch livré, à valider — 16 déc. 2026)** : réparation de la dette « auth mélangée au profil » dans `User`.
+  - Constat : `User` portait à la fois l'identité (firstName?, lastName?, avatarUrl, sex…) et le compte de connexion (email, phoneNumber, name, image, status, mustChangePassword, sessions, accounts) ; `Session`/`Account`/`Verification` vivaient dans `public`.
+  - Décision : deux schémas Postgres. `auth` = propriété exclusive de Better Auth (`AuthUser`, `Session`, `Account`, `Verification`). `public.User` = la PERSONNE (identité métier), créée en premier, id généré par la DB. `AuthUser` est une extension 1-1 optionnelle : sa clé primaire EST la clé étrangère vers `User.id` (AuthUser.id = User.id garanti par la DB, aucun compte orphelin possible, donc pas de trigger anti-orphelin). Supprimer un compte ne touche jamais la personne ni son historique.
+  - `AuthUser.name` = seule projection du profil (sens unique profil → auth, écrite par UN seul service). `image` jamais lue ni écrite. Avatar : `User.avatarUrl` uniquement.
+  - `Student` : le dossier élève référence toujours un `User` (identité sur la personne, plus de doublon firstName/lastName/sex/dateOfBirth/birthPlace) ; le compte reste optionnel. `SuperAdmin.userId` remplace `email`. `Invitation.userId` : rattacher un compte à une personne existante.
+  - Better Auth : `user.modelName = "authUser"`, `advanced.database.generateId = false` (la DB génère les ids de Session/Account/Verification ; ceux d'AuthUser viennent de `User.id`).
+  - Migration à la main (`20261216000000_split_auth_person`) : le moteur de schéma Prisma est indisponible dans le bac à sable.
+  - Élèves : `modules/student/manageStudent.ts` (personne + dossier dans une transaction ; identité et statut modifiés ensemble). Les DTO élève et inscription restent à plat (`firstName`, `lastName`…), la feuille d'appel est inchangée. Sexe facultatif.
+  - L'email d'une personne se lit par `authUser` et peut être `null` (liste des enseignants, historique des connexions après révocation d'un compte). La liste des comptes ne montre que les personnes qui en ont un.
+  - Vérifié : `tsc` (web, desktop, teacher, packages), tests unitaires, migration rejouée dans PGlite sur des données de l'ancien schéma (colonnes identiques au schéma Prisma, hors `Share.roles`, non touché par cette étape), scénario de bout en bout sur hub PGlite (`next dev`, 52 contrôles). **Non vérifié** : Postgres réel, `prisma migrate dev`, `next build`, écrans dans un navigateur ou Tauri.
+
 ## 6. Pièges et limites connus
 - L'application enseignant garde l'adresse IP du hub : si elle change, il faut se déconnecter (en ligne) puis rechoisir le serveur.
 - La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).

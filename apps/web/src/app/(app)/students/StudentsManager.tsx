@@ -3,8 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 import EntityManager from '@/components/structure/EntityManager'
-import { optText, text, toDateInput } from '@/components/structure/values'
-import { SEX_LABEL } from '@/services/student/constants'
+import { formatStudentSexLabel, SEX_LABEL } from '@/services/student/constants'
 import type { GetClassroomsDto } from '@/services/classroom'
 import {
   changeEnrollmentClassAction,
@@ -13,7 +12,8 @@ import {
 } from '@/services/enrollment'
 import { createStudentAction, removeStudentAction, updateStudentAction, type GetStudentsDto } from '@/services/student'
 
-type Sex = keyof typeof SEX_LABEL
+import { formatStudentName, toStudentFormValues, toStudentInput } from './studentForm'
+
 type Student = GetStudentsDto[number]
 
 const NONE = ''
@@ -87,25 +87,17 @@ export default function StudentsManager({
   classrooms: GetClassroomsDto
   hasCurrentYear: boolean
 }) {
-  const data = (v: Record<string, string>) => ({
-    lastName: text(v.lastName),
-    firstName: text(v.firstName),
-    sex: (v.sex || 'MALE') as Sex,
-    dateOfBirth: optText(v.dateOfBirth),
-    birthPlace: optText(v.birthPlace),
-  })
-
   return (
     <EntityManager
       title="Élèves"
       columns={[
-        { header: 'Élève', cell: (s) => `${s.lastName.toUpperCase()} ${s.firstName}` },
+        { header: 'Élève', cell: formatStudentName },
         { header: 'Matricule', cell: (s) => s.matricule, className: 'text-muted-foreground tabular-nums' },
         {
           header: 'Classe',
           cell: (s) => <ClassroomCell student={s} classrooms={classrooms} disabled={!hasCurrentYear} />,
         },
-        { header: 'Sexe', cell: (s) => SEX_LABEL[s.sex], className: 'text-muted-foreground' },
+        { header: 'Sexe', cell: (s) => formatStudentSexLabel(s.sex), className: 'text-muted-foreground' },
       ]}
       singular="un élève"
       emptyText="Aucun élève n’a encore été inscrit."
@@ -117,25 +109,19 @@ export default function StudentsManager({
           name: 'sex',
           label: 'Sexe',
           type: 'select',
-          required: true,
+          emptyLabel: 'Non renseigné',
           options: Object.entries(SEX_LABEL).map(([value, label]) => ({ value, label })),
         },
         { name: 'dateOfBirth', label: 'Date de naissance', type: 'date' },
         { name: 'birthPlace', label: 'Lieu de naissance', maxLength: 100 },
       ]}
       describe={(student) => ({
-        title: `${student.lastName.toUpperCase()} ${student.firstName}`,
+        title: formatStudentName(student),
         subtitle: [student.matricule, student.enrollments[0]?.classroom.name ?? 'Sans classe'].join(' · '),
       })}
-      toValues={(student) => ({
-        lastName: student.lastName,
-        firstName: student.firstName,
-        sex: student.sex,
-        dateOfBirth: student.dateOfBirth ? toDateInput(student.dateOfBirth) : '',
-        birthPlace: student.birthPlace ?? '',
-      })}
-      onCreate={(v) => createStudentAction(data(v))}
-      onUpdate={(id, v) => updateStudentAction({ studentId: id, data: data(v) })}
+      toValues={toStudentFormValues}
+      onCreate={(v) => createStudentAction(toStudentInput(v))}
+      onUpdate={(id, v) => updateStudentAction({ studentId: id, data: toStudentInput(v) })}
       onDelete={(id) => removeStudentAction({ studentId: id })}
     />
   )

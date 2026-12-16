@@ -235,7 +235,7 @@ Le helper EPE applique, dans cet ordre :
 - Sans option : vérifie uniquement session + `schoolId` + `UserSchool` active.
 - Le type de `auth.data.user` doit refléter les champs réellement garantis
   par la résolution serveur ; au minimum, son `id` est requis. Ne rends pas
-  artificiellement `name` obligatoire : `User.name` est nullable en Prisma.
+  artificiellement `name` obligatoire : `User` (la personne) n'a que `firstName` / `lastName` ; `AuthUser.name` n'est jamais lu par l'app.
 - Si une vérification d'abonnement ou de module est ajoutée, elle doit porter
   sur l'école active concernée et
   rester distincte de l'authentification et des permissions.

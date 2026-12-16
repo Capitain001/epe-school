@@ -1,35 +1,21 @@
 import { cacheLife, cacheTag } from 'next/cache'
 import { CACHE } from '@/cache/server/key'
 import { prisma } from '@/lib/prisma'
-import { CURRENT_ENROLLMENT } from '@/services/enrollment/scope'
-
-const studentSelect = {
-  id: true,
-  matricule: true,
-  firstName: true,
-  lastName: true,
-  sex: true,
-  dateOfBirth: true,
-  birthPlace: true,
-  status: true,
-  // Inscription en cours (sans date de sortie ; une seule par élève et par année) — invalidée par les événements ENROLLMENT_*.
-  enrollments: {
-    where: CURRENT_ENROLLMENT,
-    select: { id: true, classroom: { select: { id: true, name: true } } },
-    take: 1,
-  },
-} as const
+import type { Prisma } from '@/generated/prisma/client'
+import { flattenStudentIdentity } from '../policy'
+import { studentSelect } from './student.select'
 
 export async function getStudents(schoolId: string) {
   'use cache'
   cacheTag(CACHE.STUDENT(schoolId))
   cacheLife(CACHE.STUDENT.life)
 
-  return prisma.student.findMany({
+  const students = await prisma.student.findMany({
     where: { schoolId, deletedAt: null },
     select: studentSelect,
-    orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+    orderBy: [{ user: { lastName: 'asc' } }, { user: { firstName: 'asc' } }],
   })
+  return students.map(flattenStudentIdentity)
 }
 
 export async function getStudent(studentId: string, schoolId: string) {
@@ -37,10 +23,16 @@ export async function getStudent(studentId: string, schoolId: string) {
   cacheTag(CACHE.STUDENT(schoolId, studentId))
   cacheLife(CACHE.STUDENT.life)
 
-  return prisma.student.findFirst({
+  return findStudentRecord(prisma, studentId, schoolId)
+}
+
+/** Lecture non cachée d'un dossier avec son identité ; accepte le client d'une transaction. */
+export async function findStudentRecord(client: Prisma.TransactionClient | typeof prisma, studentId: string, schoolId: string) {
+  const student = await client.student.findFirst({
     where: { id: studentId, schoolId, deletedAt: null },
     select: studentSelect,
   })
+  return student ? flattenStudentIdentity(student) : null
 }
 
 /** Dernier matricule d'un préfixe, soft-deleted inclus (un matricule n'est jamais réattribué). Non caché : sert à écrire. */

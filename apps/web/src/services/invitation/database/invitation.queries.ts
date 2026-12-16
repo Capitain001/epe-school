@@ -4,6 +4,6 @@ import { prisma } from '@/lib/prisma'
 export async function getPendingInvitationByToken(token: string) {
   return prisma.invitation.findFirst({
     where: { token, usedAt: null, expiresAt: { gt: new Date() } },
-    select: { email: true, role: true, schoolId: true, expiresAt: true },
+    select: { email: true, role: true, schoolId: true, userId: true, expiresAt: true },
   })
 }

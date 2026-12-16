@@ -31,7 +31,8 @@ export const auth = betterAuth({
   }),
   advanced: {
     database: {
-      generateId: "uuid",
+      // La base génère les ids de Session / Account / Verification ; celui d'AuthUser est User.id.
+      generateId: false,
     },
   },
   emailAndPassword: {
@@ -39,10 +40,10 @@ export const auth = betterAuth({
     disableSignUp: true,
   },
   user: {
+    // Le « user » de Better Auth est le compte (schéma auth) ; `User` est la personne métier.
+    modelName: "authUser",
     additionalFields: {
-      firstName: { type: "string", required: false },
-      lastName: { type: "string", required: false },
-      avatarUrl: { type: "string", required: false },
+      status: { type: "string", required: false, input: false },
       // Posé par l'école à la création d'un compte ; levé uniquement par /api/session/change-password.
       mustChangePassword: { type: "boolean", required: false, input: false, defaultValue: false },
     },

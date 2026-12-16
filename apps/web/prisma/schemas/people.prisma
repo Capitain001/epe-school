@@ -1,6 +1,6 @@
 // ─── Personnes : enseignants, élèves, parents, inscriptions ─────────────────
 // Student = dossier élève ancré sur une École (matricule local).
-// Guardian = profil parent GLOBAL (lié au compte User) : un parent peut avoir
+// Guardian = profil parent GLOBAL (lié à la personne User) : un parent peut avoir
 // des enfants dans plusieurs écoles, y compris d'organisations différentes.
 // Le scoping d'accès passe par student.schoolId, jamais par le guardian.
 
@@ -41,17 +41,16 @@ model TeacherSubject {
   @@schema("public")
 }
 
-// userId optionnel : un élève de primaire n'a pas forcément de compte.
+// Un dossier élève = une personne (User) : l'identité (nom, sexe, naissance) vit
+// sur User, jamais dupliquée ici. Le COMPTE de connexion (AuthUser) est
+// optionnel : un élève de primaire n'en a pas forcément. Même personne, deux
+// écoles = deux dossiers (matricule local) ; un User n'est jamais partagé
+// automatiquement entre écoles (fusion = opération explicite).
 model Student {
   id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   schoolId         String        @db.Uuid
-  userId           String?       @db.Uuid
+  userId           String        @db.Uuid
   matricule        String // généré à l'admission — jamais null, unique par école
-  firstName        String
-  lastName         String
-  sex              Sex           @default(MALE)
-  dateOfBirth      DateTime?
-  birthPlace       String?
   medicalInfo      Json? // infos médicales basiques (allergies, groupe sanguin…)
   emergencyContact Json? // contact d'urgence hors comptes parents
   status           StudentStatus @default(ACTIVE)
@@ -60,13 +59,13 @@ model Student {
   deletedAt        DateTime?
 
   school      School            @relation(fields: [schoolId], references: [id])
-  user        User?             @relation(fields: [userId], references: [id])
+  user        User              @relation(fields: [userId], references: [id])
   guardians   GuardianStudent[]
   enrollments Enrollment[]
 
   @@unique([schoolId, matricule])
+  @@unique([userId, schoolId])
   @@index([schoolId, status])
-  @@index([userId])
   @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
   @@schema("public")
 }

@@ -1,6 +1,7 @@
 import { cacheLife, cacheTag } from 'next/cache'
 import { CACHE } from '@/cache/server/key'
 import { prisma } from '@/lib/prisma'
+import { flattenStudentIdentity } from '@/services/student/policy'
 import { CURRENT_ENROLLMENT } from '../scope'
 
 const enrollmentSelect = {
@@ -11,7 +12,7 @@ const enrollmentSelect = {
   isRepeater: true,
   enrolledAt: true,
   leftAt: true,
-  student: { select: { id: true, firstName: true, lastName: true, matricule: true } },
+  student: { select: { id: true, matricule: true, user: { select: { firstName: true, lastName: true } } } },
   classroom: { select: { id: true, name: true, academicYearId: true } },
 } as const
 
@@ -21,11 +22,12 @@ export async function getEnrollments(schoolId: string, classroomId?: string) {
   cacheTag(CACHE.ENROLLMENT(schoolId))
   cacheLife(CACHE.ENROLLMENT.life)
 
-  return prisma.enrollment.findMany({
+  const rows = await prisma.enrollment.findMany({
     where: { schoolId, deletedAt: null, ...(classroomId ? { classroomId } : {}) },
     select: enrollmentSelect,
     orderBy: [{ enrolledAt: 'desc' }],
   })
+  return rows.map((row) => ({ ...row, student: flattenStudentIdentity(row.student) }))
 }
 
 export async function getEnrollment(enrollmentId: string, schoolId: string) {
@@ -33,10 +35,11 @@ export async function getEnrollment(enrollmentId: string, schoolId: string) {
   cacheTag(CACHE.ENROLLMENT(schoolId, enrollmentId))
   cacheLife(CACHE.ENROLLMENT.life)
 
-  return prisma.enrollment.findFirst({
+  const row = await prisma.enrollment.findFirst({
     where: { id: enrollmentId, schoolId, deletedAt: null },
     select: enrollmentSelect,
   })
+  return row ? { ...row, student: flattenStudentIdentity(row.student) } : null
 }
 
 // ── Lectures du moteur d'appel (inchangées) ──
@@ -49,11 +52,12 @@ export async function getEnrollmentForAttendance(schoolId: string, enrollmentId:
 }
 
 export async function getActiveEnrollmentsByClassrooms(schoolId: string, classroomIds: string[]) {
-  return prisma.enrollment.findMany({
+  const rows = await prisma.enrollment.findMany({
     where: { schoolId, classroomId: { in: classroomIds }, ...CURRENT_ENROLLMENT },
     select: {
       id: true, classroomId: true,
-      student: { select: { firstName: true, lastName: true, matricule: true } },
+      student: { select: { matricule: true, user: { select: { firstName: true, lastName: true } } } },
     },
   })
+  return rows.map((row) => ({ ...row, student: flattenStudentIdentity(row.student) }))
 }

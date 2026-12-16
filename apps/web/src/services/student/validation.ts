@@ -8,7 +8,7 @@ const name = v.pipe(v.string(), v.trim(), v.minLength(1, 'Requis'), v.maxLength(
 export const createStudentSchema = v.object({
   firstName: name,
   lastName: name,
-  sex: v.optional(v.enum(Sex)),
+  sex: v.optional(v.nullable(v.enum(Sex))),
   dateOfBirth: v.optional(
     v.nullable(v.pipe(v.string(), v.isoDate('Date invalide'), v.transform((d) => new Date(`${d}T00:00:00.000Z`)))),
   ),

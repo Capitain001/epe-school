@@ -80,5 +80,5 @@ export async function getAccountActivity(schoolId: string) {
       loginCount: stats.get(user.id)?.count ?? 0,
       openSessions: open.get(user.id) ?? 0,
     }))
-    .sort((a, b) => `${a.lastName ?? ''} ${a.firstName ?? ''}`.localeCompare(`${b.lastName ?? ''} ${b.firstName ?? ''}`, 'fr'))
+    .sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'fr'))
 }

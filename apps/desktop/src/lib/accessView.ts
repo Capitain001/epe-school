@@ -37,8 +37,8 @@ export const hasUnblockableRole = (roles: string[]) => roles.some((role) => UNBL
 
 export const describeRoles = (roles: string[]) => roles.map((role) => ROLE_LABELS[role] ?? role).join(', ')
 
-export function describePerson(user: { firstName: string | null; lastName: string | null; email: string }) {
-  return [user.lastName, user.firstName].filter(Boolean).join(' ') || user.email
+export function describePerson(user: { firstName: string | null; lastName: string | null; email: string | null }) {
+  return [user.lastName, user.firstName].filter(Boolean).join(' ') || user.email || 'Sans nom'
 }
 
 export function describeSessionState(state: 'ACTIVE' | 'ENDED' | 'REVOKED', revokedReason: string | null) {

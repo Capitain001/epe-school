@@ -5,8 +5,9 @@
 // Après modification : `bun run generate:db` (une clé qui ne correspond à aucune contrainte fait échouer le script).
 export const CONSTRAINT_MESSAGES: Record<string, string> = {
   // tenant / gouvernance
-  User_email_key: 'Cet email est déjà utilisé',
-  SuperAdmin_email_key: 'Cet email est déjà utilisé',
+  AuthUser_email_key: 'Cet email est déjà utilisé',
+  AuthUser_phoneNumber_key: 'Ce numéro de téléphone est déjà utilisé',
+  SuperAdmin_userId_key: 'Cette personne est déjà super-administrateur',
   School_organizationId_name_key: 'Une école porte déjà ce nom dans cette organisation',
   UserSchool_userId_schoolId_role_key: 'Cet utilisateur a déjà ce rôle dans cette école',
   Teacher_userId_schoolId_key: 'Cet utilisateur est déjà enseignant dans cette école',
@@ -17,6 +18,7 @@ export const CONSTRAINT_MESSAGES: Record<string, string> = {
 
   // élèves
   Student_schoolId_matricule_key: 'Ce matricule existe déjà dans cette école',
+  Student_userId_schoolId_key: 'Cette personne a déjà un dossier élève dans cette école',
   Enrollment_studentId_classroomId_key: 'Cet élève est déjà inscrit dans cette classe',
   GuardianStudent_guardianId_studentId_key: 'Ce parent est déjà lié à cet élève',
 
