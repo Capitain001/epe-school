@@ -104,7 +104,6 @@ Fait et vérifié :
 
 ## 6. Pièges et limites connus
 - L'application enseignant garde l'adresse IP du hub : si elle change, il faut se déconnecter (en ligne) puis rechoisir le serveur.
-- `apps/desktop/dist/` est toujours commité (à retirer du suivi git).
 - La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).
 - Enseignants : pas de modification du nom ou du courriel, pas d'habilitations (`TeacherSubject`).
 - Suivi des connexions : l'identifiant d'appareil vient du client (repérage, pas preuve) ; l'IP dépend de ce que le serveur reçoit (127.0.0.1 en local, absente derrière certains proxys) ; `lastActivityAt` n'est mis à jour qu'au choix de l'école ; les tentatives échouées ne sont pas tracées ; pas de réinitialisation de mot de passe par l'école.
@@ -122,7 +121,7 @@ Fait et vérifié :
 - `ApiClient` est exporté depuis `apps/web` ; le desktop l'importe en type seul (alias TS). Un bundle de déclarations dédié (tsup, comme attendancy) reste à faire.
 - Si une base Postgres existante a été créée sans dossier de migrations, `prisma migrate dev` proposera de la réinitialiser.
 - Deux années scolaires qui se chevauchent affichent actuellement « Erreur interne » au lieu d'un message métier traduit.
-- Le dépôt contient des fichiers commités sans doute par erreur : `src/generated/prisma/` à la racine, `apps/desktop/dist/` et les `.patch` (à nettoyer, non touchés).
+
 - Le hub embarqué s'arrête avec l'application (pas de service en arrière-plan) : l'appareil hôte doit garder l'app ouverte. Changer de serveur arrête le hub et coupe les autres appareils, sans demande de confirmation.
 - Le build `next build` télécharge les polices Google (réseau requis au build, pas à l'exécution) ; dans le sandbox elles étaient retirées temporairement (non commité).
 - Taille de l'installateur : standalone ~95 Mo + Node ~80 Mo ; chemins profonds de `node_modules/.bun` à surveiller pour NSIS (limite de chemin Windows).

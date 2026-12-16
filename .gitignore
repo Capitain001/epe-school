@@ -38,6 +38,7 @@ yarn-error.log*
 
 # generated prisma client
 /apps/web/src/generated/prisma
+/src/generated/prisma
 
 # vercel
 .vercel
@@ -58,5 +59,6 @@ apps/*/src-tauri/gen/
 .hub-data/
 /apps/desktop/.cache
 
-# build de l'application enseignant
+# builds des applications client
+/apps/desktop/dist/
 /apps/teacher/dist/

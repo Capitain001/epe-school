@@ -1,4 +1,5 @@
-// ─── Socle multi-tenant & gouvernance ────────────────────────────────────────
+// ─── tenant.prisma //
+// Socle multi-tenant & gouvernance ────────────────────────────────────────
 // Organization ne connaît que ses écoles — aucune relation directe vers
 // Subscription. L'abonnement (billing.Subscription) est toujours ancré sur
 // School ; un achat groupé multi-écoles = plusieurs lignes Subscription
