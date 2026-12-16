@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma'
 
 const teacherSelect = {
   id: true,
-  user: { select: { firstName: true, lastName: true, email: true } },
+  user: { select: { firstName: true, lastName: true, authUser: { select: { email: true } } } },
 } as const
 
 export async function getTeachers(schoolId: string) {
@@ -12,11 +12,16 @@ export async function getTeachers(schoolId: string) {
   cacheTag(CACHE.TEACHER(schoolId))
   cacheLife(CACHE.TEACHER.life)
 
-  return prisma.teacher.findMany({
+  const teachers = await prisma.teacher.findMany({
     where: { schoolId, deletedAt: null },
     select: teacherSelect,
     orderBy: [{ user: { lastName: 'asc' } }, { user: { firstName: 'asc' } }],
   })
+  // Un enseignant peut ne pas avoir (encore ou plus) de compte : email null.
+  return teachers.map(({ user: { authUser, ...person }, ...teacher }) => ({
+    ...teacher,
+    user: { ...person, email: authUser?.email ?? null },
+  }))
 }
 
 /** Contrôle d'existence (non caché) pour les services qui écrivent un lien vers un enseignant. */

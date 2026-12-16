@@ -1,10 +1,17 @@
-// ─── tenant.prisma //
-// Socle multi-tenant & gouvernance ────────────────────────────────────────
+// ─── tenant.prisma ──────────────────────────────────────────────────────────
+// Socle multi-tenant & gouvernance
 // Organization ne connaît que ses écoles — aucune relation directe vers
 // Subscription. L'abonnement (billing.Subscription) est toujours ancré sur
 // School ; un achat groupé multi-écoles = plusieurs lignes Subscription
 // corrélées par groupId, jamais une Subscription portée par Organization.
 // Pour savoir si une École a accès, on ne regarde que sa propre ligne.
+//
+// ── Deux schémas Postgres, deux responsabilités ─────────────────────────────
+// auth   : connexion (better-auth) — AuthUser, Session, Account, Verification.
+//          Voir auth.prisma. Propriété EXCLUSIVE de better-auth.
+// public : métier. `User` y est la PERSONNE (identité). Son compte de connexion,
+//          s'il existe, est une extension 1-1 qui réutilise son id :
+//          AuthUser.id = User.id, garanti par la FK.
 //
 // ── Isolation multi-tenant (tenant = School) ────────────────────────────────
 // 1. schoolId PARTOUT : toute table métier porte son schoolId (dénormalisé sur
@@ -16,19 +23,30 @@
 //    Même mécanique que Attendance(enrollmentId, studentId) côté universitaire.
 //    Violation → P2003. Relations optionnelles : onDelete Restrict (SetNull
 //    mettrait schoolId à NULL).
-// 3. Exceptions assumées (globales par conception) : User, Guardian,
-//    GuardianStudent (scoping via student.schoolId), Session/Account.
+// 3. Exceptions assumées (globales par conception) : User (la personne : son
+//    identité n'appartient à aucune école), SuperAdmin, Guardian,
+//    GuardianStudent (scoping via student.schoolId), et tout le schéma auth
+//    (AuthUser, Session, Account, Verification). Deux écoles n'ont JAMAIS un
+//    User partagé automatiquement : un dossier élève = un User ; une fusion est
+//    une opération explicite.
 //    Acteurs (recordedBy, cashier…) : appartenance vérifiée via UserSchool
 //    à l'écriture (applicatif).
 // 4. Polymorphiques (Document, ApprovalRequest) : resourceId ∈ schoolId vérifié
 //    à l'écriture — pas de FK possible.
 
-// Opérateurs de la plateforme — hors de tout tenant.
+// Opérateurs de la plateforme — hors de tout tenant. Un SuperAdmin est une
+// PERSONNE (User) sans aucun rattachement d'école (pas de UserSchool) qui porte
+// ce privilège. Il se connecte comme tout le monde, via son AuthUser
+// (AuthUser.id = User.id) : l'existence du compte est vérifiée à l'écriture
+// (applicatif).
 model SuperAdmin {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email     String   @unique
+  userId    String   @unique @db.Uuid
   metadata  Json?
   createdAt DateTime @default(now())
+
+  // Cascade : le privilège n'a pas de sens sans la personne qui le porte.
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@schema("public")
 }
@@ -124,56 +142,61 @@ model SchoolUsage {
   @@schema("public")
 }
 
+// ─── Schéma "public" : la PERSONNE (identité métier) ─────────────────────────
+// Une personne existe indépendamment de tout compte de connexion : élève du
+// primaire, parent joignable sans compte, enseignant pas encore invité.
+// Elle est créée EN PREMIER ; son id est généré ici, par la DB.
+// Le compte (AuthUser) est une extension 1-1 OPTIONNELLE qui réutilise cet id :
+// la FK porte sur AuthUser.id, donc l'égalité AuthUser.id = User.id est
+// garantie par la DB et se lit dans le schéma. Email, téléphone et statut de
+// compte se lisent via `authUser` et n'existent que pour qui se connecte.
+// Supprimer le compte (révocation) ne touche jamais la personne ni son
+// historique (présences, notes, paiements).
+// Sync à sens unique profil → auth : seule AuthUser.name est projetée, par UN
+// seul service (auth-user). L'avatar vit ici (avatarUrl) et nulle part ailleurs.
 model User {
-  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email       String     @unique
-  firstName     String?
-  lastName      String?
-  name          String?    // better-auth
-  phoneNumber         String?    @unique
-  phoneNumberVerified Boolean    @default(false) // better-auth
-  avatarUrl     String?
-  image         String?    // better-auth
-  emailVerified Boolean    @default(false) // better-auth
-  sex           Sex?
-  dateOfBirth   DateTime?
-  status        UserStatus @default(ACTIVE)
-  // Mot de passe défini par l'école (aléatoire ou fixe) : à remplacer à la première connexion.
-  mustChangePassword Boolean @default(false)
-  settings      Json?
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
-  deletedAt     DateTime?
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  firstName   String
+  lastName    String
+  sex         Sex? // pas de défaut : une donnée absente reste absente
+  dateOfBirth DateTime?
+  birthPlace  String?
+  // Chemin storage relatif (cohérent avec Document.path), jamais une URL.
+  avatarUrl   String?
+  settings    Json?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
 
-  sessions                  Session[]
-  accounts                  Account[]
+  authUser   AuthUser? // compte de connexion — absent si la personne ne se connecte pas
+  superAdmin SuperAdmin?
 
   schools                   UserSchool[]
   guardian                  Guardian?
   teachers                  Teacher[]
   students                  Student[]
-  documentsUploaded         Document[]        @relation("DocumentUploader")
-  attendancesRecorded       Attendance[]      @relation("AttendanceRecorder")
-  paymentsRecorded          Payment[]         @relation("PaymentRecorder")
+  documentsUploaded         Document[]         @relation("DocumentUploader")
+  attendancesRecorded       Attendance[]       @relation("AttendanceRecorder")
+  paymentsRecorded          Payment[]          @relation("PaymentRecorder")
   cashSessions              CashSession[]
-  functions                 UserFunction[]    @relation("UserFunctions")
-  functionsAssigned         UserFunction[]    @relation("UserFunctionAssigner")
-  expensesRecorded          Expense[]         @relation("ExpenseRecorder")
-  expensesApproved          Expense[]         @relation("ExpenseApprover")
-  invitationsSent           Invitation[]      @relation("InvitationSender")
-  submittedApprovalRequests ApprovalRequest[] @relation("SubmittedApprovalRequests")
-  reviewedApprovalRequests  ApprovalRequest[] @relation("ReviewedApprovalRequests")
+  functions                 UserFunction[]     @relation("UserFunctions")
+  functionsAssigned         UserFunction[]     @relation("UserFunctionAssigner")
+  expensesRecorded          Expense[]          @relation("ExpenseRecorder")
+  expensesApproved          Expense[]          @relation("ExpenseApprover")
+  invitationsSent           Invitation[]       @relation("InvitationSender")
+  invitationsReceived       Invitation[]       @relation("InvitationTarget")
+  submittedApprovalRequests ApprovalRequest[]  @relation("SubmittedApprovalRequests")
+  reviewedApprovalRequests  ApprovalRequest[]  @relation("ReviewedApprovalRequests")
   channelMemberships        ChannelMember[]
   messages                  Message[]
-  comments                  Comment[]         @relation("CommentAuthor")
-  moderatedComments         Comment[]         @relation("CommentDeletedBy")
+  comments                  Comment[]          @relation("CommentAuthor")
+  moderatedComments         Comment[]          @relation("CommentDeletedBy")
   notifications             Notification[]
   pushSubscriptions         PushSubscription[]
   devices                   UserDevice[]
   userSessions              UserSession[]
   notes                     Note[]
 
-  @@index([email])
   @@schema("public")
 }
 
@@ -329,6 +352,10 @@ model Invitation {
   schoolId    String    @db.Uuid
   role        UserRole  @default(TEACHER)
   invitedById String    @db.Uuid
+  // Personne existante à qui rattacher le compte à l'acceptation (enseignant ou
+  // parent déjà créé sans compte). null = nouvelle personne, créée à l'acceptation.
+  // Sans ce lien, l'acceptation créerait un doublon de User.
+  userId      String?   @db.Uuid
   // Payload par rôle (aligné sys). PARENT :
   // { students: [{ studentId, relationship, isPrimary }] } — liens créés à l'acceptation.
   details     Json?
@@ -338,9 +365,11 @@ model Invitation {
 
   school    School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   invitedBy User   @relation("InvitationSender", fields: [invitedById], references: [id])
+  user      User?  @relation("InvitationTarget", fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([schoolId, usedAt])
   @@index([email])
+  @@index([userId])
   @@schema("public")
 }
 
@@ -395,6 +424,8 @@ enum UserRole {
   @@schema("public")
 }
 
+// Deux usages distincts du même vocabulaire : l'état d'un COMPTE de connexion
+// (AuthUser.status) et l'état d'un rattachement à une école (UserSchool.status).
 enum UserStatus {
   ACTIVE
   INACTIVE

@@ -3,7 +3,7 @@ import { headers } from 'next/headers'
 import { auth } from '@/lib/auth'
 import { handleCorsPreflight, withCorsHeaders } from '@/lib/cors'
 import { findOtherAuthSessionIds, deleteAuthSessions } from '@/services/session/server'
-import { setMustChangePassword } from '@/services/user/server'
+import { setMustChangePassword } from '@/services/auth-user/server'
 import { validatePasswordChange } from '@/services/user/policy'
 import { markUserSessionsRevoked } from '@/services/user-session/server'
 

@@ -62,3 +62,6 @@ apps/*/src-tauri/gen/
 # builds des applications client
 /apps/desktop/dist/
 /apps/teacher/dist/
+
+# notes locales
+/notes/

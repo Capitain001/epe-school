@@ -24,7 +24,7 @@ Deux entrées : l'acceptation d'une invitation (`modules/invitation`) et la cré
 | `types.ts` | DTOs et types du domaine |
 | `validation.ts` | Schémas Valibot |
 ## Règles propres au service
-- Création directe, deux modes (`passwordMode`) : `GENERATED` (défaut) — mot de passe de 12 caractères sans caractères ambigus, généré côté serveur et rendu **une seule fois** ; `FIXED` — mot de passe défini par l'école (8 à 128 caractères), jamais renvoyé. Dans les deux cas : `User.mustChangePassword = true`, jamais stocké en clair, jamais journalisé (l'audit ne porte que l'id).
+- Création directe, deux modes (`passwordMode`) : `GENERATED` (défaut) — mot de passe de 12 caractères sans caractères ambigus, généré côté serveur et rendu **une seule fois** ; `FIXED` — mot de passe défini par l'école (8 à 128 caractères), jamais renvoyé. Dans les deux cas : `AuthUser.mustChangePassword = true`, jamais stocké en clair, jamais journalisé (l'audit ne porte que l'id).
 - Un courriel déjà connu est refusé (pas de rattachement silencieux d'un compte tiers) : passer par une invitation.
 - Retrait = soft delete de `Teacher` + `UserSchool` TEACHER passé `INACTIVE` (le compte reste), dans une seule transaction. Refusé tant que l'enseignant a des créneaux (`countTeacherTimetableSlots`).
 - `activateTeacher` et `removeTeacherRecord` prennent un `tx` et n'invalident pas le cache : l'orchestrateur le fait après le commit.

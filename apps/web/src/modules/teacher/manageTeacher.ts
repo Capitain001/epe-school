@@ -3,13 +3,12 @@ import { ERROR_CODES } from '@/config'
 import { invalidateEvent } from '@/cache/server/graph'
 import { prisma } from '@/lib/prisma'
 import { AppError } from '@/utils/server/error'
-import { createAccount } from '@/modules/registration/createAccount'
+import { createAccount, rollbackCreatedAccount } from '@/modules/registration/createAccount'
 import { activateTeacher, removeTeacherRecord } from '@/services/teacher/server'
 import { generateTemporaryPassword } from '@/services/teacher/policy'
 import { validatePasswordShape } from '@/services/user/policy'
 import { countTeacherTimetableSlots } from '@/services/timetable-slot/server'
 import { activateUserSchool, deactivateUserSchool } from '@/services/user-school/server'
-import { deleteJustCreatedUser } from '@/services/user/server'
 import type { CreateTeacherOutput } from '@/services/teacher/validation'
 
 /**
@@ -44,7 +43,7 @@ export async function registerTeacher(schoolId: string, input: CreateTeacherOutp
       return (await activateTeacher(tx, created.userId, schoolId)).id
     })
   } catch (error) {
-    await deleteJustCreatedUser(created.userId)
+    await rollbackCreatedAccount(created)
     throw error
   }
 

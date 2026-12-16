@@ -3,9 +3,8 @@ import { headers } from 'next/headers'
 import { auth } from '@/lib/auth'
 import { getPendingInvitationByToken } from '@/services/invitation/server'
 import { getSchoolName } from '@/services/school/server'
-import { deleteJustCreatedUser } from '@/services/user/server'
 import { acceptInvitationRequestSchema, invitationTokenSchema } from '@/services/invitation/validation'
-import { createAccount } from '@/modules/registration/createAccount'
+import { createAccount, rollbackCreatedAccount } from '@/modules/registration/createAccount'
 import { acceptInvitationForUser } from '@/modules/invitation/acceptInvitationForUser'
 
 const invalid = () => Response.json({ error: 'Invitation invalide ou expirée' }, { status: 404 })
@@ -28,7 +27,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   const parsed = v.safeParse(acceptInvitationRequestSchema, await request.json().catch(() => null))
   if (!parsed.success) return Response.json({ error: parsed.issues[0].message }, { status: 400 })
 
-  const created = await createAccount({ ...parsed.output.account, email: invitation.email })
+  // Invitation d'une personne déjà connue (créée sans compte) : le compte s'attache à elle, pas de doublon de User.
+  const created = await createAccount(
+    { ...parsed.output.account, email: invitation.email },
+    { existingUserId: invitation.userId ?? undefined },
+  )
   if (!created) return Response.json({ error: 'Compte existant : connectez-vous pour accepter' }, { status: 409 })
 
   try {
@@ -36,9 +39,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
       return Response.json({ schoolId: invitation.schoolId }, { status: 201 })
     }
   } catch (error) {
-    await deleteJustCreatedUser(created.userId)
+    await rollbackCreatedAccount(created)
     throw error
   }
-  await deleteJustCreatedUser(created.userId)
+  await rollbackCreatedAccount(created)
   return invalid()
 }

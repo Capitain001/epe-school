@@ -4,7 +4,8 @@ import * as v from 'valibot'
 import { authAccess } from '@/services/auth'
 import { logAuditAsync } from '@/services/audit-log/server'
 import { buildError } from '@/utils/server/error'
-import { createStudent, removeStudent, updateStudent } from '../database'
+import { editStudent, registerStudent } from '@/modules/student/manageStudent'
+import { removeStudent } from '../database'
 import {
   createStudentSchema,
   removeStudentSchema,
@@ -22,7 +23,7 @@ export async function createStudentAction(input: CreateStudentInput) {
   if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
 
   try {
-    return { data: await createStudent({ ...parsed.output, schoolId: auth.data.schoolId }) }
+    return { data: await registerStudent(auth.data.schoolId, parsed.output) }
   } catch (error) {
     return buildError(error)
   }
@@ -36,7 +37,7 @@ export async function updateStudentAction(input: UpdateStudentInput) {
   if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
 
   try {
-    return { data: await updateStudent(parsed.output.studentId, auth.data.schoolId, parsed.output.data) }
+    return { data: await editStudent(parsed.output.studentId, auth.data.schoolId, parsed.output.data) }
   } catch (error) {
     return buildError(error)
   }

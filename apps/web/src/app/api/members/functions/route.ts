@@ -36,7 +36,7 @@ export async function PUT(request: Request) {
         userId: targetUserId,
         role: 'PERSONNEL',
         status: 'ACTIVE',
-        user: { status: 'ACTIVE', deletedAt: null },
+        user: { deletedAt: null, authUser: { is: { status: 'ACTIVE' } } },
         school: { deletedAt: null },
       },
       select: { id: true },

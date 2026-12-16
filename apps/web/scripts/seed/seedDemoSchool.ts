@@ -29,7 +29,7 @@ const prisma = new PrismaClient({
 
 async function seedDemoSchool() {
   const { userId, schoolId } = await prisma.userSchool.findFirstOrThrow({
-    where: { user: { email }, role: 'ADMIN' },
+    where: { user: { authUser: { is: { email: email.trim().toLowerCase() } } }, role: 'ADMIN' },
     select: { userId: true, schoolId: true },
   })
 
@@ -116,7 +116,11 @@ async function seedDemoSchool() {
     const matricule = `DEMO-${index + 1}`
     const student = await prisma.student.upsert({
       where: { schoolId_matricule: { schoolId, matricule } },
-      create: { schoolId, matricule, firstName, lastName: 'Démo', sex: index % 2 === 0 ? 'FEMALE' : 'MALE' },
+      create: {
+        school: { connect: { id: schoolId } },
+        matricule,
+        user: { create: { firstName, lastName: 'Démo', sex: index % 2 === 0 ? 'FEMALE' : 'MALE' } },
+      },
       update: {},
     })
     await prisma.enrollment.upsert({

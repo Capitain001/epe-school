@@ -4,12 +4,11 @@ import { createOrganization } from '@/services/organization/server'
 import { createSchool } from '@/services/school/server'
 import { createSchoolUsage } from '@/services/school-usage/server'
 import { activateUserSchool } from '@/services/user-school/server'
-import { deleteJustCreatedUser } from '@/services/user/server'
 import { buildSchoolSlug } from '@/services/school/slug'
 import { provisionSchool } from './provisionSchool'
 import type { RegisterSchoolOutput } from '@/services/school/validation'
 import type { AccountOutput } from '@/services/user/validation'
-import { createAccount } from './createAccount'
+import { createAccount, rollbackCreatedAccount } from './createAccount'
 
 export async function registerSchoolWithOwner(account: AccountOutput, school: RegisterSchoolOutput) {
   const created = await createAccount(account)
@@ -32,7 +31,7 @@ export async function registerSchoolWithOwner(account: AccountOutput, school: Re
     })
     return { data }
   } catch (error) {
-    await deleteJustCreatedUser(created.userId) // évite un compte sans école
+    await rollbackCreatedAccount(created) // évite un compte sans école
     throw error
   }
 }

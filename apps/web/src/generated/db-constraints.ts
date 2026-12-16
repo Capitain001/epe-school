@@ -7,7 +7,10 @@ export const DATABASE_CONSTRAINTS = {
   "UNIQUES": {
     "ACADEMIC_YEAR_ID_SCHOOL_ID_KEY": "AcademicYear_id_schoolId_key",
     "ACADEMIC_YEAR_SCHOOL_ID_NAME_KEY": "AcademicYear_schoolId_name_key",
+    "ACCOUNT_PROVIDER_ID_ACCOUNT_ID_KEY": "Account_providerId_accountId_key",
     "ATTENDANCE_ENROLLMENT_ID_SLOT_ID_DATE_KEY": "Attendance_enrollmentId_slotId_date_key",
+    "AUTH_USER_EMAIL_KEY": "AuthUser_email_key",
+    "AUTH_USER_PHONE_NUMBER_KEY": "AuthUser_phoneNumber_key",
     "CASH_SESSION_ID_SCHOOL_ID_KEY": "CashSession_id_schoolId_key",
     "CHANNEL_MEMBER_CHANNEL_ID_USER_ID_KEY": "ChannelMember_channelId_userId_key",
     "CHANNEL_CLASSROOM_ID_TYPE_KEY": "Channel_classroomId_type_key",
@@ -50,9 +53,10 @@ export const DATABASE_CONSTRAINTS = {
     "STUDENT_FEE_ID_SCHOOL_ID_KEY": "StudentFee_id_schoolId_key",
     "STUDENT_ID_SCHOOL_ID_KEY": "Student_id_schoolId_key",
     "STUDENT_SCHOOL_ID_MATRICULE_KEY": "Student_schoolId_matricule_key",
+    "STUDENT_USER_ID_SCHOOL_ID_KEY": "Student_userId_schoolId_key",
     "SUBJECT_ID_SCHOOL_ID_KEY": "Subject_id_schoolId_key",
     "SUBJECT_SCHOOL_ID_NAME_KEY": "Subject_schoolId_name_key",
-    "SUPER_ADMIN_EMAIL_KEY": "SuperAdmin_email_key",
+    "SUPER_ADMIN_USER_ID_KEY": "SuperAdmin_userId_key",
     "TEACHER_SUBJECT_TEACHER_ID_SUBJECT_ID_KEY": "TeacherSubject_teacherId_subjectId_key",
     "TEACHER_ID_SCHOOL_ID_KEY": "Teacher_id_schoolId_key",
     "TEACHER_USER_ID_SCHOOL_ID_KEY": "Teacher_userId_schoolId_key",
@@ -60,9 +64,7 @@ export const DATABASE_CONSTRAINTS = {
     "TIMETABLE_SLOT_ID_SCHOOL_ID_KEY": "TimetableSlot_id_schoolId_key",
     "USER_DEVICE_USER_ID_DEVICE_ID_KEY": "UserDevice_userId_deviceId_key",
     "USER_FUNCTION_USER_ID_FUNCTION_ID_KEY": "UserFunction_userId_functionId_key",
-    "USER_SCHOOL_USER_ID_SCHOOL_ID_ROLE_KEY": "UserSchool_userId_schoolId_role_key",
-    "USER_EMAIL_KEY": "User_email_key",
-    "USER_PHONE_NUMBER_KEY": "User_phoneNumber_key"
+    "USER_SCHOOL_USER_ID_SCHOOL_ID_ROLE_KEY": "UserSchool_userId_schoolId_role_key"
   },
   "FOREIGN_KEYS": {
     "ACADEMIC_YEAR_SCHOOL_ID_FKEY": "AcademicYear_schoolId_fkey",
@@ -74,6 +76,7 @@ export const DATABASE_CONSTRAINTS = {
     "ATTENDANCE_RECORDED_BY_ID_FKEY": "Attendance_recordedById_fkey",
     "ATTENDANCE_SCHOOL_ID_FKEY": "Attendance_schoolId_fkey",
     "ATTENDANCE_SLOT_ID_SCHOOL_ID_FKEY": "Attendance_slotId_schoolId_fkey",
+    "AUTH_USER_ID_FKEY": "AuthUser_id_fkey",
     "CALENDAR_EVENT_ACADEMIC_YEAR_ID_SCHOOL_ID_FKEY": "CalendarEvent_academicYearId_schoolId_fkey",
     "CALENDAR_EVENT_SCHOOL_ID_FKEY": "CalendarEvent_schoolId_fkey",
     "CASH_SESSION_CASHIER_ID_FKEY": "CashSession_cashierId_fkey",
@@ -125,6 +128,7 @@ export const DATABASE_CONSTRAINTS = {
     "GUARDIAN_USER_ID_FKEY": "Guardian_userId_fkey",
     "INVITATION_INVITED_BY_ID_FKEY": "Invitation_invitedById_fkey",
     "INVITATION_SCHOOL_ID_FKEY": "Invitation_schoolId_fkey",
+    "INVITATION_USER_ID_FKEY": "Invitation_userId_fkey",
     "MESSAGE_CHANNEL_ID_FKEY": "Message_channelId_fkey",
     "MESSAGE_PARENT_ID_FKEY": "Message_parentId_fkey",
     "MESSAGE_USER_ID_FKEY": "Message_userId_fkey",
@@ -156,6 +160,7 @@ export const DATABASE_CONSTRAINTS = {
     "SUBJECT_SCHOOL_ID_FKEY": "Subject_schoolId_fkey",
     "SUBSCRIPTION_PLAN_ID_FKEY": "Subscription_planId_fkey",
     "SUBSCRIPTION_SCHOOL_ID_FKEY": "Subscription_schoolId_fkey",
+    "SUPER_ADMIN_USER_ID_FKEY": "SuperAdmin_userId_fkey",
     "TEACHER_SUBJECT_SCHOOL_ID_FKEY": "TeacherSubject_schoolId_fkey",
     "TEACHER_SUBJECT_SUBJECT_ID_SCHOOL_ID_FKEY": "TeacherSubject_subjectId_schoolId_fkey",
     "TEACHER_SUBJECT_TEACHER_ID_SCHOOL_ID_FKEY": "TeacherSubject_teacherId_schoolId_fkey",
@@ -184,7 +189,10 @@ export const DATABASE_CONSTRAINTS = {
 export const CONSTRAINT_ERROR = {
   "AcademicYear_id_schoolId_key": "Cette valeur existe déjà dans cette école",
   "AcademicYear_schoolId_name_key": "Ce nom existe déjà dans cette école",
+  "Account_providerId_accountId_key": "Cette valeur est déjà utilisée",
   "Attendance_enrollmentId_slotId_date_key": "Cette valeur est déjà utilisée",
+  "AuthUser_email_key": "Cet email est déjà utilisé",
+  "AuthUser_phoneNumber_key": "Ce numéro de téléphone est déjà utilisé",
   "CashSession_id_schoolId_key": "Cette valeur existe déjà dans cette école",
   "ChannelMember_channelId_userId_key": "Cette valeur est déjà utilisée",
   "Channel_classroomId_type_key": "Cette valeur est déjà utilisée",
@@ -227,9 +235,10 @@ export const CONSTRAINT_ERROR = {
   "StudentFee_id_schoolId_key": "Cette valeur existe déjà dans cette école",
   "Student_id_schoolId_key": "Cette valeur existe déjà dans cette école",
   "Student_schoolId_matricule_key": "Ce matricule existe déjà dans cette école",
+  "Student_userId_schoolId_key": "Cette personne a déjà un dossier élève dans cette école",
   "Subject_id_schoolId_key": "Cette valeur existe déjà dans cette école",
   "Subject_schoolId_name_key": "Ce nom existe déjà dans cette école",
-  "SuperAdmin_email_key": "Cet email est déjà utilisé",
+  "SuperAdmin_userId_key": "Cette personne est déjà super-administrateur",
   "TeacherSubject_teacherId_subjectId_key": "Cette valeur est déjà utilisée",
   "Teacher_id_schoolId_key": "Cette valeur existe déjà dans cette école",
   "Teacher_userId_schoolId_key": "Cet utilisateur est déjà enseignant dans cette école",
@@ -237,9 +246,7 @@ export const CONSTRAINT_ERROR = {
   "TimetableSlot_id_schoolId_key": "Cette valeur existe déjà dans cette école",
   "UserDevice_userId_deviceId_key": "Cette valeur est déjà utilisée",
   "UserFunction_userId_functionId_key": "Cette valeur est déjà utilisée",
-  "UserSchool_userId_schoolId_role_key": "Cet utilisateur a déjà ce rôle dans cette école",
-  "User_email_key": "Cet email est déjà utilisé",
-  "User_phoneNumber_key": "Cette valeur est déjà utilisée"
+  "UserSchool_userId_schoolId_role_key": "Cet utilisateur a déjà ce rôle dans cette école"
 } as const
 
 export type DatabaseConstraints = typeof DATABASE_CONSTRAINTS

@@ -39,5 +39,5 @@ export function buildClassNames(gradeName: string, count: number, style: 'LETTER
 }
 
 /** Nom affichable d'un enseignant ; le courriel si le nom n'est pas renseigné. */
-export const describeTeacher = (teacher: { user: { firstName: string | null; lastName: string | null; email: string } }) =>
-  [teacher.user.firstName, teacher.user.lastName].filter(Boolean).join(' ') || teacher.user.email
+export const describeTeacher = (teacher: { user: { firstName: string | null; lastName: string | null; email: string | null } }) =>
+  [teacher.user.firstName, teacher.user.lastName].filter(Boolean).join(' ') || teacher.user.email || 'Sans nom'

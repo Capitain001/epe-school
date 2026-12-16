@@ -18,3 +18,11 @@ export function nextMatricule(year: number, lastMatricule: string | null) {
   const sequence = Number.isFinite(lastSequence) ? lastSequence + 1 : 1
   return `${prefix}${String(sequence).padStart(MATRICULE_SEQUENCE_LENGTH, '0')}`
 }
+
+/** L'identité d'un élève vit sur sa personne (`user`) : la remonte au niveau du dossier pour les DTO. */
+export function flattenStudentIdentity<Dossier extends { user: object }>(
+  record: Dossier,
+): Omit<Dossier, 'user'> & Dossier['user'] {
+  const { user, ...student } = record
+  return { ...student, ...(user as Dossier['user']) }
+}

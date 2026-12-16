@@ -6,18 +6,21 @@ Service du modèle `Enrollment` — norme : skills/service-module-pattern/SKILL.
 
 | Fichier | Rôle |
 |---------|------|
-| `actions/enrollment.queries.ts` | Lecture des inscriptions (permission ENROLLMENT READ) |
 | `actions/enrollment.mutations.ts` | Inscrire, changer de classe, retirer (ENROLLMENT CREATE / UPDATE) |
+| `actions/enrollment.queries.ts` | Lecture des inscriptions (permission ENROLLMENT READ) |
+| `actions/index.ts` | Barrel exports des actions |
 | `cache.ts` | `ENROLLMENT_GRAPH` : invalide aussi `STUDENT` (colonne classe) et `CLASSROOM` (effectifs) |
 | `constants.ts` | Libellés FR des statuts |
-| `database/enrollment.queries.ts` | Lectures cachées + lectures du moteur d'appel (non cachées, inchangées) |
 | `database/enrollment.mutations.ts` | Écritures transactionnelles avec verrou de ligne (élève, classe) |
-| `scope.ts` | Définition unique de l'inscription courante (`CURRENT_ENROLLMENT`), importable par les autres services |
+| `database/enrollment.queries.ts` | Lectures cachées + lectures du moteur d'appel (non cachées, inchangées) |
+| `database/index.ts` | Barrel interne (non exporté) |
+| `generated.types.ts` | Types générés automatiquement (DTOs de lecture) |
+| `index.ts` | Point d'entrée du service (export actions + types) |
 | `policy.ts` | Règles pures : une inscription ACTIVE par élève et par année, effectif max, même année |
-| `types.ts` / `generated.types.ts` | Types de données et DTOs |
-| `validation.ts` | Schémas Valibot (changement de classe via `validateWithId`) |
+| `scope.ts` | Définition unique de l'inscription courante (`CURRENT_ENROLLMENT`), importable par les autres services |
 | `server.ts` | Exports `database/` pour les autres services (attendance-sync…) |
-
+| `types.ts` | DTOs et types du domaine |
+| `validation.ts` | Schémas Valibot (changement de classe via `validateWithId`) |
 ## Règles propres au service
 - **Inscription courante = `leftAt: null` + `deletedAt: null`** (`scope.ts`, `CURRENT_ENROLLMENT`). Tout filtre « l'élève est dans la classe » l'utilise — jamais `status: 'ACTIVE'`. `status` ne porte que la raison de la sortie ; `deletedAt` est réservé à une suppression administrative.
 - Une seule inscription courante par élève et par année scolaire (l'année vient de la classe) — garde applicative dans la transaction, élève et classe verrouillés (`FOR UPDATE`).

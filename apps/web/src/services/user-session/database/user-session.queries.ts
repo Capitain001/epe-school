@@ -6,7 +6,7 @@ const inSchool = (schoolId: string) => ({
 })
 
 export async function getSchoolUserSessions(schoolId: string, limit: number) {
-  return prisma.userSession.findMany({
+  const rows = await prisma.userSession.findMany({
     where: inSchool(schoolId),
     orderBy: { createdAt: 'desc' },
     take: limit,
@@ -24,7 +24,7 @@ export async function getSchoolUserSessions(schoolId: string, limit: number) {
         select: {
           firstName: true,
           lastName: true,
-          email: true,
+          authUser: { select: { email: true } },
           schools: { where: { schoolId }, select: { role: true, status: true } },
         },
       },
@@ -43,6 +43,11 @@ export async function getSchoolUserSessions(schoolId: string, limit: number) {
       },
     },
   })
+  // L'historique survit à la révocation du compte : l'email est alors inconnu.
+  return rows.map(({ user: { authUser, ...person }, ...row }) => ({
+    ...row,
+    user: { ...person, email: authUser?.email ?? null },
+  }))
 }
 
 /** Première connexion de chaque utilisateur, toutes écoles confondues. */
