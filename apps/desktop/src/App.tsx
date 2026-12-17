@@ -3,7 +3,7 @@ import { loadSession, saveSession, type StoredSession } from '@epe/client/sessio
 import { shouldStopLocalHub } from '@epe/client/sessionRules'
 import { HubScreen } from '@epe/client/screens/HubScreen'
 import { LoginScreen } from '@epe/client/screens/LoginScreen'
-import { buttonClass, FormError, Page } from '@epe/client/ui'
+import { buttonClass, FormError, Page, Spinner, Toaster } from '@epe/client/ui'
 import { createApi } from './lib/api'
 import { startHub, stopHub } from './lib/native'
 import { Shell, type ViewId } from './Shell'
@@ -92,7 +92,10 @@ export function App() {
             </button>
           </div>
         ) : (
-          <p className="text-sm text-[var(--muted)]">Démarrage…</p>
+          <p className="flex items-center gap-2 text-sm text-[var(--muted)]">
+            <Spinner size={14} />
+            Démarrage du serveur de l’école…
+          </p>
         )}
       </Page>
     )
@@ -104,19 +107,28 @@ export function App() {
         hubUrl={session.hubUrl}
         appName="École"
         onChangeHub={() => update(null)}
-        onReady={(account, schoolId) => update({ ...session, ...account, schoolId })}
+        onReady={(account, schoolId, schoolName) => update({ ...session, ...account, schoolId, schoolName })}
       />
     )
   }
   return (
-    <Shell view={view} onNavigate={setView} onLogout={() => update({ ...session, token: null, schoolId: null })}>
-      {view === 'home' && <HomeScreen api={api} onNavigate={setView} />}
-      {view === 'year' && <YearScreen api={api} />}
-      {view === 'classrooms' && <ClassroomsScreen api={api} onNavigate={setView} />}
-      {view === 'subjects' && <SubjectsScreen api={api} />}
-      {view === 'teachers' && <TeachersScreen api={api} />}
-      {view === 'timetable' && <TimetableScreen api={api} />}
-      {view === 'access' && <AccessScreen api={api} />}
-    </Shell>
+    <>
+      <Shell
+        view={view}
+        onNavigate={setView}
+        onLogout={() => update({ ...session, token: null, schoolId: null })}
+        schoolName={session.schoolName}
+        hubUrl={session.hubUrl}
+      >
+        {view === 'home' && <HomeScreen api={api} onNavigate={setView} />}
+        {view === 'year' && <YearScreen api={api} />}
+        {view === 'classrooms' && <ClassroomsScreen api={api} onNavigate={setView} />}
+        {view === 'subjects' && <SubjectsScreen api={api} />}
+        {view === 'teachers' && <TeachersScreen api={api} />}
+        {view === 'timetable' && <TimetableScreen api={api} onNavigate={setView} />}
+        {view === 'access' && <AccessScreen api={api} />}
+      </Shell>
+      <Toaster />
+    </>
   )
 }

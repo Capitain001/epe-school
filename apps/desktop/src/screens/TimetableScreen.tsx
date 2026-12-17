@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { hasData } from '@epe/types'
-import { buttonClass, dangerLinkClass, Field, FormError, inputClass, selectClass } from '@epe/client/ui'
+import { buttonClass, ConfirmDialog, dangerLinkClass, EmptyState, Field, FormError, Icon, inputClass, selectClass, Spinner, toast } from '@epe/client/ui'
+import { LoadingList, OfflineNotice } from '../components/states'
+import type { ViewId } from '../Shell'
+import { WeekGrid, type WeekSlot } from './timetable/WeekGrid'
 import type { createApi } from '../lib/api'
 import { failureMessage, useApiData } from '../lib/useApiData'
 
@@ -18,7 +21,7 @@ const DAYS = [
 const person = (user: { firstName: string | null; lastName: string | null }) =>
   [user.lastName, user.firstName].filter(Boolean).join(' ')
 
-export function TimetableScreen({ api }: { api: Api }) {
+export function TimetableScreen({ api, onNavigate }: { api: Api; onNavigate?: (view: ViewId) => void }) {
   const classrooms = useApiData(() => api.getClassroomsAction(), [api])
   const subjects = useApiData(() => api.getSubjectsAction(), [api])
   const rooms = useApiData(() => api.getRoomsAction(), [api])
@@ -37,6 +40,9 @@ export function TimetableScreen({ api }: { api: Api }) {
   const [form, setForm] = useState({ dayOfWeek: 1, startTime: '', endTime: '', subjectId: '', teacherId: '', roomId: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [layout, setLayout] = useState<'grid' | 'list'>('grid')
+  const [toRemove, setToRemove] = useState<{ id: string; label: string } | null>(null)
+  const [removing, setRemoving] = useState(false)
 
   const classroomRows = classrooms.result && hasData(classrooms.result) ? classrooms.result.data : null
   const subjectRows = subjects.result && hasData(subjects.result) ? subjects.result.data : null
@@ -77,6 +83,7 @@ export function TimetableScreen({ api }: { api: Api }) {
       if (hasData(res)) {
         // Le créneau suivant commence en général où celui-ci se termine.
         setForm((current) => ({ ...current, startTime: current.endTime, endTime: '', subjectId: '' }))
+        toast('Créneau ajouté')
         slots.reload()
       } else setError(res.error)
     } catch (e) {
@@ -88,24 +95,37 @@ export function TimetableScreen({ api }: { api: Api }) {
 
   async function remove(slotId: string) {
     setError(null)
+    setRemoving(true)
     try {
       const res = await api.removeTimetableSlotAction({ slotId })
-      if (hasData(res)) slots.reload()
-      else setError(res.error)
+      if (hasData(res)) {
+        toast('Créneau retiré')
+        slots.reload()
+      } else setError(res.error)
     } catch (e) {
       setError(failureMessage(e))
+    } finally {
+      setRemoving(false)
+      setToRemove(null)
     }
   }
 
-  if (classrooms.offline) return <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>
+  if (classrooms.offline) return <OfflineNotice onRetry={classrooms.reload} />
   if (classroomRows && classroomRows.length === 0) {
-    return <p className="text-sm text-[var(--muted)]">Aucune classe : créez-les d’abord dans Structure (interface web du serveur).</p>
+    return (
+      <EmptyState
+        icon="clock"
+        title="Aucune classe"
+        hint="L’emploi du temps se construit classe par classe : créez d’abord les classes."
+        action={onNavigate && <button className={buttonClass} onClick={() => onNavigate('classrooms')}>Aller aux classes</button>}
+      />
+    )
   }
-  if (!classroomRows) return null
+  if (!classroomRows) return <LoadingList rows={4} />
 
   const missing =
     teacherRows?.length === 0 ? 'Aucun enseignant : ajoutez-en dans l’écran Enseignants.' :
-    subjectOptions.length === 0 ? 'Aucune matière : créez-les dans Structure (interface web du serveur).' : null
+    subjectOptions.length === 0 ? 'Aucune matière : ajoutez-les dans l’écran Matières et salles.' : null
   const canSubmit = !!classroomId && !!form.subjectId && !!form.teacherId && !!form.startTime && !!form.endTime
 
   return (
@@ -177,20 +197,56 @@ export function TimetableScreen({ api }: { api: Api }) {
         {missing && <p className="text-sm text-[var(--muted)]">{missing}</p>}
         <FormError message={error} />
         <button className={buttonClass} disabled={busy || !canSubmit}>
+          {busy ? <Spinner size={14} /> : <Icon name="plus" />}
           Ajouter le créneau
         </button>
       </form>
 
-      {slots.offline && <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>}
-      {slotRows && slotRows.length === 0 && <p className="text-sm text-[var(--muted)]">Aucun créneau pour cette classe.</p>}
+      {slots.offline && <OfflineNotice onRetry={slots.reload} />}
+      {!slotRows && slots.loading && <LoadingList rows={3} />}
+      {slotRows && slotRows.length === 0 && (
+        <EmptyState icon="clock" title="Aucun créneau pour cette classe" hint="Renseignez jour, horaires, matière et enseignant ci-dessus : la semaine se dessine ici." />
+      )}
       {slotRows && slotRows.length > 0 && (
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold">Semaine type</h2>
+          <div className="flex rounded-xs border border-[var(--border)] p-0.5 text-xs" role="group" aria-label="Affichage">
+            {(['grid', 'list'] as const).map((mode) => (
+              <button
+                key={mode}
+                aria-pressed={layout === mode}
+                onClick={() => setLayout(mode)}
+                className="h-6 rounded-xs px-2.5 text-[var(--muted)] aria-pressed:bg-[var(--accent-soft)] aria-pressed:font-medium aria-pressed:text-[var(--accent)]"
+              >
+                {mode === 'grid' ? 'Grille' : 'Liste'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {slotRows && slotRows.length > 0 && layout === 'grid' && (
+        <WeekGrid
+          days={DAYS}
+          slots={slotRows.map<WeekSlot>((slot) => ({
+            id: slot.id,
+            dayOfWeek: slot.dayOfWeek,
+            startTime: slot.startTime,
+            endTime: slot.endTime,
+            subject: { id: slot.subjectId, name: slot.subject.name },
+            teacherName: person(slot.teacher.user),
+            roomName: slot.room?.name ?? null,
+          }))}
+          onRemove={(slot) => setToRemove({ id: slot.id, label: `${slot.subject.name}, ${DAYS.find((d) => d.value === slot.dayOfWeek)?.label.toLowerCase()} ${slot.startTime}–${slot.endTime}` })}
+        />
+      )}
+      {slotRows && slotRows.length > 0 && layout === 'list' && (
         <div className="space-y-6">
           {DAYS.map((day) => {
             const daySlots = slotRows.filter((s) => s.dayOfWeek === day.value)
             if (daySlots.length === 0) return null
             return (
               <section key={day.value}>
-                <h2 className="mb-1 text-sm font-medium">{day.label}</h2>
+                <h3 className="mb-1 text-sm font-semibold">{day.label}</h3>
                 <table className="w-full text-sm">
                   <tbody>
                     {daySlots.map((slot) => (
@@ -202,7 +258,7 @@ export function TimetableScreen({ api }: { api: Api }) {
                         <td>{person(slot.teacher.user)}</td>
                         <td className="text-[var(--muted)]">{slot.room?.name ?? ''}</td>
                         <td className="text-right">
-                          <button className={dangerLinkClass} onClick={() => remove(slot.id)}>
+                          <button className={dangerLinkClass} onClick={() => setToRemove({ id: slot.id, label: `${slot.subject.name}, ${day.label.toLowerCase()} ${slot.startTime}–${slot.endTime}` })}>
                             Retirer
                           </button>
                         </td>
@@ -214,6 +270,17 @@ export function TimetableScreen({ api }: { api: Api }) {
             )
           })}
         </div>
+      )}
+
+      {toRemove && (
+        <ConfirmDialog
+          title="Retirer ce créneau ?"
+          message={toRemove.label}
+          confirmLabel="Retirer"
+          busy={removing}
+          onConfirm={() => remove(toRemove.id)}
+          onCancel={() => setToRemove(null)}
+        />
       )}
     </div>
   )

@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { linkButtonClass } from '@epe/client/ui'
+import { Badge, EmptyState, Icon, SearchInput, linkButtonClass } from '@epe/client/ui'
+import { LoadingList, OfflineNotice } from '../components/states'
+import { matchesQuery } from '@epe/client/search'
 import type { createApi } from '../lib/api'
 import { describeTeacher } from '../lib/schoolStructure'
 import { dataOf, useApiData } from '../lib/useApiData'
@@ -19,6 +21,7 @@ export function ClassroomsScreen({ api, onNavigate }: { api: Api; onNavigate: (v
   const teachers = useApiData(() => api.getTeachersAction(), [api])
   const subjects = useApiData(() => api.getSubjectsAction(), [api])
   const [openId, setOpenId] = useState<string | null>(null)
+  const [filter, setFilter] = useState('')
 
   const levelRows = dataOf(levels.result) ?? []
   const classRows = dataOf(classrooms.result) ?? []
@@ -26,7 +29,8 @@ export function ClassroomsScreen({ api, onNavigate }: { api: Api; onNavigate: (v
   const subjectRows = dataOf(subjects.result) ?? []
   const open = classRows.find((c) => c.id === openId)
 
-  if (years.offline || levels.offline) return <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>
+  if (years.offline || levels.offline) return <OfflineNotice onRetry={() => { years.reload(); levels.reload(); classrooms.reload() }} />
+  if (!years.result && years.loading) return <LoadingList rows={5} />
 
   if (open) {
     return (
@@ -42,7 +46,12 @@ export function ClassroomsScreen({ api, onNavigate }: { api: Api; onNavigate: (v
       <GradeLevelsPanel api={api} levels={levelRows} onChanged={levels.reload} />
 
       <section className="space-y-4">
-        <h2 className="text-sm font-medium">Classes{current ? ` · ${current.name}` : ''}</h2>
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            Classes{current ? ` · ${current.name}` : ''} {classRows.length > 0 && <Badge>{classRows.length}</Badge>}
+          </h2>
+          {classRows.length > 8 && <SearchInput value={filter} onChange={setFilter} placeholder="Rechercher une classe" />}
+        </div>
         {!current ? (
           <p className="text-sm text-[var(--muted)]">
             Il faut d’abord une année scolaire en cours.{' '}
@@ -54,22 +63,38 @@ export function ClassroomsScreen({ api, onNavigate }: { api: Api; onNavigate: (v
           <ClassroomForm api={api} academicYearId={current.id} levels={levelRows} classrooms={classRows} onChanged={classrooms.reload} />
         )}
 
-        {current && classRows.length === 0 && levelRows.length > 0 && <p className="text-sm text-[var(--muted)]">Aucune classe pour cette année.</p>}
+        {current && classRows.length === 0 && levelRows.length > 0 && (
+          <EmptyState icon="classes" title="Aucune classe pour cette année" hint="Choisissez un niveau ci-dessus : plusieurs classes peuvent être créées d’un coup (6e A, 6e B…)." />
+        )}
         {classRows.length > 0 && (
           <table className="w-full text-sm">
             <thead className="text-left text-[var(--muted)]">
               <tr><th className="py-2 font-normal">Classe</th><th className="font-normal">Niveau</th><th className="font-normal">Prof. principal</th><th className="text-right font-normal">Effectif</th><th /></tr>
             </thead>
             <tbody>
-              {classRows.map((c) => {
+              {classRows.filter((c) => matchesQuery(filter, c.name, c.gradeLevel.name)).map((c) => {
                 const main = teacherRows.find((t) => t.id === c.mainTeacherId)
                 return (
                   <tr key={c.id} className="border-t border-[var(--border)]">
-                    <td className="py-2">{c.name}</td>
+                    <td className="py-2 font-medium">{c.name}</td>
                     <td>{c.gradeLevel.name}</td>
                     <td className="text-[var(--muted)]">{main ? describeTeacher(main) : '—'}</td>
-                    <td className="text-right">{c._count.enrollments}{c.maxStudents ? ` / ${c.maxStudents}` : ''}</td>
-                    <td className="text-right"><button className={linkButtonClass} onClick={() => setOpenId(c.id)}>Matières et enseignants</button></td>
+                    <td className="text-right tabular-nums">
+                      {c._count.enrollments}{c.maxStudents ? <span className="text-[var(--muted)]"> / {c.maxStudents}</span> : ''}
+                      {c.maxStudents ? (
+                        <span className="ml-auto mt-1 block h-1 w-16 overflow-hidden rounded-xs bg-[var(--surface-hover)]" aria-hidden="true">
+                          <span
+                            className={`block h-full ${c._count.enrollments >= c.maxStudents ? 'bg-[var(--danger)]' : 'bg-[var(--accent)]'}`}
+                            style={{ width: `${Math.min(100, (c._count.enrollments / c.maxStudents) * 100)}%` }}
+                          />
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="text-right">
+                      <button className={`${linkButtonClass} inline-flex items-center gap-1`} onClick={() => setOpenId(c.id)}>
+                        Matières et enseignants <Icon name="chevronRight" size={13} />
+                      </button>
+                    </td>
                   </tr>
                 )
               })}

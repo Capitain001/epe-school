@@ -20,6 +20,13 @@ describe('session écrite et relue', () => {
   test('un jeton en clair hérité est ignoré', () => {
     expect(restoreSession(JSON.stringify(local), null)?.token).toBeNull()
   })
+  test('le nom de l’école active est gardé pour l’affichage', () => {
+    const named = { ...local, schoolName: 'Lycée Test' }
+    expect(restoreSession(JSON.stringify(toPersistedSession(named)), 'secret')?.schoolName).toBe('Lycée Test')
+  })
+  test('sans jeton, le nom de l’école est oublié avec l’école', () => {
+    expect(restoreSession(JSON.stringify({ ...toPersistedSession(local), schoolName: 'Lycée Test' }), null)?.schoolName).toBeUndefined()
+  })
   test('contenu absent ou illisible', () => {
     expect(restoreSession(null, 'secret')).toBeNull()
     expect(restoreSession('{', 'secret')).toBeNull()

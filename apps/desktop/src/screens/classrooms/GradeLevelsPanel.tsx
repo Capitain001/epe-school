@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { buttonClass, dangerLinkClass, Field, FormError, inputClass, selectClass } from '@epe/client/ui'
+import { EmptyState, Field, FormError, Icon, buttonClass, inputClass, selectClass } from '@epe/client/ui'
 import type { createApi } from '../../lib/api'
 import { CYCLE_PRESETS } from '../../lib/schoolStructure'
 import { dataOf, expectData, useActionRunner, useApiData, type DataOf } from '../../lib/useApiData'
@@ -30,7 +30,7 @@ export function GradeLevelsPanel({ api, levels, onChanged }: { api: Api; levels:
           if (!taken.has(name)) expectData(await api.createGradeLevelAction({ cycleId: cycle.id, name, order }))
         }
       }
-    })
+    }, 'Niveaux ajoutés')
     onChanged()
   }
 
@@ -39,14 +39,14 @@ export function GradeLevelsPanel({ api, levels, onChanged }: { api: Api; levels:
     const ok = await writer.run(async () => {
       const cycleId = custom.cycleId || (await ensureCycle('Autres niveaux', 9)).id
       expectData(await api.createGradeLevelAction({ cycleId, name: custom.name }))
-    })
+    }, 'Niveau ajouté')
     if (ok) setCustom({ ...custom, name: '' })
     cycles.reload()
     onChanged()
   }
 
   async function remove(gradeLevelId: string) {
-    if (await writer.run(async () => expectData(await api.deleteGradeLevelAction({ gradeLevelId })))) onChanged()
+    if (await writer.run(async () => expectData(await api.deleteGradeLevelAction({ gradeLevelId })), 'Niveau supprimé')) onChanged()
   }
 
   const byCycle = new Map<string, GradeLevel[]>()
@@ -54,7 +54,7 @@ export function GradeLevelsPanel({ api, levels, onChanged }: { api: Api; levels:
 
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-medium">Niveaux</h2>
+      <h2 className="text-sm font-semibold">Niveaux</h2>
       <FormError message={writer.error} />
       <fieldset className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
         {CYCLE_PRESETS.map((preset) => (
@@ -83,18 +83,25 @@ export function GradeLevelsPanel({ api, levels, onChanged }: { api: Api; levels:
         </Field>
         <button className={buttonClass} disabled={writer.busy}>Ajouter</button>
       </form>
-      {levels.length === 0 && <p className="text-sm text-[var(--muted)]">Aucun niveau. Cochez vos cycles puis ajoutez-les.</p>}
-      <div className="space-y-1 text-sm">
+      {levels.length === 0 && <EmptyState icon="classes" title="Aucun niveau" hint="Cochez vos cycles ci-dessus puis ajoutez-les : les classes s’appuient dessus." />}
+      <div className="space-y-2 text-sm">
         {[...byCycle.entries()].map(([cycle, list]) => (
-          <p key={cycle} className="flex flex-wrap items-center gap-x-3">
-            <span className="text-[var(--muted)]">{cycle}</span>
+          <div key={cycle} className="flex flex-wrap items-center gap-2">
+            <span className="w-28 shrink-0 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">{cycle}</span>
             {list.map((level) => (
-              <span key={level.id}>
-                {level.name}{' '}
-                <button className={dangerLinkClass} disabled={writer.busy} onClick={() => remove(level.id)} aria-label={`Supprimer ${level.name}`}>×</button>
+              <span key={level.id} className="inline-flex h-6 items-center gap-1 rounded-xs bg-[var(--surface-hover)] pl-2 pr-1">
+                {level.name}
+                <button
+                  className="rounded-xs p-0.5 text-[var(--muted)] hover:text-[var(--danger)] disabled:opacity-50"
+                  disabled={writer.busy}
+                  onClick={() => remove(level.id)}
+                  aria-label={`Supprimer ${level.name}`}
+                >
+                  <Icon name="x" size={12} />
+                </button>
               </span>
             ))}
-          </p>
+          </div>
         ))}
       </div>
     </section>

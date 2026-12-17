@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { buttonClass, Field, FormError, inputClass, Page } from '../ui.tsx'
+import { AuthPage, buttonClass, Field, FormError, linkButtonClass, PasswordInput, Spinner } from '../ui.tsx'
 
 const MIN_LENGTH = 8
 
@@ -30,27 +30,28 @@ export function ChangePasswordScreen({ onSubmit, onCancel }: Props) {
   }
 
   return (
-    <Page title="Choisissez votre mot de passe">
-      <form onSubmit={submit} className="max-w-sm space-y-4">
-        <p className="text-sm text-[var(--muted)]">
-          Le mot de passe reçu de l’école est provisoire. Choisissez-en un nouveau, que vous seul connaissez.
-        </p>
-        <Field label="Nouveau mot de passe">
-          <input className={inputClass} name="next" type="password" minLength={MIN_LENGTH} autoComplete="new-password" required autoFocus />
+    <AuthPage
+      title="Choisissez votre mot de passe"
+      subtitle="Le mot de passe reçu de l’école est provisoire. Choisissez-en un nouveau, que vous seul connaissez."
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <Field label={`Nouveau mot de passe (${MIN_LENGTH} caractères minimum)`}>
+          <PasswordInput name="next" minLength={MIN_LENGTH} autoComplete="new-password" required autoFocus />
         </Field>
         <Field label="Confirmer">
-          <input className={inputClass} name="confirm" type="password" autoComplete="new-password" required />
+          <PasswordInput name="confirm" autoComplete="new-password" required />
         </Field>
         <FormError message={error} />
         <div className="flex items-center gap-4">
           <button className={buttonClass} disabled={pending} type="submit">
+            {pending && <Spinner size={14} />}
             Enregistrer
           </button>
-          <button className="text-sm text-[var(--muted)] underline-offset-2 hover:underline" type="button" onClick={onCancel}>
+          <button className={linkButtonClass} type="button" onClick={onCancel}>
             Annuler
           </button>
         </div>
       </form>
-    </Page>
+    </AuthPage>
   )
 }

@@ -34,7 +34,7 @@ export function ClassroomForm({ api, academicYearId, levels, classrooms, onChang
       for (const name of finalNames) {
         expectData(await api.createClassroomAction({ academicYearId, gradeLevelId: level.id, name, maxStudents }))
       }
-    })
+    }, finalNames.length > 1 ? `${finalNames.length} classes créées` : 'Classe créée')
     onChanged()
     if (ok) setForm({ ...form, count: '1' })
   }

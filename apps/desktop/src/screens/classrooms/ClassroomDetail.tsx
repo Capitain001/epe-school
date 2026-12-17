@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { buttonClass, dangerLinkClass, Field, FormError, inputClass, linkButtonClass, selectClass } from '@epe/client/ui'
+import { Badge, buttonClass, dangerLinkClass, EmptyState, Field, FormError, Icon, inputClass, linkButtonClass, secondaryButtonClass, selectClass } from '@epe/client/ui'
+import { LoadingList } from '../../components/states'
 import type { createApi } from '../../lib/api'
 import { describeTeacher } from '../../lib/schoolStructure'
 import { dataOf, expectData, useActionRunner, useApiData, type DataOf } from '../../lib/useApiData'
@@ -32,7 +33,7 @@ export function ClassroomDetail({ api, classroom, classrooms, teachers, subjects
   }
 
   async function setMainTeacher(mainTeacherId: string) {
-    if (await writer.run(async () => expectData(await api.updateClassroomAction({ classroomId: classroom.id, data: { mainTeacherId: mainTeacherId || null } })))) onChanged()
+    if (await writer.run(async () => expectData(await api.updateClassroomAction({ classroomId: classroom.id, data: { mainTeacherId: mainTeacherId || null } })), 'Professeur principal mis à jour')) onChanged()
   }
 
   async function add(event: FormEvent) {
@@ -45,17 +46,18 @@ export function ClassroomDetail({ api, classroom, classrooms, teachers, subjects
         coefficient: Number(form.coefficient) || 1,
         hoursPerWeek: form.hoursPerWeek ? Number(form.hoursPerWeek) : null,
       })),
+      'Matière ajoutée à la classe',
     )
     if (ok) setForm({ ...form, subjectId: '', hoursPerWeek: '' })
     refresh()
   }
 
   async function setTeacher(classSubjectId: string, teacherId: string) {
-    if (await writer.run(async () => expectData(await api.updateClassSubjectAction({ classSubjectId, data: { teacherId: teacherId || null } })))) refresh()
+    if (await writer.run(async () => expectData(await api.updateClassSubjectAction({ classSubjectId, data: { teacherId: teacherId || null } })), 'Enseignant affecté')) refresh()
   }
 
   async function remove(classSubjectId: string) {
-    if (await writer.run(async () => expectData(await api.deleteClassSubjectAction({ classSubjectId })))) refresh()
+    if (await writer.run(async () => expectData(await api.deleteClassSubjectAction({ classSubjectId })), 'Matière retirée de la classe')) refresh()
   }
 
   async function copyFrom() {
@@ -67,16 +69,22 @@ export function ClassroomDetail({ api, classroom, classrooms, teachers, subjects
           coefficient: Number(row.coefficient), hoursPerWeek: row.hoursPerWeek === null ? null : Number(row.hoursPerWeek),
         }))
       }
-    })
+    }, 'Matières copiées')
     setCopyFromId('')
     refresh()
   }
 
   return (
     <div className="space-y-8">
-      <div className="flex items-baseline justify-between">
-        <button className={linkButtonClass} onClick={onBack}>← Classes</button>
-        <h2 className="text-base font-semibold">{classroom.name}</h2>
+      <div className="flex items-center justify-between gap-4 border-b border-[var(--border)] pb-3">
+        <button className={`${linkButtonClass} inline-flex items-center gap-1`} onClick={onBack}>
+          <Icon name="chevronLeft" size={14} />
+          Classes
+        </button>
+        <h2 className="flex items-center gap-2 text-base font-semibold">
+          {classroom.name}
+          <Badge tone="accent">{classroom._count.enrollments} élève{classroom._count.enrollments > 1 ? 's' : ''}</Badge>
+        </h2>
       </div>
       <FormError message={writer.error} />
 
@@ -87,12 +95,17 @@ export function ClassroomDetail({ api, classroom, classrooms, teachers, subjects
             {teachers.map((t) => <option key={t.id} value={t.id}>{describeTeacher(t)}</option>)}
           </select>
         </Field>
-        {teachers.length === 0 && <p className="text-xs text-[var(--muted)]">Aucun enseignant : créez-les dans l’onglet Enseignants.</p>}
+        {teachers.length === 0 && <p className="text-xs text-[var(--muted)]">Aucun enseignant : créez-les dans l’écran Enseignants.</p>}
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-sm font-medium">Matières de la classe</h3>
-        {rows.length === 0 && <p className="text-sm text-[var(--muted)]">Aucune matière pour cette classe.</p>}
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          Matières de la classe {rows.length > 0 && <Badge>{rows.length}</Badge>}
+        </h3>
+        {rows.length === 0 && classSubjects.loading && <LoadingList rows={3} />}
+        {rows.length === 0 && !classSubjects.loading && (
+          <EmptyState icon="book" title="Aucune matière pour cette classe" hint="Ajoutez-les une à une ci-dessous, ou copiez celles d’une autre classe." />
+        )}
         {rows.length > 0 && (
           <table className="w-full text-sm">
             <thead className="text-left text-[var(--muted)]">
@@ -118,7 +131,7 @@ export function ClassroomDetail({ api, classroom, classrooms, teachers, subjects
         )}
 
         {subjects.length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">Aucune matière dans l’école : ajoutez-les dans l’onglet Matières et salles.</p>
+          <p className="text-sm text-[var(--muted)]">Aucune matière dans l’école : ajoutez-les dans l’écran Matières et salles.</p>
         ) : available.length > 0 && (
           <form onSubmit={add} className="flex flex-wrap items-end gap-4 pt-2">
             <Field label="Matière">
@@ -139,7 +152,10 @@ export function ClassroomDetail({ api, classroom, classrooms, teachers, subjects
             <Field label="Heures / semaine">
               <input className={inputClass} type="number" step="0.5" min="0.5" value={form.hoursPerWeek} onChange={(e) => setForm({ ...form, hoursPerWeek: e.target.value })} />
             </Field>
-            <button className={buttonClass} disabled={writer.busy}>Ajouter</button>
+            <button className={buttonClass} disabled={writer.busy}>
+              <Icon name="plus" />
+              Ajouter
+            </button>
           </form>
         )}
 
@@ -151,7 +167,10 @@ export function ClassroomDetail({ api, classroom, classrooms, teachers, subjects
                 {classrooms.filter((c) => c.id !== classroom.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </Field>
-            <button className={buttonClass} disabled={writer.busy || !copyFromId} onClick={copyFrom}>Copier</button>
+            <button className={secondaryButtonClass} disabled={writer.busy || !copyFromId} onClick={copyFrom}>
+              <Icon name="copy" />
+              Copier
+            </button>
           </div>
         )}
       </section>

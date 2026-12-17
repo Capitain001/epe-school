@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NetworkError } from '@epe/rpc'
 import { hasData } from '@epe/types'
+import { toast } from '@epe/client/ui'
 
 /** Données `{ data }` d'un retour d'action (hors branche `{ error }`). */
 export type DataOf<F extends (...args: never[]) => Promise<unknown>> = Extract<Awaited<ReturnType<F>>, { data: unknown }>['data']
@@ -52,17 +53,18 @@ export function expectData<R>(result: R): Extract<R, { data: unknown }>['data'] 
 /**
  * Exécute des écritures : suit « en cours » et l'erreur à afficher. `run` rend true si tout a été accepté.
  * Un enchaînement où une écriture dépend de la précédente (créer un cycle puis ses niveaux) passe par
- * `expectData`, qui arrête le flux au premier refus.
+ * `expectData`, qui arrête le flux au premier refus. `successMessage` : notification brève après un succès.
  */
 export function useActionRunner() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  async function run(flow: () => Promise<unknown>): Promise<boolean> {
+  async function run(flow: () => Promise<unknown>, successMessage?: string): Promise<boolean> {
     setBusy(true)
     setError(null)
     try {
       await flow()
+      if (successMessage) toast(successMessage)
       return true
     } catch (e) {
       setError(e instanceof ActionRefused ? e.message : failureMessage(e))

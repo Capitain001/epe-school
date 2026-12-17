@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { hubUrlOf, inTauri, useDiscoveredHubs } from '../discovery.ts'
 import { normalizeHubUrl } from '../session.ts'
-import { buttonClass, Field, FormError, inputClass, linkButtonClass, Page } from '../ui.tsx'
+import { AuthPage, Banner, buttonClass, Field, FormError, Icon, inputClass, linkButtonClass, secondaryButtonClass, Spinner } from '../ui.tsx'
 
 export function HubScreen({
   initial,
@@ -44,35 +44,47 @@ export function HubScreen({
   }
 
   return (
-    <Page title="Serveur de l’école">
-      <div className="max-w-md space-y-8">
-        {inTauri && (
+    <AuthPage title="Serveur de l’école" subtitle="Choisissez le serveur auquel cet appareil se connecte.">
+      <div className="space-y-8">
+        {inTauri && onStartLocalHub && (
           <section className="space-y-2">
-            <h2 className="text-sm text-[var(--muted)]">Sur le réseau</h2>
-            {hubs.length === 0 && !discoveryError && <p className="text-sm text-[var(--muted)]">Recherche…</p>}
-            {discoveryError && <p className="text-sm text-[var(--muted)]">{discoveryError}</p>}
-            <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
-              {hubs.map((hub) => (
-                <li key={hub.hub} className="flex items-center justify-between py-2.5 text-sm">
-                  <span>
-                    {hub.name}
-                    <span className="ml-2 text-[var(--muted)]">{hub.host}</span>
-                  </span>
-                  <button className={linkButtonClass} onClick={() => onSelect(hubUrlOf(hub))}>
-                    Choisir
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <button className={`${buttonClass} w-full`} onClick={startHere} disabled={starting}>
+              {starting ? <Spinner size={14} /> : <Icon name="server" />}
+              {starting ? 'Démarrage…' : 'Démarrer le serveur ici'}
+            </button>
+            <p className="text-xs text-[var(--muted)]">L’école se gère depuis cet appareil ; les autres s’y connectent par le réseau local.</p>
           </section>
         )}
 
-        {inTauri && onStartLocalHub && (
+        {inTauri && (
           <section className="space-y-2">
-            <h2 className="text-sm text-[var(--muted)]">Cet appareil</h2>
-            <button className={buttonClass} onClick={startHere} disabled={starting}>
-              {starting ? 'Démarrage…' : 'Démarrer le serveur ici'}
-            </button>
+            <h2 className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
+              Sur le réseau
+              {hubs.length === 0 && !discoveryError && <Spinner size={12} />}
+            </h2>
+            {hubs.length === 0 && !discoveryError && <p className="text-sm text-[var(--muted)]">Recherche d’un serveur…</p>}
+            {discoveryError && <Banner tone="warning">{discoveryError}</Banner>}
+            {hubs.length > 0 && (
+              <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+                {hubs.map((hub) => (
+                  <li key={hub.hub}>
+                    <button
+                      className="flex w-full items-center gap-3 py-2.5 text-left text-sm transition hover:bg-[var(--surface)]"
+                      onClick={() => onSelect(hubUrlOf(hub))}
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xs bg-[var(--success-soft)] text-[var(--success)]">
+                        <Icon name="wifi" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{hub.name}</span>
+                        <span className="block text-xs text-[var(--muted)]">{hub.host}</span>
+                      </span>
+                      <Icon name="chevronRight" className="text-[var(--muted)]" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         )}
 
@@ -82,7 +94,7 @@ export function HubScreen({
               <Field label="Adresse du serveur">
                 <input className={inputClass} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="192.168.1.10:3210" autoFocus />
               </Field>
-              <button className={buttonClass} type="submit">
+              <button className={secondaryButtonClass} type="submit">
                 Continuer
               </button>
             </form>
@@ -95,6 +107,6 @@ export function HubScreen({
 
         <FormError message={error} />
       </div>
-    </Page>
+    </AuthPage>
   )
 }

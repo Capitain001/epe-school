@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { buttonClass, dangerLinkClass, Field, FormError, inputClass, linkButtonClass } from '@epe/client/ui'
+import { Badge, buttonClass, dangerLinkClass, EmptyState, Field, FormError, inputClass, linkButtonClass, secondaryButtonClass } from '@epe/client/ui'
+import { LoadingList, OfflineNotice } from '../components/states'
 import type { createApi } from '../lib/api'
 import { formatIsoDate, splitYearIntoPeriods, suggestAcademicYearDates, type PeriodKind } from '../lib/academicCalendar'
 import { dataOf, expectData, useActionRunner, useApiData } from '../lib/useApiData'
@@ -23,11 +24,11 @@ export function YearScreen({ api }: { api: Api }) {
 
   async function createYear(event: FormEvent) {
     event.preventDefault()
-    if (await writer.run(async () => expectData(await api.createAcademicYearAction(form)))) reloadAll()
+    if (await writer.run(async () => expectData(await api.createAcademicYearAction(form)), 'Année scolaire créée')) reloadAll()
   }
 
   async function makeCurrent(academicYearId: string) {
-    if (await writer.run(async () => expectData(await api.setCurrentAcademicYearAction({ academicYearId })))) reloadAll()
+    if (await writer.run(async () => expectData(await api.setCurrentAcademicYearAction({ academicYearId })), 'Année définie en cours')) reloadAll()
   }
 
   async function createPeriods(kind: PeriodKind) {
@@ -35,22 +36,23 @@ export function YearScreen({ api }: { api: Api }) {
     const periods = splitYearIntoPeriods(current.startDate, current.endDate, kind)
     await writer.run(async () => {
       for (const period of periods) expectData(await api.createTermAction({ academicYearId: current.id, ...period }))
-    })
+    }, 'Périodes créées')
     terms.reload()
   }
 
   async function removeTerm(termId: string) {
-    if (await writer.run(async () => expectData(await api.deleteTermAction({ termId })))) terms.reload()
+    if (await writer.run(async () => expectData(await api.deleteTermAction({ termId })), 'Période supprimée')) terms.reload()
   }
 
   return (
     <div className="space-y-8">
       <FormError message={writer.error} />
-      {years.offline && <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>}
+      {years.offline && <OfflineNotice onRetry={years.reload} />}
 
       <section className="space-y-3">
-        <h2 className="text-sm font-medium">Années scolaires</h2>
-        {rows && rows.length === 0 && <p className="text-sm text-[var(--muted)]">Aucune année scolaire. Créez la première ci-dessous.</p>}
+        <h2 className="text-sm font-semibold">Années scolaires</h2>
+        {!rows && years.loading && <LoadingList rows={2} />}
+        {rows && rows.length === 0 && <EmptyState icon="calendar" title="Aucune année scolaire" hint="Créez la première avec les dates ci-dessous." />}
         {rows && rows.length > 0 && (
           <table className="w-full text-sm">
             <tbody>
@@ -60,7 +62,7 @@ export function YearScreen({ api }: { api: Api }) {
                   <td className="text-[var(--muted)]">{formatIsoDate(year.startDate)} – {formatIsoDate(year.endDate)}</td>
                   <td className="text-right">
                     {year.isCurrent ? (
-                      <span className="font-medium">En cours</span>
+                      <Badge tone="success">En cours</Badge>
                     ) : (
                       <button className={linkButtonClass} disabled={writer.busy} onClick={() => makeCurrent(year.id)}>
                         Définir en cours
@@ -85,13 +87,13 @@ export function YearScreen({ api }: { api: Api }) {
 
       {current && (
         <section className="space-y-3">
-          <h2 className="text-sm font-medium">Périodes de {current.name}</h2>
+          <h2 className="text-sm font-semibold">Périodes de {current.name}</h2>
           {termRows.length === 0 ? (
             <div className="space-y-3">
               <p className="text-sm text-[var(--muted)]">Aucune période. Découpez l’année en un clic :</p>
               <div className="flex gap-3">
                 <button className={buttonClass} disabled={writer.busy} onClick={() => createPeriods('TRIMESTER')}>3 trimestres</button>
-                <button className={buttonClass} disabled={writer.busy} onClick={() => createPeriods('SEMESTER')}>2 semestres</button>
+                <button className={secondaryButtonClass} disabled={writer.busy} onClick={() => createPeriods('SEMESTER')}>2 semestres</button>
               </div>
             </div>
           ) : (

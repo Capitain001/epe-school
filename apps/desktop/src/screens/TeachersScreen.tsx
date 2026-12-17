@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { hasData } from '@epe/types'
-import { buttonClass, dangerLinkClass, Field, FormError, inputClass, linkButtonClass } from '@epe/client/ui'
+import { Avatar, Badge, Banner, ConfirmDialog, EmptyState, Field, FormError, Icon, SearchInput, Spinner, buttonClass, inputClass, linkButtonClass, secondaryButtonClass, toast } from '@epe/client/ui'
+import { LoadingList, OfflineNotice } from '../components/states'
+import { matchesQuery } from '@epe/client/search'
 import type { createApi } from '../lib/api'
 import { failureMessage, useApiData } from '../lib/useApiData'
 
@@ -18,6 +20,8 @@ export function TeachersScreen({ api }: { api: Api }) {
   const [created, setCreated] = useState<{ name: string; email: string; password: string | null } | null>(null)
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [filter, setFilter] = useState('')
+  const [removing, setRemoving] = useState(false)
 
   const set = (key: keyof typeof emptyForm) => (event: { target: { value: string } }) =>
     setForm((current) => ({ ...current, [key]: event.target.value }))
@@ -40,6 +44,7 @@ export function TeachersScreen({ api }: { api: Api }) {
           password: res.data.temporaryPassword,
         })
         setForm(emptyForm)
+        toast('Enseignant ajouté')
         teachers.reload()
       } else setError(res.error)
     } catch (e) {
@@ -51,13 +56,17 @@ export function TeachersScreen({ api }: { api: Api }) {
 
   async function remove(teacherId: string) {
     setError(null)
+    setRemoving(true)
     try {
       const res = await api.removeTeacherAction({ teacherId })
-      if (hasData(res)) teachers.reload()
-      else setError(res.error)
+      if (hasData(res)) {
+        toast('Enseignant retiré')
+        teachers.reload()
+      } else setError(res.error)
     } catch (e) {
       setError(failureMessage(e))
     } finally {
+      setRemoving(false)
       setConfirmId(null)
     }
   }
@@ -66,6 +75,7 @@ export function TeachersScreen({ api }: { api: Api }) {
     try {
       await navigator.clipboard.writeText(password)
       setCopied(true)
+      toast('Mot de passe copié')
     } catch {
       setCopied(false)
     }
@@ -114,36 +124,51 @@ export function TeachersScreen({ api }: { api: Api }) {
         )}
         <FormError message={error} />
         <button className={buttonClass} disabled={busy}>
+          {busy ? <Spinner size={14} /> : <Icon name="plus" />}
           Ajouter l’enseignant
         </button>
       </form>
 
       {created && (
-        <div className="space-y-1 border-l-2 border-[var(--foreground)] pl-4 text-sm">
-          {created.password ? (
-            <>
+        <Banner tone="success" action={created.password ? (
+          <button type="button" className={secondaryButtonClass} onClick={() => copyPassword(created.password!)}>
+            <Icon name={copied ? 'check' : 'copy'} />
+            {copied ? 'Copié' : 'Copier'}
+          </button>
+        ) : undefined}>
+          <div className="space-y-1">
+            {created.password ? (
+              <>
+                <p>
+                  <span className="font-medium">{created.name}</span> ({created.email}) peut se connecter avec ce mot de passe provisoire :
+                </p>
+                <p className="select-all font-mono text-base tracking-wide">{created.password}</p>
+                <p className="text-[var(--muted)]">Il ne sera plus affiché : transmettez-le maintenant.</p>
+              </>
+            ) : (
               <p>
-                {created.name} ({created.email}) peut se connecter avec ce mot de passe provisoire :
+                <span className="font-medium">{created.name}</span> ({created.email}) peut se connecter avec le mot de passe que vous avez défini.
               </p>
-              <p className="font-mono text-base">{created.password}</p>
-              <p className="text-[var(--muted)]">Il ne sera plus affiché : transmettez-le maintenant.</p>
-              <button type="button" className={linkButtonClass} onClick={() => copyPassword(created.password!)}>
-                {copied ? 'Copié' : 'Copier'}
-              </button>
-            </>
-          ) : (
-            <p>
-              {created.name} ({created.email}) peut se connecter avec le mot de passe que vous avez défini.
-            </p>
-          )}
-          <p className="text-[var(--muted)]">Il devra en choisir un nouveau à sa première connexion.</p>
-        </div>
+            )}
+            <p className="text-[var(--muted)]">Il devra en choisir un nouveau à sa première connexion.</p>
+          </div>
+        </Banner>
       )}
 
-      {teachers.offline && <p className="text-sm text-[var(--muted)]">Serveur injoignable.</p>}
+      {teachers.offline && <OfflineNotice onRetry={teachers.reload} />}
       {teachers.result && 'error' in teachers.result && <FormError message={teachers.result.error ?? null} />}
-      {rows && rows.length === 0 && <p className="text-sm text-[var(--muted)]">Aucun enseignant.</p>}
+      {!rows && teachers.loading && <LoadingList rows={4} />}
+      {rows && rows.length === 0 && (
+        <EmptyState icon="users" title="Aucun enseignant" hint="Ajoutez le premier avec le formulaire ci-dessus : il recevra un compte de connexion." />
+      )}
       {rows && rows.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              Enseignants <Badge>{rows.length}</Badge>
+            </h2>
+            {rows.length > 5 && <SearchInput value={filter} onChange={setFilter} placeholder="Rechercher un enseignant" />}
+          </div>
         <table className="w-full text-sm">
           <thead className="text-left text-[var(--muted)]">
             <tr>
@@ -153,32 +178,43 @@ export function TeachersScreen({ api }: { api: Api }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((teacher) => (
-              <tr key={teacher.id} className="border-t border-[var(--border)]">
-                <td className="py-2">
-                  {teacher.user.lastName} {teacher.user.firstName}
-                </td>
-                <td>{teacher.user.email}</td>
-                <td className="text-right">
-                  {confirmId === teacher.id ? (
-                    <span className="space-x-3">
-                      <button className={dangerLinkClass} onClick={() => remove(teacher.id)}>
-                        Confirmer
-                      </button>
-                      <button className={linkButtonClass} onClick={() => setConfirmId(null)}>
-                        Annuler
-                      </button>
+            {rows
+              .filter((teacher) => matchesQuery(filter, teacher.user.firstName, teacher.user.lastName, teacher.user.email))
+              .map((teacher) => (
+                <tr key={teacher.id} className="border-t border-[var(--border)]">
+                  <td className="py-2">
+                    <span className="flex items-center gap-3">
+                      <Avatar name={`${teacher.user.firstName} ${teacher.user.lastName}`} />
+                      <span className="font-medium">
+                        {teacher.user.lastName} {teacher.user.firstName}
+                      </span>
                     </span>
-                  ) : (
+                  </td>
+                  <td className="text-[var(--muted)]">{teacher.user.email}</td>
+                  <td className="text-right">
                     <button className={linkButtonClass} onClick={() => setConfirmId(teacher.id)}>
                       Retirer
                     </button>
-                  )}
-                </td>
-              </tr>
-            ))}
+                  </td>
+                </tr>
+              ))}
           </tbody>
         </table>
+        {rows.every((teacher) => !matchesQuery(filter, teacher.user.firstName, teacher.user.lastName, teacher.user.email)) && (
+          <p className="py-4 text-center text-sm text-[var(--muted)]">Aucun enseignant ne correspond à « {filter} ».</p>
+        )}
+        </section>
+      )}
+
+      {confirmId && (
+        <ConfirmDialog
+          title="Retirer cet enseignant ?"
+          message="Son accès à l’école est coupé. Impossible tant qu’il a des créneaux dans l’emploi du temps."
+          confirmLabel="Retirer"
+          busy={removing}
+          onConfirm={() => remove(confirmId)}
+          onCancel={() => setConfirmId(null)}
+        />
       )}
     </div>
   )
