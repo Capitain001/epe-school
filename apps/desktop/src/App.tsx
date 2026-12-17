@@ -12,6 +12,8 @@ import { YearScreen } from './screens/YearScreen'
 import { SubjectsScreen } from './screens/SubjectsScreen'
 import { ClassroomsScreen } from './screens/ClassroomsScreen'
 import { AccessScreen } from './screens/AccessScreen'
+import { StudentsScreen } from './screens/StudentsScreen'
+import { SettingsScreen } from './screens/SettingsScreen'
 import { TeachersScreen } from './screens/TeachersScreen'
 import { TimetableScreen } from './screens/TimetableScreen'
 
@@ -124,9 +126,11 @@ export function App() {
         {view === 'year' && <YearScreen api={api} />}
         {view === 'classrooms' && <ClassroomsScreen api={api} onNavigate={setView} />}
         {view === 'subjects' && <SubjectsScreen api={api} />}
-        {view === 'teachers' && <TeachersScreen api={api} />}
+        {view === 'students' && <StudentsScreen api={api} onNavigate={setView} />}
+      {view === 'teachers' && <TeachersScreen api={api} />}
         {view === 'timetable' && <TimetableScreen api={api} onNavigate={setView} />}
         {view === 'access' && <AccessScreen api={api} />}
+      {view === 'settings' && <SettingsScreen />}
       </Shell>
       <Toaster />
     </>

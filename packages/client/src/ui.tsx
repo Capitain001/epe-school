@@ -54,6 +54,11 @@ const ICONS = {
   refresh: 'M21 12a9 9 0 1 1-3-6.7M21 4v5h-5',
   panel: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16',
   circle: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',
+  sliders: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+  graduation: 'M22 10 12 5 2 10l10 5zM6 12v5c3 2 9 2 12 0v-5M22 10v6',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
+  monitor: 'M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 21h8M12 17v4',
   server: 'M5 3h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM5 13h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zM7 7h.01M7 17h.01',
 } as const
 
@@ -394,6 +399,45 @@ export function Toaster() {
           </button>
         </div>
       ))}
+    </div>
+  )
+}
+
+/* ───────────────────────── Panneau latéral ───────────────────────── */
+
+/** Panneau à droite pour consulter ou modifier une fiche sans quitter la liste. Échap ou clic à côté = fermer. */
+export function Drawer({
+  title,
+  subtitle,
+  children,
+  onClose,
+}: {
+  title: string
+  subtitle?: ReactNode
+  children: ReactNode
+  onClose: () => void
+}) {
+  const titleId = useId()
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div className="fixed inset-0 z-30 flex justify-end bg-[var(--overlay)]" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <aside role="dialog" aria-modal="true" aria-labelledby={titleId} className="epe-slide-in flex h-full w-full max-w-md flex-col bg-[var(--background)] shadow-[var(--shadow-pop)]">
+        <header className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-6 py-4">
+          <div className="min-w-0">
+            <h2 id={titleId} className="truncate text-base font-semibold">{title}</h2>
+            {subtitle && <p className="text-sm text-[var(--muted)]">{subtitle}</p>}
+          </div>
+          <button className="rounded-xs p-1 text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]" onClick={onClose} aria-label="Fermer">
+            <Icon name="x" />
+          </button>
+        </header>
+        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+      </aside>
     </div>
   )
 }

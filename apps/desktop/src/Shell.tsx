@@ -20,9 +20,11 @@ export const VIEWS = [
   { id: 'year', label: 'Année', group: 'Structure', icon: 'calendar', hint: 'Années scolaires et leurs périodes.', width: 'max-w-3xl', keywords: 'année scolaire trimestre semestre période' },
   { id: 'classrooms', label: 'Classes', group: 'Structure', icon: 'classes', hint: 'Niveaux, classes, matières et enseignants par classe.', width: 'max-w-4xl', keywords: 'niveau cycle classe coefficient' },
   { id: 'subjects', label: 'Matières et salles', group: 'Structure', icon: 'book', hint: 'Les matières enseignées et les salles disponibles.', width: 'max-w-3xl', keywords: 'matière salle discipline' },
+  { id: 'students', label: 'Élèves', group: 'Personnes', icon: 'graduation', hint: 'Dossiers des élèves et leur classe de l’année.', width: 'max-w-5xl', keywords: 'élève matricule inscription affectation classe admission' },
   { id: 'teachers', label: 'Enseignants', group: 'Personnes', icon: 'users', hint: 'Comptes et fiches des enseignants.', width: 'max-w-4xl', keywords: 'professeur compte mot de passe' },
   { id: 'timetable', label: 'Emploi du temps', group: 'Planning', icon: 'clock', hint: 'Créneaux par classe, enseignant et salle.', width: 'max-w-5xl', keywords: 'horaire créneau séance planning' },
   { id: 'access', label: 'Accès', group: 'Administration', icon: 'shield', hint: 'Comptes, connexions récentes, blocages.', width: 'max-w-5xl', keywords: 'sécurité session appareil bloquer connexion' },
+  { id: 'settings', label: 'Paramètres', group: 'Administration', icon: 'sliders', hint: 'Préférences de l’application sur cet appareil.', width: 'max-w-3xl', keywords: 'réglages thème sombre clair apparence préférences configuration' },
 ] as const satisfies readonly ViewDef[]
 
 export type ViewId = (typeof VIEWS)[number]['id']
@@ -105,7 +107,7 @@ export function Shell({
     setTimeout(() => setReloading(false), 600)
   }
 
-  // Raccourcis : Ctrl/⌘+K (palette), Alt+1…7 (écrans), Ctrl/⌘+B (barre latérale)
+  // Raccourcis : Ctrl/⌘+K (palette), Alt+1…9 (écrans), Ctrl/⌘+B (barre latérale)
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const mod = event.ctrlKey || event.metaKey
