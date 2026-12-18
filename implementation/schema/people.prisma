@@ -9,9 +9,11 @@
 // avec un historique ne se supprime pas en dur, elle se désactive (User.deletedAt).
 
 model Teacher {
-  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String    @db.Uuid
-  schoolId  String    @db.Uuid
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String          @db.Uuid
+  schoolId       String          @db.Uuid
+  hireDate       DateTime?       @db.Date
+  employmentType EmploymentType? // null = non renseigné (pas de défaut inventé)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
@@ -24,6 +26,9 @@ model Teacher {
   classSubjects    ClassSubject[] // affectations classe × matière
   timetableSlots   TimetableSlot[]
   mainOfClassrooms Classroom[]      @relation("ClassroomMainTeacher")
+  appreciations    SubjectAppreciation[]
+  slotExceptions   SlotException[] // remplacements assurés
+  lessonLogs       LessonLog[]
 
   @@unique([userId, schoolId])
   @@index([schoolId])
@@ -70,6 +75,8 @@ model Student {
   info        StudentInfo? // informations complémentaires (provenance, médical), absente si rien n'est déclaré
   guardians   GuardianStudent[]
   enrollments Enrollment[]
+  exits       StudentExit[]
+  applicants  Applicant[] // dossier(s) de candidature à l'origine de cet élève
 
   @@unique([schoolId, matricule])
   @@unique([userId, schoolId])
@@ -92,10 +99,15 @@ model StudentInfo {
   previousLevel      String? // dernier niveau suivi, dans le système de l'école de provenance
   previousAverage    Decimal? @db.Decimal(4, 2) // dernière moyenne, sur l'échelle de l'école de provenance
   medicalInfo        Json? // infos médicales basiques (allergies, groupe sanguin…)
+  // Identifiant national / numéro d'examen. Déclaré à l'admission, rare : il vit
+  // ici et non sur Student (noyau). NULL = non renseigné ; unique par école sinon
+  // (les NULL ne se heurtent pas en Postgres).
+  nationalId         String?
 
   school  School  @relation(fields: [schoolId], references: [id])
   student Student @relation(fields: [studentId, schoolId], references: [id, schoolId])
 
+  @@unique([schoolId, nationalId])
   @@unique([studentId, schoolId])
   @@index([schoolId, studentId]) // école d'abord : filtre tenant, puis élève
   @@schema("public")
@@ -122,6 +134,11 @@ model GuardianStudent {
   studentId    String               @db.Uuid
   relationship GuardianRelationship
   isPrimary    Boolean              @default(false) // contact principal
+  // Trois droits distincts, volontairement séparés : le payeur n'est pas
+  // forcément celui qui peut récupérer l'enfant, ni celui qui a la garde légale.
+  isFinancialResponsible Boolean    @default(false) // destinataire des relances de paiement
+  canPickUp              Boolean    @default(true) // autorisé à récupérer l'élève à la sortie
+  hasLegalCustody        Boolean    @default(true) // garde légale (décisions, accès au dossier)
   createdAt    DateTime             @default(now())
 
   guardian Guardian @relation(fields: [guardianId], references: [id], onDelete: Cascade)
@@ -157,11 +174,24 @@ model Enrollment {
   attendances Attendance[]
   grades      Grade[]
   fees        StudentFee[]
+  appreciations       SubjectAppreciation[]
+  councilDecisions    CouncilDecision[]
+  reportCards         ReportCard[]
+  justifications      AbsenceJustification[]
+  disciplineIncidents DisciplineIncident[]
 
   @@unique([studentId, classroomId])
   @@index([classroomId, status])
   @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
   @@index([schoolId, status])
+  @@schema("public")
+}
+
+enum EmploymentType {
+  PERMANENT
+  CONTRACT
+  VACATAIRE // payé à l'heure
+
   @@schema("public")
 }
 

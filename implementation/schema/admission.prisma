@@ -1,0 +1,76 @@
+// ─── Admissions, réinscription, sorties ──────────────────────────────────────
+// Candidat = dossier AVANT l'élève. À l'admission, UNE transaction crée
+// User + Student (matricule) + Enrollment (+ StudentFee) et renseigne
+// Applicant.studentId (traçabilité). Réinscription d'un élève existant : pas de
+// candidat, nouvelle Enrollment sur l'année suivante (voir Enrollment).
+
+model Applicant {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId       String          @db.Uuid
+  academicYearId String          @db.Uuid
+  gradeLevelId   String          @db.Uuid // niveau demandé
+  firstName      String
+  lastName       String
+  sex            Sex?
+  dateOfBirth    DateTime?       @db.Date
+  guardianName   String?
+  guardianPhone  String?
+  status         ApplicantStatus @default(APPLIED)
+  decidedAt      DateTime?
+  decisionNote   String?
+  studentId      String?         @unique @db.Uuid // renseigné à l'admission ; un candidat → au plus un élève
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  school       School       @relation(fields: [schoolId], references: [id])
+  academicYear AcademicYear @relation(fields: [academicYearId, schoolId], references: [id, schoolId])
+  gradeLevel   GradeLevel   @relation(fields: [gradeLevelId, schoolId], references: [id, schoolId])
+  student      Student?     @relation(fields: [studentId, schoolId], references: [id, schoolId], onDelete: Restrict)
+
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@index([schoolId, academicYearId, status])
+  @@schema("public")
+}
+
+enum ApplicantStatus {
+  APPLIED
+  WAITLISTED
+  ADMITTED
+  REJECTED
+  WITHDRAWN
+
+  @@schema("public")
+}
+
+// Sortie d'un élève : transfert, abandon, fin de cycle, exclusion — source des
+// certificats de scolarité / de radiation. Une ligne par sortie ; le service
+// pose en même temps Enrollment.status et Student.status (même transaction).
+model StudentExit {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId          String            @db.Uuid
+  studentId         String            @db.Uuid
+  reason            StudentExitReason
+  exitDate          DateTime          @db.Date
+  destinationSchool String? // texte libre : l'école d'accueil n'est pas sur la plateforme
+  note              String?
+  recordedById      String            @db.Uuid
+  createdAt         DateTime          @default(now())
+
+  school     School  @relation(fields: [schoolId], references: [id])
+  student    Student @relation(fields: [studentId, schoolId], references: [id, schoolId])
+  recordedBy User    @relation("StudentExitRecorder", fields: [recordedById], references: [id])
+
+  @@index([schoolId, exitDate])
+  @@index([studentId])
+  @@schema("public")
+}
+
+enum StudentExitReason {
+  TRANSFER
+  WITHDRAWAL
+  GRADUATION
+  EXCLUSION
+  OTHER
+
+  @@schema("public")
+}

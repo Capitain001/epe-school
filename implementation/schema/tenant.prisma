@@ -122,6 +122,31 @@ model School {
   notes             Note[]
   shares            Share[]
 
+  // ── Phase 3 ──
+  timePeriods            TimePeriod[]
+  absenceJustifications  AbsenceJustification[]
+  slotExceptions         SlotException[]
+  lessonLogs             LessonLog[]
+  applicants             Applicant[]
+  studentExits           StudentExit[]
+  feeInstallments        FeeInstallment[]
+  paymentAllocations     PaymentAllocation[]
+  discountPolicies       DiscountPolicy[]
+  paymentTransactions    PaymentTransaction[]
+  gradingScales          GradingScale[]
+  subjectAppreciations   SubjectAppreciation[]
+  classCouncils          ClassCouncil[]
+  councilDecisions       CouncilDecision[]
+  reportCards            ReportCard[]
+  importBatches          ImportBatch[]
+  importRows             ImportRow[]
+  numberRanges           NumberRange[]
+  syncReceipts           SyncReceipt[]
+  disciplineIncidents    DisciplineIncident[]
+  disciplineSanctions    DisciplineSanction[]
+  announcements          Announcement[]
+  announcementDeliveries AnnouncementDelivery[]
+
   @@unique([organizationId, name])
   @@index([organizationId])
   @@schema("public")
@@ -201,6 +226,15 @@ model User {
   devices                   UserDevice[]
   userSessions              UserSession[]
   notes                     Note[]
+
+  // ── Phase 3 ──
+  studentExitsRecorded      StudentExit[]          @relation("StudentExitRecorder")
+  justificationsSubmitted   AbsenceJustification[] @relation("JustificationSubmitter")
+  justificationsReviewed    AbsenceJustification[] @relation("JustificationReviewer")
+  importBatches             ImportBatch[]          @relation("ImportCreator")
+  incidentsReported         DisciplineIncident[]   @relation("IncidentReporter")
+  announcementsAuthored     Announcement[]         @relation("AnnouncementAuthor")
+  announcementDeliveries    AnnouncementDelivery[] @relation("AnnouncementRecipient")
 
   @@schema("public")
 }
@@ -340,6 +374,14 @@ enum PermissionResource {
   APPROVAL
   SETTINGS
   FUNCTION
+  // ── Phase 3 ──
+  APPLICANT // admissions, sorties d'élèves
+  DISCIPLINE // incidents et sanctions (jamais couvert par le seul socle de propriété)
+  REPORT_CARD // génération, publication et révocation des bulletins
+  CLASS_COUNCIL // conseil de classe (décisions, clôture)
+  IMPORT // imports Excel/CSV (dry-run, application)
+  ANNOUNCEMENT // annonces et circulaires
+  DISCOUNT // politiques de remise
 
   @@schema("public")
 }
@@ -503,6 +545,10 @@ enum Resource {
   PAYMENT
   ATTENDANCE
   EVENT
+  // ── Phase 3 ──
+  ATTENDANCE_JUSTIFICATION
+  DISCIPLINE_INCIDENT
+  APPLICANT
 
   @@schema("public")
 }

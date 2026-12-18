@@ -30,15 +30,15 @@ type ViewDef = {
 }
 
 export const VIEWS = [
-  { id: 'home', to: PATHS.home, label: 'Accueil', group: 'Pilotage', icon: 'home', hint: 'Où en est la mise en place de l’école.', width: 'max-w-4xl', keywords: 'tableau de bord étapes démarrer' },
-  { id: 'year', to: PATHS.year, label: 'Année', group: 'Structure', icon: 'calendar', hint: 'Années scolaires et leurs périodes.', width: 'max-w-3xl', keywords: 'année scolaire trimestre semestre période' },
-  { id: 'classrooms', to: PATHS.classrooms, label: 'Classes', group: 'Structure', icon: 'classes', hint: 'Niveaux, classes, matières et enseignants par classe.', width: 'max-w-4xl', keywords: 'niveau cycle classe coefficient' },
-  { id: 'subjects', to: PATHS.subjects, label: 'Matières et salles', group: 'Structure', icon: 'book', hint: 'Les matières enseignées et les salles disponibles.', width: 'max-w-3xl', keywords: 'matière salle discipline' },
-  { id: 'students', to: PATHS.students, label: 'Élèves', group: 'Personnes', icon: 'graduation', hint: 'Dossiers des élèves et leur classe de l’année.', width: 'max-w-5xl', keywords: 'élève matricule inscription affectation classe admission' },
-  { id: 'teachers', to: PATHS.teachers, label: 'Enseignants', group: 'Personnes', icon: 'users', hint: 'Comptes et fiches des enseignants.', width: 'max-w-4xl', keywords: 'professeur compte mot de passe' },
-  { id: 'timetable', to: PATHS.timetable, label: 'Emploi du temps', group: 'Planning', icon: 'clock', hint: 'Créneaux par classe, enseignant et salle.', width: 'max-w-5xl', keywords: 'horaire créneau séance planning' },
-  { id: 'access', to: PATHS.access, label: 'Accès', group: 'Administration', icon: 'shield', hint: 'Comptes, connexions récentes, blocages.', width: 'max-w-5xl', keywords: 'sécurité session appareil bloquer connexion' },
-  { id: 'settings', to: PATHS.settings, label: 'Paramètres', group: 'Administration', icon: 'sliders', hint: 'Préférences de l’application sur cet appareil.', width: 'max-w-3xl', keywords: 'réglages thème sombre clair apparence préférences configuration' },
+  { id: 'home', to: PATHS.home, label: 'Accueil', group: 'Pilotage', icon: 'home', hint: 'Où en est la mise en place de l’école.', width: 'max-w-none', keywords: 'tableau de bord étapes démarrer' },
+  { id: 'year', to: PATHS.year, label: 'Année', group: 'Structure', icon: 'calendar', hint: 'Années scolaires et leurs périodes.', width: 'max-w-5xl', keywords: 'année scolaire trimestre semestre période' },
+  { id: 'classrooms', to: PATHS.classrooms, label: 'Classes', group: 'Structure', icon: 'classes', hint: 'Niveaux, classes, matières et enseignants par classe.', width: 'max-w-none', keywords: 'niveau cycle classe coefficient' },
+  { id: 'subjects', to: PATHS.subjects, label: 'Matières et salles', group: 'Structure', icon: 'book', hint: 'Les matières enseignées et les salles disponibles.', width: 'max-w-5xl', keywords: 'matière salle discipline' },
+  { id: 'students', to: PATHS.students, label: 'Élèves', group: 'Personnes', icon: 'graduation', hint: 'Dossiers des élèves et leur classe de l’année.', width: 'max-w-none', keywords: 'élève matricule inscription affectation classe admission' },
+  { id: 'teachers', to: PATHS.teachers, label: 'Enseignants', group: 'Personnes', icon: 'users', hint: 'Comptes et fiches des enseignants.', width: 'max-w-none', keywords: 'professeur compte mot de passe' },
+  { id: 'timetable', to: PATHS.timetable, label: 'Emploi du temps', group: 'Planning', icon: 'clock', hint: 'Créneaux par classe, enseignant et salle.', width: 'max-w-none', keywords: 'horaire créneau séance planning' },
+  { id: 'access', to: PATHS.access, label: 'Accès', group: 'Administration', icon: 'shield', hint: 'Comptes, connexions récentes, blocages.', width: 'max-w-none', keywords: 'sécurité session appareil bloquer connexion' },
+  { id: 'settings', to: PATHS.settings, label: 'Paramètres', group: 'Administration', icon: 'sliders', hint: 'Préférences de l’application sur cet appareil.', width: 'max-w-5xl', keywords: 'réglages thème sombre clair apparence préférences configuration' },
 ] as const satisfies readonly ViewDef[]
 
 export type ViewId = (typeof VIEWS)[number]['id']

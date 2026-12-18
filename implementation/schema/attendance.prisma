@@ -1,11 +1,37 @@
 // ─── Emploi du temps & présences ─────────────────────────────────────────────
 // Modèle hebdomadaire : TimetableSlot = créneau récurrent (pas d'occurrences
 // générées en base). Le pointage référence (slot × date) directement.
-// Remplacement ponctuel = modification du créneau (audit-loggée) — un modèle
-// SlotException viendra si le besoin se confirme.
+// Remplacement ponctuel = SlotException (sans toucher au créneau récurrent).
+// Heures : le créneau pointe une TimePeriod (grille horaire de l'école), il ne
+// porte plus d'heures en clair.
 // Différence assumée vs version université : l'enseignant fait l'appel et
 // déclare le statut directement — pas de flow PENDING → validation.
 // Détection de conflits (enseignant/salle/classe) : applicative, pas en base.
+
+// Grille horaire de l'école : les périodes fixes de la journée (M1, M2,
+// Récréation, S1…). Un TimetableSlot référence une période au lieu de porter
+// startTime/endTime : changer l'heure d'une cloche = une ligne, pas N créneaux.
+// Une seule grille par école (pas de grille par cycle en v1 — voir PLAN.md, D1).
+model TimePeriod {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId  String   @db.Uuid
+  label     String // "M1", "Récréation", "S2"
+  order     Int
+  startTime String // "07:30"
+  endTime   String // "08:25"
+  isBreak   Boolean  @default(false) // récréation / pause : pas de cours possible
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school         School          @relation(fields: [schoolId], references: [id])
+  timetableSlots TimetableSlot[]
+  slotExceptions SlotException[]
+
+  @@unique([schoolId, order])
+  @@unique([schoolId, label])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
 
 model TimetableSlot {
   id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -14,9 +40,8 @@ model TimetableSlot {
   subjectId   String    @db.Uuid
   teacherId   String    @db.Uuid
   roomId      String?   @db.Uuid
+  periodId    String    @db.Uuid
   dayOfWeek   Int // 1 = lundi … 7 = dimanche
-  startTime   String // "07:30"
-  endTime     String // "08:25"
   isActive    Boolean   @default(true)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -27,8 +52,16 @@ model TimetableSlot {
   subject     Subject      @relation(fields: [subjectId, schoolId], references: [id, schoolId])
   teacher     Teacher      @relation(fields: [teacherId, schoolId], references: [id, schoolId])
   room        Room?        @relation(fields: [roomId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  period      TimePeriod   @relation(fields: [periodId, schoolId], references: [id, schoolId])
   attendances Attendance[]
+  exceptions  SlotException[]
+  lessonLogs  LessonLog[]
 
+  // Volontairement PAS unique : deux créneaux d'une même classe sur la même
+  // période sont légitimes (groupes LV2, options) et un créneau soft-deleted ne
+  // doit pas bloquer sa recréation. Conflits classe/enseignant/salle : applicatif.
+  @@index([classroomId, dayOfWeek, periodId])
+  @@index([periodId])
   @@index([classroomId, dayOfWeek])
   @@index([teacherId])
   @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
@@ -73,5 +106,105 @@ enum AttendanceStatus {
   LATE
   EXCUSED
 
+  @@schema("public")
+}
+
+// ─── Justification des absences (workflow) ───────────────────────────────────
+// Demande déposée par un parent, l'élève ou le secrétariat pour une plage de
+// dates. À l'approbation, les Attendance ABSENT/LATE de l'inscription comprises
+// dans [fromDate, toDate] passent à justified = true (même transaction).
+// Pièce jointe : Document polymorphique (Resource.ATTENDANCE_JUSTIFICATION).
+model AbsenceJustification {
+  id            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId      String              @db.Uuid
+  enrollmentId  String              @db.Uuid
+  fromDate      DateTime            @db.Date
+  toDate        DateTime            @db.Date
+  reason        String
+  status        JustificationStatus @default(PENDING)
+  submittedById String              @db.Uuid
+  reviewedById  String?             @db.Uuid
+  reviewedAt    DateTime?
+  reviewNote    String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  school      School     @relation(fields: [schoolId], references: [id])
+  enrollment  Enrollment @relation(fields: [enrollmentId, schoolId], references: [id, schoolId])
+  submittedBy User       @relation("JustificationSubmitter", fields: [submittedById], references: [id])
+  reviewedBy  User?      @relation("JustificationReviewer", fields: [reviewedById], references: [id])
+
+  @@index([schoolId, status])
+  @@index([enrollmentId, fromDate])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+enum JustificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+
+  @@schema("public")
+}
+
+// ─── Remplacements ponctuels (P2) ────────────────────────────────────────────
+// Une exception = (créneau × date). Le créneau récurrent n'est jamais modifié.
+//   CANCELED    : le cours n'a pas lieu ;
+//   SUBSTITUTED : un autre enseignant (substituteTeacherId) assure le cours ;
+//   MOVED       : le cours a lieu ailleurs (roomId) et/ou à une autre période (periodId).
+// Le pointage d'une séance exceptionnelle reste (slot × date) : l'appel est
+// fait par le remplaçant, la propriété enseignant se lit via l'exception.
+model SlotException {
+  id                  String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId            String            @db.Uuid
+  slotId              String            @db.Uuid
+  date                DateTime          @db.Date
+  kind                SlotExceptionKind
+  substituteTeacherId String?           @db.Uuid
+  roomId              String?           @db.Uuid
+  periodId            String?           @db.Uuid
+  reason              String?
+  createdAt           DateTime          @default(now())
+
+  school            School        @relation(fields: [schoolId], references: [id])
+  slot              TimetableSlot @relation(fields: [slotId, schoolId], references: [id, schoolId])
+  substituteTeacher Teacher?      @relation(fields: [substituteTeacherId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  room              Room?         @relation(fields: [roomId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  period            TimePeriod?   @relation(fields: [periodId, schoolId], references: [id, schoolId], onDelete: Restrict)
+
+  @@unique([slotId, date])
+  @@index([schoolId, date])
+  @@schema("public")
+}
+
+enum SlotExceptionKind {
+  CANCELED
+  SUBSTITUTED
+  MOVED
+
+  @@schema("public")
+}
+
+// ─── Cahier de textes (P2) ───────────────────────────────────────────────────
+// Contenu du cours + travail à faire, rattaché à (créneau × date).
+model LessonLog {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId  String    @db.Uuid
+  slotId    String    @db.Uuid
+  date      DateTime  @db.Date
+  content   String
+  homework  String?
+  dueDate   DateTime? @db.Date
+  authorId  String    @db.Uuid // Teacher.id (peut être le remplaçant)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  school School        @relation(fields: [schoolId], references: [id])
+  slot   TimetableSlot @relation(fields: [slotId, schoolId], references: [id, schoolId])
+  author Teacher       @relation(fields: [authorId, schoolId], references: [id, schoolId])
+
+  @@unique([slotId, date])
+  @@index([schoolId, date])
   @@schema("public")
 }

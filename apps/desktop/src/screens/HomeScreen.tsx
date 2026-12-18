@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Badge, buttonClass, Icon, Skeleton, type IconName, LoadingList, OfflineNotice } from '@epe/ui'
+import { Badge, buttonClass, Icon, linkButtonClass, Skeleton, type IconName, LoadingList, OfflineNotice } from '@epe/ui'
 import type { createApi } from '../lib/api'
 import { buildSetupSteps, countSetupGaps, findNextStep, type SetupCounts } from '../lib/schoolSetup'
 import { dataOf, useApiData } from '../lib/useApiData'
@@ -51,6 +52,7 @@ const FIGURES: { key: keyof SetupCounts; label: string; icon: IconName; view: Vi
 /** Accueil : avancement de la mise en place de l'école, chiffres clés, prochaine étape. */
 export function HomeScreen({ api }: { api: Api }) {
   const state = useApiData(() => loadCounts(api), [api])
+  const [stepsExpanded, setStepsExpanded] = useState(false)
   if (state.offline) return <OfflineNotice onRetry={state.reload} />
   if (!state.result) {
     return state.loading ? (
@@ -123,48 +125,65 @@ export function HomeScreen({ api }: { api: Api }) {
         ))}
       </section>
 
-      <section className="space-y-1">
-        <h2 className="pb-2 text-sm font-semibold">Étapes</h2>
-        <ol>
-          {steps.map((step, index) => {
-            const current = next?.id === step.id
-            return (
-              <li
-                key={step.id}
-                className={`flex items-center gap-4 border-t border-[var(--border)] py-3 ${current ? 'bg-[var(--accent-soft)]/50 -mx-3 px-3' : ''}`}
-              >
-                <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-xs text-xs font-medium ${
-                    step.done
-                      ? 'bg-[var(--success-soft)] text-[var(--success)]'
-                      : current
-                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                        : 'bg-[var(--surface-hover)] text-[var(--muted)]'
-                  }`}
-                >
-                  {step.done ? <Icon name="check" size={14} /> : index + 1}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className={`block text-sm ${step.done ? 'text-[var(--muted)]' : 'font-medium'}`}>{step.label}</span>
-                  <span className="block text-xs text-[var(--muted)]">{step.blockedBy ?? step.detail}</span>
-                </span>
-                {current && <Badge tone="accent">Prochaine</Badge>}
-                {!step.blockedBy && (
-                  <Link
-                    to={PATHS[step.view]}
-                    className={`inline-flex h-7 items-center gap-1 rounded-xs px-2 text-xs transition ${
-                      step.done ? 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]' : 'font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]'
-                    }`}
+      {gaps > 0 && (
+        <section className="space-y-1">
+          <div className="flex items-center justify-between gap-4 pb-2">
+            <h2 className="text-sm font-semibold">Étapes</h2>
+            <button
+              type="button"
+              aria-expanded={stepsExpanded}
+              onClick={() => setStepsExpanded((open) => !open)}
+              className={`inline-flex items-center gap-1 ${linkButtonClass}`}
+            >
+              {stepsExpanded ? 'Réduire' : `Toutes les étapes (${doneCount}/${steps.length})`}
+              <Icon name={stepsExpanded ? 'chevronDown' : 'chevronRight'} size={14} />
+            </button>
+          </div>
+          <ol>
+            {steps
+              .map((step, index) => ({ step, index }))
+              .filter(({ step }) => stepsExpanded || (next ? step.id === next.id : !step.done))
+              .slice(0, stepsExpanded ? undefined : 1)
+              .map(({ step, index }) => {
+                const current = next?.id === step.id
+                return (
+                  <li
+                    key={step.id}
+                    className={`flex items-center gap-4 border-t border-[var(--border)] py-3 ${current ? 'bg-[var(--accent-soft)]/50 -mx-3 px-3' : ''}`}
                   >
-                    {step.done ? 'Modifier' : 'Faire'}
-                    <Icon name="chevronRight" size={13} />
-                  </Link>
-                )}
-              </li>
-            )
-          })}
-        </ol>
-      </section>
+                    <span
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-xs text-xs font-medium ${
+                        step.done
+                          ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                          : current
+                            ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                            : 'bg-[var(--surface-hover)] text-[var(--muted)]'
+                      }`}
+                    >
+                      {step.done ? <Icon name="check" size={14} /> : index + 1}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className={`block text-sm ${step.done ? 'text-[var(--muted)]' : 'font-medium'}`}>{step.label}</span>
+                      <span className="block text-xs text-[var(--muted)]">{step.blockedBy ?? step.detail}</span>
+                    </span>
+                    {current && <Badge tone="accent">Prochaine</Badge>}
+                    {!step.blockedBy && (
+                      <Link
+                        to={PATHS[step.view]}
+                        className={`inline-flex h-7 items-center gap-1 rounded-xs px-2 text-xs transition ${
+                          step.done ? 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]' : 'font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]'
+                        }`}
+                      >
+                        {step.done ? 'Modifier' : 'Faire'}
+                        <Icon name="chevronRight" size={13} />
+                      </Link>
+                    )}
+                  </li>
+                )
+              })}
+          </ol>
+        </section>
+      )}
     </div>
   )
 }

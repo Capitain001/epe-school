@@ -190,3 +190,78 @@ enum NotificationEvent {
 
   @@schema("public")
 }
+
+// ─── Annonces & circulaires (P2) ─────────────────────────────────────────────
+// Diffusion à AUDIENCE CIBLÉE avec accusés de lecture, distincte des Channel
+// (conversation) : une annonce est unidirectionnelle et tracée par destinataire.
+// Une AnnouncementDelivery = (annonce × destinataire × canal) ; le service
+// résout l'audience à la publication (liste figée → preuve de diffusion).
+//   audience = CLASSROOM ⇒ classroomId requis (CHECK, post-migrate).
+model Announcement {
+  id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId    String               @db.Uuid
+  title       String
+  body        String
+  audience    AnnouncementAudience
+  classroomId String?              @db.Uuid
+  publishedAt DateTime?
+  authorId    String               @db.Uuid
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  school     School                 @relation(fields: [schoolId], references: [id])
+  classroom  Classroom?             @relation(fields: [classroomId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  author     User                   @relation("AnnouncementAuthor", fields: [authorId], references: [id])
+  deliveries AnnouncementDelivery[]
+
+  @@index([schoolId, publishedAt])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+model AnnouncementDelivery {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId       String          @db.Uuid
+  announcementId String          @db.Uuid
+  recipientId    String          @db.Uuid // User.id
+  channel        DeliveryChannel
+  status         DeliveryStatus  @default(PENDING)
+  sentAt         DateTime?
+  readAt         DateTime?
+
+  school       School       @relation(fields: [schoolId], references: [id])
+  announcement Announcement @relation(fields: [announcementId, schoolId], references: [id, schoolId], onDelete: Cascade)
+  recipient    User         @relation("AnnouncementRecipient", fields: [recipientId], references: [id])
+
+  @@unique([announcementId, recipientId, channel])
+  @@index([recipientId, status])
+  @@index([schoolId, status])
+  @@schema("public")
+}
+
+enum AnnouncementAudience {
+  ALL_GUARDIANS
+  ALL_STAFF
+  CLASSROOM
+  INDIVIDUAL
+
+  @@schema("public")
+}
+
+enum DeliveryChannel {
+  PUSH
+  SMS
+  EMAIL
+  IN_APP
+
+  @@schema("public")
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  READ
+
+  @@schema("public")
+}

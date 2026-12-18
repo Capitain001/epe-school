@@ -1,0 +1,72 @@
+// ─── Import Excel / CSV : lot + lignes de staging ────────────────────────────
+// Dry-run : le fichier remplit ImportRow (VALID / ERROR) sans rien écrire dans
+// le métier. « Confirmer » applique les lignes VALID en UNE transaction.
+// Permet rapport d'erreurs, correction, annulation, reprise.
+// Les lignes contiennent des données personnelles brutes : purge planifiée
+// après application/annulation (PLAN.md, R4).
+
+model ImportBatch {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId    String       @db.Uuid
+  kind        ImportKind
+  fileName    String
+  status      ImportStatus @default(PREVIEW)
+  totalRows   Int          @default(0)
+  validRows   Int          @default(0)
+  errorRows   Int          @default(0)
+  createdById String       @db.Uuid
+  createdAt   DateTime     @default(now())
+  appliedAt   DateTime?
+
+  school    School      @relation(fields: [schoolId], references: [id])
+  createdBy User        @relation("ImportCreator", fields: [createdById], references: [id])
+  rows      ImportRow[]
+
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@index([schoolId, kind, status])
+  @@schema("public")
+}
+
+model ImportRow {
+  id        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId  String          @db.Uuid
+  batchId   String          @db.Uuid
+  rowNumber Int
+  data      Json
+  status    ImportRowStatus
+  errors    Json? // [{ "field": "...", "message": "..." }]
+  createdId String?         @db.Uuid // id de l'entité créée une fois la ligne appliquée
+
+  school School      @relation(fields: [schoolId], references: [id])
+  batch  ImportBatch @relation(fields: [batchId, schoolId], references: [id, schoolId], onDelete: Cascade)
+
+  @@unique([batchId, rowNumber])
+  @@index([batchId, status])
+  @@schema("public")
+}
+
+enum ImportKind {
+  STUDENTS
+  TEACHERS
+  GUARDIANS
+  GRADES
+
+  @@schema("public")
+}
+
+enum ImportStatus {
+  PREVIEW
+  APPLIED
+  CANCELED
+
+  @@schema("public")
+}
+
+enum ImportRowStatus {
+  VALID
+  ERROR
+  APPLIED
+  SKIPPED
+
+  @@schema("public")
+}

@@ -181,7 +181,7 @@ export function Shell({
         </header>
 
         <main className="flex-1 overflow-y-auto">
-          <div key={current.id} className={`epe-fade-in mx-auto w-full px-8 py-8 ${current.width}`}>
+          <div key={current.id} className={`epe-fade-in w-full px-6 py-6 ${current.width}`}>
             <div className="mb-7 space-y-1">
               <h1 className="text-2xl font-semibold tracking-tight">{current.label}</h1>
               <p className="text-sm text-[var(--muted)]">{current.hint}</p>

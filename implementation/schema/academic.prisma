@@ -19,6 +19,7 @@ model AcademicYear {
   classrooms     Classroom[]
   calendarEvents CalendarEvent[]
   feeStructures  FeeStructure[]
+  applicants     Applicant[]
 
   @@unique([schoolId, name])
   @@index([schoolId, isCurrent])
@@ -40,6 +41,9 @@ model Term {
   school School @relation(fields: [schoolId], references: [id])
   academicYear AcademicYear @relation(fields: [academicYearId, schoolId], references: [id, schoolId])
   evaluations  Evaluation[]
+  appreciations SubjectAppreciation[]
+  councils      ClassCouncil[]
+  reportCards   ReportCard[]
 
   @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
   @@index([schoolId])
@@ -54,8 +58,9 @@ model Cycle {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  school      School       @relation(fields: [schoolId], references: [id])
-  gradeLevels GradeLevel[]
+  school        School         @relation(fields: [schoolId], references: [id])
+  gradeLevels   GradeLevel[]
+  gradingScales GradingScale[]
 
   @@unique([schoolId, name])
   @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
@@ -75,6 +80,7 @@ model GradeLevel {
   cycle         Cycle          @relation(fields: [cycleId, schoolId], references: [id, schoolId])
   classrooms    Classroom[]
   feeStructures FeeStructure[]
+  applicants    Applicant[]
 
   @@unique([schoolId, name])
   @@index([cycleId])
@@ -121,6 +127,8 @@ model Classroom {
   classSubjects  ClassSubject[]
   timetableSlots TimetableSlot[]
   evaluations    Evaluation[]
+  councils       ClassCouncil[]
+  announcements  Announcement[]
 
   channels       Channel[]
 
@@ -146,6 +154,7 @@ model Subject {
   teacherSubjects TeacherSubject[]
   timetableSlots  TimetableSlot[]
   evaluations     Evaluation[]
+  appreciations   SubjectAppreciation[]
 
   @@unique([schoolId, name])
   @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
@@ -185,6 +194,7 @@ model Room {
 
   school         School          @relation(fields: [schoolId], references: [id])
   timetableSlots TimetableSlot[]
+  slotExceptions SlotException[]
 
   @@unique([schoolId, name])
   @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
