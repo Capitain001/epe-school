@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { RouterProvider } from '@tanstack/react-router'
 import { loadSession, saveSession, type StoredSession } from '@epe/client/session'
 import { shouldStopLocalHub } from '@epe/client/sessionRules'
 import { HubScreen } from '@epe/client/screens/HubScreen'
@@ -6,23 +7,13 @@ import { LoginScreen } from '@epe/client/screens/LoginScreen'
 import { buttonClass, FormError, Page, Spinner, Toaster } from '@epe/ui'
 import { createApi } from './lib/api'
 import { startHub, stopHub } from './lib/native'
-import { Shell, type ViewId } from './Shell'
-import { HomeScreen } from './screens/HomeScreen'
-import { YearScreen } from './screens/YearScreen'
-import { SubjectsScreen } from './screens/SubjectsScreen'
-import { ClassroomsScreen } from './screens/ClassroomsScreen'
-import { AccessScreen } from './screens/AccessScreen'
-import { StudentsScreen } from './screens/StudentsScreen'
-import { SettingsScreen } from './screens/SettingsScreen'
-import { TeachersScreen } from './screens/TeachersScreen'
-import { TimetableScreen } from './screens/TimetableScreen'
+import { router } from './router'
 
 export function App() {
   // `undefined` : session en cours de lecture (le jeton vient du coffre du système)
   const [session, setSession] = useState<StoredSession | null | undefined>(undefined)
   const [localReady, setLocalReady] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
-  const [view, setView] = useState<ViewId>('home')
   const needsLocal = !!session?.local
 
   useEffect(() => {
@@ -115,23 +106,15 @@ export function App() {
   }
   return (
     <>
-      <Shell
-        view={view}
-        onNavigate={setView}
-        onLogout={() => update({ ...session, token: null, schoolId: null })}
-        schoolName={session.schoolName}
-        hubUrl={session.hubUrl}
-      >
-        {view === 'home' && <HomeScreen api={api} onNavigate={setView} />}
-        {view === 'year' && <YearScreen api={api} />}
-        {view === 'classrooms' && <ClassroomsScreen api={api} onNavigate={setView} />}
-        {view === 'subjects' && <SubjectsScreen api={api} />}
-        {view === 'students' && <StudentsScreen api={api} onNavigate={setView} />}
-      {view === 'teachers' && <TeachersScreen api={api} />}
-        {view === 'timetable' && <TimetableScreen api={api} onNavigate={setView} />}
-        {view === 'access' && <AccessScreen api={api} />}
-      {view === 'settings' && <SettingsScreen />}
-      </Shell>
+      <RouterProvider
+        router={router}
+        context={{
+          api,
+          schoolName: session.schoolName,
+          hubUrl: session.hubUrl,
+          onLogout: () => update({ ...session, token: null, schoolId: null }),
+        }}
+      />
       <Toaster />
     </>
   )

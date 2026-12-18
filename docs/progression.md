@@ -13,6 +13,7 @@
 - **Fait** : Étape 0 (contraintes DB, gabarit de service, granularité un modèle = un service, `seed:demo`)
 - **Fait** : Lot 1 couche services — `term`, `cycle`, `grade-level`, `series`, `subject`, `room`, `classroom`, `class-subject`
 - **Fait** : Shell applicatif — groupe de routes `(app)` (sidebar, en-têtes, tables à plat via `src/components/app/`), `EntityManager` en liste + formulaire à plat
+- **Fait** : routage des clients avec TanStack Router (`apps/desktop`, `apps/teacher` ; voir `docs/techs/desktop.md`)
 - **Fait** : Lot 1b écrans — `/structure` + 6 sous-pages (terms, levels, subjects, rooms, classes, classes/[id]) via `EntityManager.tsx`
 - **Aucun service complet** : guardian, guardian-student, evaluation, grade, finance (frais/paiements/caisse/dépenses), plan/subscription
 

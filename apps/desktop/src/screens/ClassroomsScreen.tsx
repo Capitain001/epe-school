@@ -1,10 +1,11 @@
 import { useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { Badge, EmptyState, Icon, SearchInput, linkButtonClass, LoadingList, OfflineNotice } from '@epe/ui'
 import { matchesQuery } from '@epe/client/search'
 import type { createApi } from '../lib/api'
 import { describeTeacher } from '../lib/schoolStructure'
 import { dataOf, useApiData } from '../lib/useApiData'
-import type { ViewId } from '../Shell'
+import { PATHS } from '../lib/views'
 import { ClassroomDetail } from './classrooms/ClassroomDetail'
 import { ClassroomForm } from './classrooms/ClassroomForm'
 import { GradeLevelsPanel } from './classrooms/GradeLevelsPanel'
@@ -12,14 +13,22 @@ import { GradeLevelsPanel } from './classrooms/GradeLevelsPanel'
 type Api = ReturnType<typeof createApi>
 
 /** Niveaux, classes de l'année en cours, et pour chaque classe ses matières et enseignants. */
-export function ClassroomsScreen({ api, onNavigate }: { api: Api; onNavigate: (view: ViewId) => void }) {
+export function ClassroomsScreen({
+  api,
+  openId,
+  onOpen,
+}: {
+  api: Api
+  /** Classe ouverte (paramètre d'URL `classroom`), ou rien pour la liste. */
+  openId?: string
+  onOpen: (classroomId: string | null) => void
+}) {
   const years = useApiData(() => api.getAcademicYearsAction(), [api])
   const current = dataOf(years.result)?.find((year) => year.isCurrent) ?? null
   const levels = useApiData(() => api.getGradeLevelsAction(), [api])
   const classrooms = useApiData(() => api.getClassroomsAction(current?.id), [api, current?.id])
   const teachers = useApiData(() => api.getTeachersAction(), [api])
   const subjects = useApiData(() => api.getSubjectsAction(), [api])
-  const [openId, setOpenId] = useState<string | null>(null)
   const [filter, setFilter] = useState('')
 
   const levelRows = dataOf(levels.result) ?? []
@@ -35,7 +44,7 @@ export function ClassroomsScreen({ api, onNavigate }: { api: Api; onNavigate: (v
     return (
       <ClassroomDetail
         api={api} classroom={open} classrooms={classRows} teachers={teacherRows} subjects={subjectRows}
-        onBack={() => setOpenId(null)} onChanged={classrooms.reload}
+        onBack={() => onOpen(null)} onChanged={classrooms.reload}
       />
     )
   }
@@ -54,7 +63,7 @@ export function ClassroomsScreen({ api, onNavigate }: { api: Api; onNavigate: (v
         {!current ? (
           <p className="text-sm text-[var(--muted)]">
             Il faut d’abord une année scolaire en cours.{' '}
-            <button className={linkButtonClass} onClick={() => onNavigate('year')}>Créer l’année</button>
+            <Link to={PATHS.year} className={linkButtonClass}>Créer l’année</Link>
           </p>
         ) : levelRows.length === 0 ? (
           <p className="text-sm text-[var(--muted)]">Ajoutez d’abord les niveaux ci-dessus.</p>
@@ -90,7 +99,7 @@ export function ClassroomsScreen({ api, onNavigate }: { api: Api; onNavigate: (v
                       ) : null}
                     </td>
                     <td className="text-right">
-                      <button className={`${linkButtonClass} inline-flex items-center gap-1`} onClick={() => setOpenId(c.id)}>
+                      <button className={`${linkButtonClass} inline-flex items-center gap-1`} onClick={() => onOpen(c.id)}>
                         Matières et enseignants <Icon name="chevronRight" size={13} />
                       </button>
                     </td>

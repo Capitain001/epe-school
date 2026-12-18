@@ -1,8 +1,9 @@
+import { Link } from '@tanstack/react-router'
 import { Badge, buttonClass, Icon, Skeleton, type IconName, LoadingList, OfflineNotice } from '@epe/ui'
 import type { createApi } from '../lib/api'
 import { buildSetupSteps, countSetupGaps, findNextStep, type SetupCounts } from '../lib/schoolSetup'
 import { dataOf, useApiData } from '../lib/useApiData'
-import type { ViewId } from '../Shell'
+import { PATHS, type ViewId } from '../lib/views'
 
 type Api = ReturnType<typeof createApi>
 const rowsOf = (result: unknown) => dataOf(result as { data?: never[] } | null) ?? []
@@ -48,7 +49,7 @@ const FIGURES: { key: keyof SetupCounts; label: string; icon: IconName; view: Vi
 ]
 
 /** Accueil : avancement de la mise en place de l'école, chiffres clés, prochaine étape. */
-export function HomeScreen({ api, onNavigate }: { api: Api; onNavigate: (view: ViewId) => void }) {
+export function HomeScreen({ api }: { api: Api }) {
   const state = useApiData(() => loadCounts(api), [api])
   if (state.offline) return <OfflineNotice onRetry={state.reload} />
   if (!state.result) {
@@ -85,10 +86,10 @@ export function HomeScreen({ api, onNavigate }: { api: Api; onNavigate: (view: V
             </p>
           </div>
           {next && (
-            <button className={buttonClass} onClick={() => onNavigate(next.view)}>
+            <Link to={PATHS[next.view]} className={buttonClass}>
               {next.label}
               <Icon name="arrowRight" />
-            </button>
+            </Link>
           )}
         </div>
         <div
@@ -108,9 +109,9 @@ export function HomeScreen({ api, onNavigate }: { api: Api; onNavigate: (view: V
 
       <section className="grid grid-cols-2 gap-px overflow-hidden rounded-xs border border-[var(--border)] bg-[var(--border)] sm:grid-cols-4">
         {FIGURES.map((figure) => (
-          <button
+          <Link
             key={figure.key}
-            onClick={() => onNavigate(figure.view)}
+            to={PATHS[figure.view]}
             className="group flex flex-col gap-2 bg-[var(--background)] px-4 py-4 text-left transition hover:bg-[var(--surface)]"
           >
             <span className="flex items-center justify-between text-[var(--muted)]">
@@ -118,7 +119,7 @@ export function HomeScreen({ api, onNavigate }: { api: Api; onNavigate: (view: V
               <Icon name={figure.icon} size={15} />
             </span>
             <span className="text-2xl font-semibold tabular-nums leading-none">{Number(counts[figure.key])}</span>
-          </button>
+          </Link>
         ))}
       </section>
 
@@ -149,15 +150,15 @@ export function HomeScreen({ api, onNavigate }: { api: Api; onNavigate: (view: V
                 </span>
                 {current && <Badge tone="accent">Prochaine</Badge>}
                 {!step.blockedBy && (
-                  <button
+                  <Link
+                    to={PATHS[step.view]}
                     className={`inline-flex h-7 items-center gap-1 rounded-xs px-2 text-xs transition ${
                       step.done ? 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]' : 'font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]'
                     }`}
-                    onClick={() => onNavigate(step.view)}
                   >
                     {step.done ? 'Modifier' : 'Faire'}
                     <Icon name="chevronRight" size={13} />
-                  </button>
+                  </Link>
                 )}
               </li>
             )

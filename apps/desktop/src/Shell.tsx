@@ -1,34 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { BrandMark, Icon, Spinner, type IconName, CommandPalette } from '@epe/ui'
+import { useEffect, useState } from 'react'
+import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { BrandMark, Icon, Spinner, CommandPalette } from '@epe/ui'
 import { useConnection } from './lib/connection'
+import { GROUPS, VIEWS, viewForPath } from './lib/views'
 
-type ViewDef = {
-  id: string
-  label: string
-  group: string
-  icon: IconName
-  /** Une ligne sous le titre de la page. */
-  hint: string
-  /** Largeur du contenu (classes Tailwind complètes, générées statiquement). */
-  width: string
-  keywords: string
-}
-
-export const VIEWS = [
-  { id: 'home', label: 'Accueil', group: 'Pilotage', icon: 'home', hint: 'Où en est la mise en place de l’école.', width: 'max-w-4xl', keywords: 'tableau de bord étapes démarrer' },
-  { id: 'year', label: 'Année', group: 'Structure', icon: 'calendar', hint: 'Années scolaires et leurs périodes.', width: 'max-w-3xl', keywords: 'année scolaire trimestre semestre période' },
-  { id: 'classrooms', label: 'Classes', group: 'Structure', icon: 'classes', hint: 'Niveaux, classes, matières et enseignants par classe.', width: 'max-w-4xl', keywords: 'niveau cycle classe coefficient' },
-  { id: 'subjects', label: 'Matières et salles', group: 'Structure', icon: 'book', hint: 'Les matières enseignées et les salles disponibles.', width: 'max-w-3xl', keywords: 'matière salle discipline' },
-  { id: 'students', label: 'Élèves', group: 'Personnes', icon: 'graduation', hint: 'Dossiers des élèves et leur classe de l’année.', width: 'max-w-5xl', keywords: 'élève matricule inscription affectation classe admission' },
-  { id: 'teachers', label: 'Enseignants', group: 'Personnes', icon: 'users', hint: 'Comptes et fiches des enseignants.', width: 'max-w-4xl', keywords: 'professeur compte mot de passe' },
-  { id: 'timetable', label: 'Emploi du temps', group: 'Planning', icon: 'clock', hint: 'Créneaux par classe, enseignant et salle.', width: 'max-w-5xl', keywords: 'horaire créneau séance planning' },
-  { id: 'access', label: 'Accès', group: 'Administration', icon: 'shield', hint: 'Comptes, connexions récentes, blocages.', width: 'max-w-5xl', keywords: 'sécurité session appareil bloquer connexion' },
-  { id: 'settings', label: 'Paramètres', group: 'Administration', icon: 'sliders', hint: 'Préférences de l’application sur cet appareil.', width: 'max-w-3xl', keywords: 'réglages thème sombre clair apparence préférences configuration' },
-] as const satisfies readonly ViewDef[]
-
-export type ViewId = (typeof VIEWS)[number]['id']
-
-const GROUPS = [...new Set(VIEWS.map((v) => v.group))]
 const COLLAPSE_KEY = 'epe.sidebar.collapsed'
 
 function readCollapsed() {
@@ -68,21 +43,17 @@ function ConnectionChip({ hubUrl, collapsed, onRetry }: { hubUrl: string; collap
 }
 
 export function Shell({
-  view,
-  onNavigate,
   onLogout,
   schoolName,
   hubUrl,
-  children,
 }: {
-  view: ViewId
-  onNavigate: (view: ViewId) => void
   onLogout: () => void
   schoolName?: string
   hubUrl: string
-  children: ReactNode
 }) {
-  const current = VIEWS.find((v) => v.id === view)!
+  const navigate = useNavigate()
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const current = viewForPath(pathname)
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [paletteOpen, setPaletteOpen] = useState(false)
   // Relire la vue courante : change la clé du contenu, donc relance ses chargements
@@ -120,13 +91,13 @@ export function Shell({
         const target = VIEWS[Number(event.key) - 1]
         if (target) {
           event.preventDefault()
-          onNavigate(target.id)
+          navigate({ to: target.to })
         }
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onNavigate])
+  }, [navigate])
 
   return (
     <div className="flex h-full">
@@ -151,18 +122,18 @@ export function Shell({
               )}
               {VIEWS.map((item, index) =>
                 item.group !== group ? null : (
-                  <button
+                  <Link
                     key={item.id}
-                    aria-current={item.id === view ? 'page' : undefined}
+                    to={item.to}
+                    activeOptions={{ exact: true }}
                     title={collapsed ? `${item.label} (Alt+${index + 1})` : undefined}
-                    onClick={() => onNavigate(item.id)}
                     className={`group relative flex h-9 w-full items-center gap-3 rounded-xs text-sm text-[var(--muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] aria-[current=page]:bg-[var(--accent-soft)] aria-[current=page]:font-medium aria-[current=page]:text-[var(--accent)] ${collapsed ? 'justify-center' : 'px-2.5'}`}
                   >
-                    {item.id === view && <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-xs bg-[var(--accent)]" />}
+                    {item.id === current.id && <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-xs bg-[var(--accent)]" />}
                     <Icon name={item.icon} size={17} />
                     {!collapsed && <span className="flex-1 truncate text-left">{item.label}</span>}
                     {!collapsed && <kbd className="hidden text-[10px] opacity-0 transition group-hover:opacity-60 lg:inline">Alt+{index + 1}</kbd>}
-                  </button>
+                  </Link>
                 ),
               )}
             </div>
@@ -210,12 +181,12 @@ export function Shell({
         </header>
 
         <main className="flex-1 overflow-y-auto">
-          <div key={view} className={`epe-fade-in mx-auto w-full px-8 py-8 ${current.width}`}>
+          <div key={current.id} className={`epe-fade-in mx-auto w-full px-8 py-8 ${current.width}`}>
             <div className="mb-7 space-y-1">
               <h1 className="text-2xl font-semibold tracking-tight">{current.label}</h1>
               <p className="text-sm text-[var(--muted)]">{current.hint}</p>
             </div>
-            <div key={reloadKey}>{children}</div>
+            <div key={reloadKey}><Outlet /></div>
           </div>
         </main>
       </div>
@@ -224,9 +195,10 @@ export function Shell({
         <CommandPalette
           views={VIEWS}
           onClose={() => setPaletteOpen(false)}
-          onNavigate={(id) => {
+          onNavigate={(id: string) => {
             setPaletteOpen(false)
-            onNavigate(id)
+            const target = VIEWS.find((view) => view.id === id)
+            if (target) navigate({ to: target.to })
           }}
           onLogout={() => {
             setPaletteOpen(false)

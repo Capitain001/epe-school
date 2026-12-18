@@ -109,6 +109,12 @@ Fait et vérifié :
   - Pièges : une action RPC sans argument doit recevoir un corps vide (pas `{}`) ; les dates serveur sont typées `Date` mais arrivent en texte ISO (`asIsoDate`) ; ne pas utiliser `pkill -f "next dev"` dans une commande qui contient cette chaîne.
   - Reste à faire : **lot B** (écran Élèves, import Excel/CSV avec modèle, aperçu et erreurs, affectation par classe) puis **lot C** (créneaux fixes, grille classe/enseignant/salle, états vides explicites de l'emploi du temps).
 
+- **Étape 16 (`tanstack-router-step16`, patch livré, à valider)** : routage des clients avec `@tanstack/react-router` ^1.171 (`apps/desktop` et `apps/teacher`). Détail : `docs/techs/desktop.md`, section Navigation.
+  - Routes en code, historique hash. Routeur monté après l'ouverture de session ; hub, connexion et changement de mot de passe restent dans `App`. Contexte (`api`, école, `onLogout`) passé par `RouterProvider`.
+  - Desktop : `lib/views.ts` (écrans, chemins, pur et testé), `router.tsx`, `Shell` (`Link`, `Outlet`, palette et Alt+1…9 via `navigate`). Plus de `onNavigate` dans les écrans (`Link`). Classe ouverte = `?classroom=<id>`. Chemin inconnu → accueil. Teacher : route `/` (appel).
+  - Vérifié : `tsc` vert (desktop, teacher), `bun test` (desktop 30, teacher 2), `vite build` des deux apps, test de fumée réel dans un DOM simulé (clic sur lien, Alt+3, paramètre d'URL, chemin inconnu). **Non vérifié** : fenêtre Tauri, Windows.
+  - Piège : une route qui lit son propre `useSearch()` dans son composant doit annoter le type (référence circulaire).
+
 - **Étape 14 (`auth-person-split-step14`, patch livré, à valider — 16 déc. 2026)** : réparation de la dette « auth mélangée au profil » dans `User`.
   - Constat : `User` portait à la fois l'identité (firstName?, lastName?, avatarUrl, sex…) et le compte de connexion (email, phoneNumber, name, image, status, mustChangePassword, sessions, accounts) ; `Session`/`Account`/`Verification` vivaient dans `public`.
   - Décision : deux schémas Postgres. `auth` = propriété exclusive de Better Auth (`AuthUser`, `Session`, `Account`, `Verification`). `public.User` = la PERSONNE (identité métier), créée en premier, id généré par la DB. `AuthUser` est une extension 1-1 optionnelle : sa clé primaire EST la clé étrangère vers `User.id` (AuthUser.id = User.id garanti par la DB, aucun compte orphelin possible, donc pas de trigger anti-orphelin). Supprimer un compte ne touche jamais la personne ni son historique.

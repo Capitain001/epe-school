@@ -16,13 +16,14 @@ import type { createApi } from '../lib/api'
 import { formatIsoDate } from '../lib/academicCalendar'
 import { filterStudents, formatStudentName, STUDENT_STATUS_LABEL, type ClassFilter, type StatusFilter, type StudentRow, type StudentStatus } from '../lib/studentsView'
 import { dataOf, useApiData } from '../lib/useApiData'
-import type { ViewId } from '../Shell'
+import { Link } from '@tanstack/react-router'
+import { PATHS } from '../lib/views'
 import { StudentDrawer, type ClassroomChoice } from './students/StudentDrawer'
 
 type Api = ReturnType<typeof createApi>
 
 /** Dossiers des élèves : recherche, filtres par classe et statut, admission, fiche en panneau latéral. */
-export function StudentsScreen({ api, onNavigate }: { api: Api; onNavigate: (view: ViewId) => void }) {
+export function StudentsScreen({ api }: { api: Api }) {
   const years = useApiData(() => api.getAcademicYearsAction(), [api])
   const currentYear = dataOf(years.result)?.find((year) => year.isCurrent) ?? null
   const students = useApiData(() => api.getStudentsAction(), [api])
@@ -55,7 +56,7 @@ export function StudentsScreen({ api, onNavigate }: { api: Api; onNavigate: (vie
   return (
     <div className="space-y-5">
       {years.result && !currentYear && (
-        <Banner tone="warning" action={<button className={linkButtonClass} onClick={() => onNavigate('year')}>Définir l’année</button>}>
+        <Banner tone="warning" action={<Link to={PATHS.year} className={linkButtonClass}>Définir l’année</Link>}>
           Aucune année scolaire en cours : les élèves peuvent être admis mais pas affectés à une classe.
         </Banner>
       )}

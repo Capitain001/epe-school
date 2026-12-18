@@ -15,7 +15,8 @@ import {
   LoadingList,
   OfflineNotice,
 } from '@epe/ui'
-import type { ViewId } from '../Shell'
+import { Link } from '@tanstack/react-router'
+import { PATHS } from '../lib/views'
 import { WeekGrid, type WeekSlot } from './timetable/WeekGrid'
 import type { createApi } from '../lib/api'
 import { failureMessage, useApiData } from '../lib/useApiData'
@@ -34,7 +35,7 @@ const DAYS = [
 const person = (user: { firstName: string | null; lastName: string | null }) =>
   [user.lastName, user.firstName].filter(Boolean).join(' ')
 
-export function TimetableScreen({ api, onNavigate }: { api: Api; onNavigate?: (view: ViewId) => void }) {
+export function TimetableScreen({ api }: { api: Api }) {
   const classrooms = useApiData(() => api.getClassroomsAction(), [api])
   const subjects = useApiData(() => api.getSubjectsAction(), [api])
   const rooms = useApiData(() => api.getRoomsAction(), [api])
@@ -130,7 +131,7 @@ export function TimetableScreen({ api, onNavigate }: { api: Api; onNavigate?: (v
         icon="clock"
         title="Aucune classe"
         hint="L’emploi du temps se construit classe par classe : créez d’abord les classes."
-        action={onNavigate && <button className={buttonClass} onClick={() => onNavigate('classrooms')}>Aller aux classes</button>}
+        action={<Link to={PATHS.classrooms} className={buttonClass}>Aller aux classes</Link>}
       />
     )
   }
