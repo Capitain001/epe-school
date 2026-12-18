@@ -1,0 +1,105 @@
+// ─── Schéma "auth" : propriété EXCLUSIVE de better-auth ──────────────────────
+// L'app métier ne lit jamais ces tables, sauf via la relation `authUser` de
+// User (email, téléphone, statut du compte). Aucune colonne métier ici.
+// Aucun @@map : le nom du modèle est le nom réel de la table.
+//
+// ⚠️ Le schéma Postgres `auth` est une CONVENTION de ce projet (@@schema) :
+// better-auth ne le connaît pas, il passe par le client Prisma. Conséquence :
+// `better-auth generate` produit des modèles sans @@schema — ne l'utiliser que
+// pour COMPARER avec ce fichier, jamais pour l'écraser.
+//
+// ⚠️ Ids : les @default(dbgenerated(...)) de Session, Account et Verification
+// supposent que better-auth NE génère PAS les ids (réglage generateId de sa
+// config avancée). AuthUser, lui, n'a aucun default : son id est celui de la
+// personne (User.id), fourni à la création.
+
+// Préfixé uniquement parce que Prisma impose des noms de modèles uniques tous
+// schémas confondus : `User` est déjà la personne métier (public).
+// Extension 1-1 de User : la clé primaire EST la clé étrangère. Un compte ne
+// naît que pour une personne existante ; better-auth ne peut donc pas créer de
+// compte orphelin (la FK refuse l'insertion).
+model AuthUser {
+  // = User.id. Jamais généré ici.
+  id                  String     @id @db.Uuid
+  email               String     @unique
+  emailVerified       Boolean    @default(false)
+  phoneNumber         String?    @unique // nom imposé par le plugin phone de better-auth
+  phoneNumberVerified Boolean    @default(false)
+  // Projection du profil (sens unique profil → auth) : obligatoire pour
+  // better-auth, jamais lue par l'app. Écrite par UN seul service.
+  name                String
+  // Imposée par le noyau better-auth, JAMAIS écrite ni lue par l'app :
+  // l'avatar vit uniquement sur User.avatarUrl.
+  image               String?
+  // États de compte (pas d'identité scolaire), déclarés dans better-auth
+  // via user.additionalFields.
+  status              UserStatus @default(ACTIVE)
+  // Mot de passe défini par l'école (aléatoire ou fixe) : à remplacer à la
+  // première connexion.
+  mustChangePassword  Boolean    @default(false)
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  // Cascade : un compte n'a pas de sens sans sa personne. L'inverse n'existe
+  // pas : supprimer le compte (révocation) laisse la personne intacte.
+  user     User      @relation(fields: [id], references: [id], onDelete: Cascade)
+  sessions Session[]
+  accounts Account[]
+
+  @@schema("auth")
+}
+
+model Session {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String   @db.Uuid // nom imposé par better-auth (= AuthUser.id = User.id)
+  token          String   @unique
+  expiresAt      DateTime
+  ipAddress      String?
+  userAgent      String?
+  // École active de la session (additionalField better-auth). SetNull :
+  // supprimer une école ne doit pas détruire silencieusement des sessions.
+  activeSchoolId String?  @db.Uuid
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  authUser     AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeSchool School?  @relation(fields: [activeSchoolId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([activeSchoolId])
+  @@schema("auth")
+}
+
+model Account {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                String    @db.Uuid // nom imposé par better-auth (= AuthUser.id = User.id)
+  accountId             String
+  providerId            String // "credential", "google"…
+  password              String? // hash, uniquement pour providerId = "credential"
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  authUser AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@schema("auth")
+}
+
+model Verification {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@schema("auth")
+}

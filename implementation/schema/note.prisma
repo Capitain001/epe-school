@@ -1,0 +1,75 @@
+// ─── Notes ───────────────────────────────────────────────────────────────────
+// Deux axes indépendants :
+//   • le LIEN (resourceType + targetId sur Note) : de quoi parle la note ;
+//   • le PARTAGE (Share)                         : qui y a accès, et avec quels droits.
+// Une note sans aucune ligne Share est privée : la confidentialité se DÉDUIT de
+// l'absence de partage.
+
+// Note d'un utilisateur dans une école : existe sans rattachement (brouillon libre)
+// et peut être liée à UNE ressource (resourceType + targetId).
+// userId = auteur ET propriétaire : seul lui supprime, restaure et partage.
+// ⚠️ Intégrité applicative : toute ÉCRITURE vérifie que (1) le user a une
+// UserSchool active dans schoolId, (2) targetId appartient bien à schoolId.
+model Note {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId     String    @db.Uuid
+  userId       String    @db.Uuid
+  name         String?
+  content      String
+  isPinned     Boolean   @default(false)
+
+  // Lien optionnel : null/null = note libre
+  resourceType Resource?
+  targetId     String?   @db.Uuid
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school School  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  shares Share[]
+
+  // "Mes notes dans cette école", triées par dernière modification
+  @@index([userId, schoolId, deletedAt, updatedAt(sort: Desc)])
+  // "Les notes liées à ce cours / cette classe / cet élève"
+  @@index([resourceType, targetId])
+  @@index([schoolId])
+  @@unique([id, schoolId]) // cible de la FK composite Share(noteId, schoolId)
+  @@schema("public")
+}
+
+// Partage d'une note avec UNE audience (une ligne = une audience).
+// Délier = hard delete de la ligne, la note partagée n'est jamais touchée.
+// Audience polymorphe sans FK par cible :
+//   resourceType + targetId renseignés → membres de la cible (USER, CLASSROOM, GROUP...) ;
+//   targetId null → toute l'école, limitée à roles (UserSchool.role).
+// access : ShareAccess (lecture seule ou modification).
+// schoolId dénormalisé + FK composite vers Note : un partage ne peut pas
+// appartenir à une autre école que sa note (même pattern que le reste du schéma).
+model Share {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId     String     @db.Uuid
+  noteId       String     @db.Uuid
+  access       ShareAccess @default(READ)
+  resourceType Resource?
+  targetId     String?    @db.Uuid
+  roles        UserRole[]
+  createdAt    DateTime   @default(now())
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  note   Note   @relation(fields: [noteId, schoolId], references: [id, schoolId], onDelete: Cascade)
+
+  // "Notes partagées avec moi / ma classe / mon groupe"
+  @@index([resourceType, targetId])
+  @@index([noteId])
+  @@index([schoolId])
+  @@schema("public")
+}
+
+enum ShareAccess {
+  READ
+  UPDATE
+
+  @@schema("public")
+}
