@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Icon, type IconName } from '@epe/client/ui'
+import { Icon, type IconName } from './primitives.tsx'
 
 type Entry = { id: string; label: string; group: string; icon: IconName; keywords: string; run: () => void }
 

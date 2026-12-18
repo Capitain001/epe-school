@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { buttonClass, Field, FormError, inputClass, selectClass } from '@epe/client/ui'
+import { buttonClass, Field, FormError, inputClass, selectClass } from '@epe/ui'
 import type { createApi } from '../../lib/api'
 import { buildClassNames, excludeExistingNames } from '../../lib/schoolStructure'
 import { expectData, useActionRunner, type DataOf } from '../../lib/useApiData'

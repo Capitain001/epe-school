@@ -1,7 +1,20 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { hasData } from '@epe/types'
-import { buttonClass, ConfirmDialog, dangerLinkClass, EmptyState, Field, FormError, Icon, inputClass, selectClass, Spinner, toast } from '@epe/client/ui'
-import { LoadingList, OfflineNotice } from '../components/states'
+import {
+  buttonClass,
+  ConfirmDialog,
+  dangerLinkClass,
+  EmptyState,
+  Field,
+  FormError,
+  Icon,
+  inputClass,
+  selectClass,
+  Spinner,
+  toast,
+  LoadingList,
+  OfflineNotice,
+} from '@epe/ui'
 import type { ViewId } from '../Shell'
 import { WeekGrid, type WeekSlot } from './timetable/WeekGrid'
 import type { createApi } from '../lib/api'

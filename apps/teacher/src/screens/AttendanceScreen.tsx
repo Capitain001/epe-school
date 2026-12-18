@@ -25,7 +25,7 @@ import {
   statusPressedClass,
   toast,
   Toaster,
-} from '@epe/client/ui'
+} from '@epe/ui'
 
 type Props = { userId: string; schoolId: string; apiFetch: ApiFetch; onLogout: () => void }
 

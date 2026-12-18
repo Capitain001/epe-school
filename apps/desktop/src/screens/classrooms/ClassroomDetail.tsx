@@ -1,6 +1,18 @@
 import { useState, type FormEvent } from 'react'
-import { Badge, buttonClass, dangerLinkClass, EmptyState, Field, FormError, Icon, inputClass, linkButtonClass, secondaryButtonClass, selectClass } from '@epe/client/ui'
-import { LoadingList } from '../../components/states'
+import {
+  Badge,
+  buttonClass,
+  dangerLinkClass,
+  EmptyState,
+  Field,
+  FormError,
+  Icon,
+  inputClass,
+  linkButtonClass,
+  secondaryButtonClass,
+  selectClass,
+  LoadingList,
+} from '@epe/ui'
 import type { createApi } from '../../lib/api'
 import { describeTeacher } from '../../lib/schoolStructure'
 import { dataOf, expectData, useActionRunner, useApiData, type DataOf } from '../../lib/useApiData'

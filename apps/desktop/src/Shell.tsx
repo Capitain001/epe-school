@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { BrandMark, Icon, Spinner, type IconName } from '@epe/client/ui'
-import { CommandPalette } from './components/CommandPalette'
+import { BrandMark, Icon, Spinner, type IconName, CommandPalette } from '@epe/ui'
 import { useConnection } from './lib/connection'
 
 type ViewDef = {

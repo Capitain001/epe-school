@@ -1,6 +1,17 @@
 import { useMemo, useState } from 'react'
-import { Avatar, Badge, Banner, buttonClass, EmptyState, Icon, linkButtonClass, SearchInput, selectClass } from '@epe/client/ui'
-import { LoadingList, OfflineNotice } from '../components/states'
+import {
+  Avatar,
+  Badge,
+  Banner,
+  buttonClass,
+  EmptyState,
+  Icon,
+  linkButtonClass,
+  SearchInput,
+  selectClass,
+  LoadingList,
+  OfflineNotice,
+} from '@epe/ui'
 import type { createApi } from '../lib/api'
 import { formatIsoDate } from '../lib/academicCalendar'
 import { filterStudents, formatStudentName, STUDENT_STATUS_LABEL, type ClassFilter, type StatusFilter, type StudentRow, type StudentStatus } from '../lib/studentsView'

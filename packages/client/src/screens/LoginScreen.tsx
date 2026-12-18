@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { changePassword, getSchools, setActiveSchool, signIn, type School, type SignedInAccount } from '../auth.ts'
 import { ChangePasswordScreen } from './ChangePasswordScreen.tsx'
-import { AuthPage, buttonClass, Field, FormError, Icon, inputClass, linkButtonClass, PasswordInput, Spinner } from '../ui.tsx'
+import { AuthPage, buttonClass, Field, FormError, Icon, inputClass, linkButtonClass, PasswordInput, Spinner } from '@epe/ui'
 
 type Props = {
   hubUrl: string

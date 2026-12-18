@@ -3,7 +3,7 @@ import { loadSession, saveSession, type StoredSession } from '@epe/client/sessio
 import { shouldStopLocalHub } from '@epe/client/sessionRules'
 import { HubScreen } from '@epe/client/screens/HubScreen'
 import { LoginScreen } from '@epe/client/screens/LoginScreen'
-import { buttonClass, FormError, Page, Spinner, Toaster } from '@epe/client/ui'
+import { buttonClass, FormError, Page, Spinner, Toaster } from '@epe/ui'
 import { createApi } from './lib/api'
 import { startHub, stopHub } from './lib/native'
 import { Shell, type ViewId } from './Shell'

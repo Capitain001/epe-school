@@ -1,4 +1,4 @@
-import { Icon } from '@epe/client/ui'
+import { Icon } from './primitives.tsx'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 
 type Props = {

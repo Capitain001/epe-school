@@ -5,7 +5,6 @@
   "type": "module",
   "exports": {
     "./*": "./src/*.ts",
-    "./ui": "./src/ui.tsx",
     "./screens/*": "./src/screens/*.tsx",
     "./styles.css": "./src/styles.css"
   },
@@ -14,10 +13,10 @@
     "test": "bun test src"
   },
   "dependencies": {
+    "@epe/ui": "workspace:*",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-http": "^2",
-    "react": "19.3.1",
-    "tailwindcss": "4.3.3"
+    "react": "19.3.1"
   },
   "devDependencies": {
     "@types/react": "^19",

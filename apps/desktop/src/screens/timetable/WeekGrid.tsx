@@ -1,4 +1,4 @@
-import { Icon } from '@epe/client/ui'
+import { Icon } from '@epe/ui'
 import { formatDuration, gridBounds, slotPlacement, subjectHue } from '../../lib/timetableGrid'
 
 export type WeekSlot = {

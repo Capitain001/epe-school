@@ -42,7 +42,8 @@ Structure actuelle :
 apps/web/              Next.js 16.5.1 (backend + web)
 apps/desktop/          @epe/desktop : application de l'école (hub embarqué, classes)
 apps/teacher/          @epe/teacher : application enseignant (appel hors ligne)
-packages/client/       @epe/client : écrans serveur/connexion, session, styles, découverte
+packages/ui/           @epe/ui : composants, thème et styles partagés (présentation seule)
+packages/client/       @epe/client : écrans serveur/connexion, session, découverte (utilise @epe/ui)
 packages/local-db/     @epe/local-db : base locale et outbox d'appel
 packages/rpc/, types/  client et contrat RPC
 crates/tauri-client/   commandes Rust partagées (découverte, jeton)
@@ -93,6 +94,12 @@ Fait et vérifié :
   - Suivi côté serveur : hooks Better Auth `session.create.before/after` → refus des comptes/appareils bloqués, écriture de `UserDevice` + `UserSession` (échec d'écriture = session retirée). Services `user-session`, `user-device` ; modules `login-tracking`, `member-access`. Le client annonce l'appareil (`x-device-id/os/type/app`, `packages/client/src/device.ts`).
   - Application école : écran **Accès** (comptes avec première/dernière connexion et mot de passe à changer ; connexions récentes avec détails ; déconnecter une session, bloquer un appareil, bloquer un compte). 7 actions RPC de plus (59 au total). Présentation extraite en fonctions pures testées (`apps/desktop/src/lib/accessView.ts`).
   - Vérifié : `tsc` vert (web, desktop, teacher, client), tests unitaires (`test:login-tracking` 6, desktop 5, client 10, `test:rpc` 7, `test:timetable-rules` 6), scénario de bout en bout sur hub PGlite (`next dev`) : 51 contrôles (modes de mot de passe, changement forcé sur RPC/synchro/choix d'école, première connexion / nouvel appareil, révocation, blocage d'appareil et de compte, isolation entre écoles), rejoué aussi sur un hub dont la base préexistait sans la migration. Pages web `/login` et `/change-password` répondent 200. **Non vérifié** : écrans dans une fenêtre Tauri, formulaire `/change-password` dans un navigateur, Postgres réel, Windows, `vite build` et `next build` (polices Google bloquées dans le bac à sable).
+
+- **Étape 15 (`ui-package-step15`, patch livré, à valider)** : package `@epe/ui` (`packages/ui`) pour partager l'interface entre les applications Tauri. Détail : `docs/techs/ui.md`.
+  - Déplacés avec `git mv` (historique conservé) : `client/src/ui.tsx` → `ui/src/primitives.tsx`, `client/src/{theme,themeRules,themeRules.test}.ts` et `styles.css` → `ui/src/`, `desktop/src/components/{ReusableDialog,states,CommandPalette}.tsx` → `ui/src/`. Aucun changement de comportement.
+  - Imports : `@epe/ui` (composants), `@epe/ui/theme` (`initTheme`, `setThemeMode`, `useThemeMode`), `@epe/ui/styles.css`. `@epe/client/ui` et `@epe/client/theme` n'existent plus. `@epe/client/styles.css` reste le point d'entrée CSS des applications : il importe `@epe/ui/styles.css` et ajoute les sources Tailwind des écrans partagés de `@epe/client`.
+  - `tailwindcss` passe de `@epe/client` à `@epe/ui` ; `bun.lock` mis à jour à la main sur ces seuls points (`bun install --frozen-lockfile` passe).
+  - Vérifié : `tsc` vert sur `packages/ui` et `packages/client` ; erreurs de `apps/desktop` identiques à celles d'avant (client Prisma non généré dans le bac à sable) ; `vite build` vert pour `apps/desktop` et `apps/teacher` (variables de thème et classes de `@epe/ui` présentes dans le CSS) ; `bun test` vert (ui 4, client 16). **Non vérifié** : rendu dans une fenêtre Tauri, Windows, `apps/web` (garde ses propres composants shadcn : `components/app/ui.tsx`, `ReusableDialog.tsx`).
 
 - **Lot A « usage réel de l'école » (`school-structure-lotA`, patch livré, à valider)** : parcours de mise en place dans `apps/desktop`. Reconstruit après perte du travail non commité de la session précédente.
   - Écrans : **Accueil** (checklist 8 étapes + « Continuer »), **Année** (création, année en cours, trimestres/semestres en un clic), **Classes** (niveaux par modèles Primaire/Collège/Lycée, création de classes en lot, détail : professeur principal, matières, enseignant, coefficient, heures, copie depuis une autre classe), **Matières et salles** (matières usuelles en un clic, liste libre, salles).

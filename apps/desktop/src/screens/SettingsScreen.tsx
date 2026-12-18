@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { Icon, toast, type IconName } from '@epe/client/ui'
-import { setThemeMode, useThemeMode, type ThemeMode } from '@epe/client/theme'
+import { Icon, toast, type IconName } from '@epe/ui'
+import { setThemeMode, useThemeMode, type ThemeMode } from '@epe/ui/theme'
 
 /** Une rubrique de réglages : libellé à gauche, contrôles à droite, séparée des autres par un trait. */
 function SettingsSection({ title, description, children }: { title: string; description: string; children: ReactNode }) {

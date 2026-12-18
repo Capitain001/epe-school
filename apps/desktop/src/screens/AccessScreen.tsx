@@ -1,7 +1,17 @@
 import { Fragment, useEffect, useState } from 'react'
 import { hasData } from '@epe/types'
-import { Badge, dangerLinkClass, EmptyState, FormError, Icon, linkButtonClass, toast, type Tone } from '@epe/client/ui'
-import { LoadingList, OfflineNotice } from '../components/states'
+import {
+  Badge,
+  dangerLinkClass,
+  EmptyState,
+  FormError,
+  Icon,
+  linkButtonClass,
+  toast,
+  type Tone,
+  LoadingList,
+  OfflineNotice,
+} from '@epe/ui'
 import type { createApi } from '../lib/api'
 import {
   buildMemberConfirmKey,

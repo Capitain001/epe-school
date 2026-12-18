@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { Badge, EmptyState, Icon, SearchInput, linkButtonClass } from '@epe/client/ui'
-import { LoadingList, OfflineNotice } from '../components/states'
+import { Badge, EmptyState, Icon, SearchInput, linkButtonClass, LoadingList, OfflineNotice } from '@epe/ui'
 import { matchesQuery } from '@epe/client/search'
 import type { createApi } from '../lib/api'
 import { describeTeacher } from '../lib/schoolStructure'

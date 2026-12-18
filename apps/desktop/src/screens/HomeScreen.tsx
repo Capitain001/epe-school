@@ -1,5 +1,4 @@
-import { Badge, buttonClass, Icon, Skeleton, type IconName } from '@epe/client/ui'
-import { LoadingList, OfflineNotice } from '../components/states'
+import { Badge, buttonClass, Icon, Skeleton, type IconName, LoadingList, OfflineNotice } from '@epe/ui'
 import type { createApi } from '../lib/api'
 import { buildSetupSteps, countSetupGaps, findNextStep, type SetupCounts } from '../lib/schoolSetup'
 import { dataOf, useApiData } from '../lib/useApiData'

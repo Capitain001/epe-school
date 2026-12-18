@@ -1,0 +1,115 @@
+@import "tailwindcss";
+/* Les classes des écrans partagés doivent être générées dans chaque application */
+@source "./";
+
+/*
+ * Couche visuelle : sobre, une seule teinte d'accent, états sémantiques discrets.
+ * Les écrans lisent ces variables (jamais de couleur en dur) ; clair et sombre suivent le système.
+ */
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #16181d;
+  --muted: #667085;
+  --border: #e4e7ec;
+  --surface: #f7f8fa;        /* fond de la barre latérale et des zones calmes */
+  --surface-hover: #eff1f5;
+  --accent: #1d4ed8;
+  --accent-foreground: #ffffff;
+  --accent-soft: #eaf0ff;
+  --success: #15803d;
+  --success-soft: #e8f6ec;
+  --warning: #b45309;
+  --warning-soft: #fdf3e3;
+  --danger: #c2261b;
+  --danger-soft: #fdecea;
+  --ring: rgba(29, 78, 216, 0.35);
+  --overlay: rgba(16, 18, 24, 0.45);
+  --shadow-pop: 0 12px 32px -8px rgba(16, 18, 24, 0.22), 0 0 0 1px var(--border);
+}
+/* Le mode sombre est posé par le script de thème (data-theme), qui suit le système en mode « automatique ». */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0f1114;
+  --foreground: #ececf0;
+  --muted: #9aa1ae;
+  --border: #272a31;
+  --surface: #14161a;
+  --surface-hover: #1c1f25;
+  --accent: #6d94ff;
+  --accent-foreground: #0b1020;
+  --accent-soft: #172036;
+  --success: #4cc27a;
+  --success-soft: #112a1b;
+  --warning: #e6a04a;
+  --warning-soft: #2c2011;
+  --danger: #f2736a;
+  --danger-soft: #331816;
+  --ring: rgba(109, 148, 255, 0.45);
+  --overlay: rgba(0, 0, 0, 0.6);
+}
+
+html, body, #root { height: 100%; }
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: var(--accent-soft); }
+
+/* Focus clavier visible partout, sans bruit à la souris */
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: 0; }
+
+/* Barres de défilement discrètes */
+* { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+
+/* Éléments de base : sous les utilitaires Tailwind, qui gardent la priorité */
+@layer components {
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  input, select, textarea { transition: border-color 120ms, box-shadow 120ms; }
+  input:disabled, select:disabled { background: var(--surface); color: var(--muted); }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+  select { background-color: var(--background); }
+  select option { background: var(--background); color: var(--foreground); }
+
+  /* Tables à plat : en-tête discret, survol de ligne, pas de bordure verticale */
+  table { border-collapse: collapse; }
+  thead th {
+    padding-top: 0.5rem; padding-bottom: 0.5rem; padding-right: 1rem;
+    font-size: 0.72rem; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--muted); border-bottom: 1px solid var(--border);
+  }
+  tbody td { padding-right: 1rem; }
+  tbody tr { transition: background-color 100ms; }
+  tbody tr:hover { background: var(--surface); }
+}
+
+/* Animations courtes, coupées si le système le demande */
+@keyframes epe-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes epe-pop-in { from { opacity: 0; transform: scale(0.98) translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes epe-slide-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes epe-spin { to { transform: rotate(360deg); } }
+@keyframes epe-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.epe-fade-in { animation: epe-fade-in 160ms ease-out backwards; }
+.epe-pop-in { animation: epe-pop-in 140ms ease-out backwards; }
+.epe-slide-in { animation: epe-slide-in 160ms ease-out backwards; }
+.epe-spin { animation: epe-spin 800ms linear infinite; }
+.epe-skeleton {
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--surface) 25%, var(--surface-hover) 37%, var(--surface) 63%);
+  background-size: 400% 100%;
+  animation: epe-shimmer 1.4s ease infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .epe-fade-in, .epe-pop-in, .epe-slide-in, .epe-spin, .epe-skeleton { animation: none; }
+}
+@layer components {
+  tbody td { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+}

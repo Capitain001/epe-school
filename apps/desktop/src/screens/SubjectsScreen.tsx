@@ -1,6 +1,18 @@
 import { useState, type FormEvent } from 'react'
-import { Badge, EmptyState, Field, FormError, Icon, SearchInput, buttonClass, dangerLinkClass, inputClass, secondaryButtonClass } from '@epe/client/ui'
-import { LoadingList, OfflineNotice } from '../components/states'
+import {
+  Badge,
+  EmptyState,
+  Field,
+  FormError,
+  Icon,
+  SearchInput,
+  buttonClass,
+  dangerLinkClass,
+  inputClass,
+  secondaryButtonClass,
+  LoadingList,
+  OfflineNotice,
+} from '@epe/ui'
 import { matchesQuery } from '@epe/client/search'
 import type { createApi } from '../lib/api'
 import { excludeExistingNames, parseNameList, SUBJECT_PRESETS } from '../lib/schoolStructure'

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AuthPage, buttonClass, Field, FormError, linkButtonClass, PasswordInput, Spinner } from '../ui.tsx'
+import { AuthPage, buttonClass, Field, FormError, linkButtonClass, PasswordInput, Spinner } from '@epe/ui'
 
 const MIN_LENGTH = 8
 

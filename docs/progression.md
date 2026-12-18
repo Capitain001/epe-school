@@ -9,6 +9,7 @@
 - **Fait** : suivi des connexions et blocage (services `user-session`, `user-device`, écran Accès) + mot de passe à changer à la première connexion
 - **Fait** : services `teacher` et `timetable-slot` complets (création directe d'enseignant, emploi du temps avec contrôle des chevauchements) + écrans Enseignants et Emploi du temps dans `apps/desktop`
 - **Fait (couche DB seulement, sans actions ni cache)** : `attendance`, `invitation`, `user-function`
+- **Fait** : package `@epe/ui` (`packages/ui`) : composants, thème et styles partagés par `apps/desktop` et `apps/teacher` (voir `docs/techs/ui.md`)
 - **Fait** : Étape 0 (contraintes DB, gabarit de service, granularité un modèle = un service, `seed:demo`)
 - **Fait** : Lot 1 couche services — `term`, `cycle`, `grade-level`, `series`, `subject`, `room`, `classroom`, `class-subject`
 - **Fait** : Shell applicatif — groupe de routes `(app)` (sidebar, en-têtes, tables à plat via `src/components/app/`), `EntityManager` en liste + formulaire à plat

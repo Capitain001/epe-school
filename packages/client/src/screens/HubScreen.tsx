@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { hubUrlOf, inTauri, useDiscoveredHubs } from '../discovery.ts'
 import { normalizeHubUrl } from '../session.ts'
-import { AuthPage, Banner, buttonClass, Field, FormError, Icon, inputClass, linkButtonClass, secondaryButtonClass, Spinner } from '../ui.tsx'
+import { AuthPage, Banner, buttonClass, Field, FormError, Icon, inputClass, linkButtonClass, secondaryButtonClass, Spinner } from '@epe/ui'
 
 export function HubScreen({
   initial,

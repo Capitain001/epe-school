@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Badge, buttonClass, ConfirmDialog, dangerLinkClass, Drawer, Field, FormError, Icon, inputClass, secondaryButtonClass, selectClass, Spinner } from '@epe/client/ui'
+import { Badge, buttonClass, ConfirmDialog, dangerLinkClass, Drawer, Field, FormError, Icon, inputClass, secondaryButtonClass, selectClass, Spinner } from '@epe/ui'
 import type { createApi } from '../../lib/api'
 import { asIsoDate } from '../../lib/academicCalendar'
 import { describeClassroomChoice, formatStudentName, SEX_LABEL, STUDENT_STATUS_LABEL, type StudentStatus } from '../../lib/studentsView'

@@ -1,4 +1,4 @@
-import { Banner, linkButtonClass, SkeletonRows } from '@epe/client/ui'
+import { Banner, linkButtonClass, SkeletonRows } from './primitives.tsx'
 
 /** Le serveur ne répond pas : message clair + relance. */
 export function OfflineNotice({ onRetry }: { onRetry?: () => void }) {

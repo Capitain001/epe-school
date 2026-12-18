@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NetworkError } from '@epe/rpc'
 import { hasData } from '@epe/types'
-import { toast } from '@epe/client/ui'
+import { toast } from '@epe/ui'
 
 /** Données `{ data }` d'un retour d'action (hors branche `{ error }`). */
 export type DataOf<F extends (...args: never[]) => Promise<unknown>> = Extract<Awaited<ReturnType<F>>, { data: unknown }>['data']

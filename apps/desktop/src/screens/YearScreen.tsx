@@ -1,6 +1,17 @@
 import { useState, type FormEvent } from 'react'
-import { Badge, buttonClass, dangerLinkClass, EmptyState, Field, FormError, inputClass, linkButtonClass, secondaryButtonClass } from '@epe/client/ui'
-import { LoadingList, OfflineNotice } from '../components/states'
+import {
+  Badge,
+  buttonClass,
+  dangerLinkClass,
+  EmptyState,
+  Field,
+  FormError,
+  inputClass,
+  linkButtonClass,
+  secondaryButtonClass,
+  LoadingList,
+  OfflineNotice,
+} from '@epe/ui'
 import type { createApi } from '../lib/api'
 import { formatIsoDate, splitYearIntoPeriods, suggestAcademicYearDates, type PeriodKind } from '../lib/academicCalendar'
 import { dataOf, expectData, useActionRunner, useApiData } from '../lib/useApiData'
