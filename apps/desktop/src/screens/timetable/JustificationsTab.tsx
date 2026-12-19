@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { DocumentAttachmentsPanel } from '../documents/DocumentAttachmentsPanel'
 import {
   Badge,
   Banner,
@@ -12,6 +13,7 @@ import {
   linkButtonClass,
   LoadingList,
   OfflineNotice,
+  ReusableDialog,
   selectClass,
   Spinner,
 } from '@epe/ui'
@@ -39,6 +41,7 @@ export function JustificationsTab({ api }: { api: Api }) {
   const today = new Date().toISOString().slice(0, 10)
   const [form, setForm] = useState({ enrollmentId: '', fromDate: today, toDate: today, reason: '' })
   const [approvedInfo, setApprovedInfo] = useState<string | null>(null)
+  const [attaching, setAttaching] = useState<{ id: string; label: string } | null>(null)
 
   const rows = dataOf(justifications.result)
   const enrolledStudents = (dataOf(students.result) ?? []).filter((s) => s.enrollments.length > 0)
@@ -194,8 +197,16 @@ export function JustificationsTab({ api }: { api: Api }) {
                     </Badge>
                   </td>
                   <td className="text-right">
+                    <span className="inline-flex items-center gap-3">
+                    <button
+                      type="button"
+                      className={linkButtonClass}
+                      onClick={() => setAttaching({ id: j.id, label: [j.enrollment.student.user.lastName?.toUpperCase(), j.enrollment.student.user.firstName].filter(Boolean).join(' ') })}
+                    >
+                      Pièces
+                    </button>
                     {j.status === 'PENDING' && (
-                      <span className="inline-flex items-center gap-3">
+                      <>
                         <button
                           type="button"
                           className={linkButtonClass}
@@ -212,8 +223,9 @@ export function JustificationsTab({ api }: { api: Api }) {
                         >
                           Refuser
                         </button>
-                      </span>
+                      </>
                     )}
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -221,6 +233,17 @@ export function JustificationsTab({ api }: { api: Api }) {
           </table>
         )}
       </section>
+
+      <ReusableDialog
+        open={Boolean(attaching)}
+        title={attaching ? `Justificatifs · ${attaching.label}` : 'Justificatifs'}
+        onClose={() => setAttaching(null)}
+      >
+        <div className="mx-auto max-w-2xl pt-6">
+          {attaching && <DocumentAttachmentsPanel api={api} resourceType="ATTENDANCE_JUSTIFICATION" resourceId={attaching.id} types={['GENERAL', 'MEDICAL']} title="Justificatifs" />}
+        </div>
+      </ReusableDialog>
+
     </div>
   )
 }

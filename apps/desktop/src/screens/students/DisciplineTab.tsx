@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { DocumentAttachmentsPanel } from '../documents/DocumentAttachmentsPanel'
 import {
   Badge,
   buttonClass,
@@ -66,6 +67,7 @@ export function DisciplineTab({ api }: { api: Api }) {
     description: '',
   })
   const [sanctionIncidentId, setSanctionIncidentId] = useState<string | null>(null)
+  const [attaching, setAttaching] = useState<{ id: string; label: string } | null>(null)
   const [sanctionForm, setSanctionForm] = useState({
     type: 'WARNING' as SanctionType,
     startDate: '',
@@ -245,6 +247,13 @@ export function DisciplineTab({ api }: { api: Api }) {
                       </button>
                       <button
                         type="button"
+                        className="text-[var(--accent)] hover:underline"
+                        onClick={() => setAttaching({ id: inc.id, label: `${inc.enrollment.student.user.lastName.toUpperCase()} ${inc.enrollment.student.user.firstName} · ${inc.category}` })}
+                      >
+                        Pièces
+                      </button>
+                      <button
+                        type="button"
                         className={dangerLinkClass}
                         onClick={() => removeIncident(inc.id)}
                       >
@@ -307,6 +316,16 @@ export function DisciplineTab({ api }: { api: Api }) {
           </table>
         )}
       </section>
+
+      <ReusableDialog
+        open={Boolean(attaching)}
+        title={attaching ? `Pièces · ${attaching.label}` : 'Pièces'}
+        onClose={() => setAttaching(null)}
+      >
+        <div className="mx-auto max-w-2xl pt-6">
+          {attaching && <DocumentAttachmentsPanel api={api} resourceType="DISCIPLINE_INCIDENT" resourceId={attaching.id} types={['DISCIPLINE']} />}
+        </div>
+      </ReusableDialog>
 
       <ReusableDialog
         open={Boolean(sanctionIncidentId)}

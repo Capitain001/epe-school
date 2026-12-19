@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { DocumentAttachmentsPanel } from '../documents/DocumentAttachmentsPanel'
 import {
   Badge,
   buttonClass,
@@ -9,6 +10,7 @@ import {
   inputClass,
   LoadingList,
   OfflineNotice,
+  ReusableDialog,
   secondaryButtonClass,
   selectClass,
   Spinner,
@@ -39,6 +41,7 @@ export function AnnouncementsTab({
   const announcements = useApiData(() => api.getAnnouncementsAction(), [api])
   const writer = useActionRunner()
 
+  const [attaching, setAttaching] = useState<{ id: string; label: string } | null>(null)
   const [form, setForm] = useState({
     title: '',
     body: '',
@@ -188,6 +191,9 @@ export function AnnouncementsTab({
                           Publier
                         </button>
                       )}
+                      <button type="button" className="text-[var(--accent)] hover:underline" onClick={() => setAttaching({ id: a.id, label: a.title })}>
+                        Pièces
+                      </button>
                       <button
                         type="button"
                         className={secondaryButtonClass}
@@ -203,6 +209,17 @@ export function AnnouncementsTab({
           </table>
         )}
       </section>
+
+      <ReusableDialog
+        open={Boolean(attaching)}
+        title={attaching ? `Pièces · ${attaching.label}` : 'Pièces'}
+        onClose={() => setAttaching(null)}
+      >
+        <div className="mx-auto max-w-2xl pt-6">
+          {attaching && <DocumentAttachmentsPanel api={api} resourceType="ANNOUNCEMENT" resourceId={attaching.id} types={['GENERAL']} title="Pièces de l’annonce (dossier interne)" />}
+        </div>
+      </ReusableDialog>
+
     </div>
   )
 }
