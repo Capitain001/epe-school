@@ -7,11 +7,13 @@ type Props = {
   hubUrl: string
   onChangeHub: () => void
   onReady: (account: SignedInAccount, schoolId: string, schoolName?: string) => void
+  /** Ouvre le parcours d'inscription Web (affiché uniquement dans l'app école). */
+  onOpenSignup?: () => void
   /** Nom de l'application, annoncé au serveur avec l'appareil (visible par l'école). */
   appName: string
 }
 
-export function LoginScreen({ hubUrl, onChangeHub, onReady, appName }: Props) {
+export function LoginScreen({ hubUrl, onChangeHub, onReady, onOpenSignup, appName }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [auth, setAuth] = useState<{ account: SignedInAccount; schools: School[] } | null>(null)
@@ -107,6 +109,18 @@ export function LoginScreen({ hubUrl, onChangeHub, onReady, appName }: Props) {
           {pending && <Spinner size={14} />}
           Se connecter
         </button>
+        {onOpenSignup && (
+          <p className="pt-2 text-center text-xs text-[var(--muted)]">
+            Pas encore d’établissement ?{' '}
+            <button
+              type="button"
+              onClick={onOpenSignup}
+              className="font-medium text-[var(--fg)] underline underline-offset-4 hover:opacity-80"
+            >
+              Créer un compte
+            </button>
+          </p>
+        )}
       </form>
     </AuthPage>
   )

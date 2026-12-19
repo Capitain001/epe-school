@@ -33,8 +33,20 @@ async function call<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> 
 const post = <T>(path: string, payload?: unknown) =>
   call<T>(path, { method: 'POST', body: payload === undefined ? undefined : JSON.stringify(payload) })
 
+export type PlanCode = 'STARTER' | 'STANDARD' | 'PREMIUM'
+export type PlanSummary = {
+  code: PlanCode
+  name: string
+  priceMonthly: number
+  features: { maxStudents?: number | null; modules?: string[] } | null
+}
 export type AccountInput = { email: string; password: string; firstName: string; lastName: string }
-export type SchoolInput = { name: string; type: 'PUBLIC' | 'PRIVE' | 'CONFESSIONNEL'; country: string }
+export type SchoolInput = {
+  name: string
+  type: 'PUBLIC' | 'PRIVE' | 'CONFESSIONNEL'
+  country: string
+  planCode?: PlanCode
+}
 export type InvitableRole = 'ADMIN' | 'DIRECTOR' | 'PERSONNEL' | 'TEACHER'
 
 export type InvitationPreview = {
@@ -48,8 +60,13 @@ export type InvitationPreview = {
 export type ActiveSchool = { id: string; name: string }
 export type ActiveSchoolsResponse = { schools: { school: ActiveSchool }[] }
 
+export const getPlansRequest = () => call<{ plans: PlanSummary[] }>('/api/plans')
+
 export const registerRequest = (account: AccountInput, school: SchoolInput) =>
   post<{ schoolId: string }>('/api/register', { account, school })
+
+export const createDesktopHandoffRequest = () =>
+  post<{ code: string }>('/api/auth/desktop-handoff')
 
 export const setActiveSchoolRequest = (schoolId: string) =>
   post<{ schoolId: string }>('/api/session/active-school', { schoolId })

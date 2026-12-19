@@ -33,3 +33,8 @@ export async function updatePerson(tx: Prisma.TransactionClient, userId: string,
 export async function deleteJustCreatedPerson(userId: string) {
   await prisma.user.delete({ where: { id: userId }, select: { id: true } })
 }
+
+/** Photo de la personne : chemin storage relatif (voir `avatar.policy.ts`), ou null pour la retirer. */
+export async function setPersonAvatar(userId: string, avatarUrl: string | null) {
+  return prisma.user.update({ where: { id: userId }, data: { avatarUrl }, select: { id: true } })
+}

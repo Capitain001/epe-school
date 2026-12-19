@@ -105,7 +105,11 @@ export function initialsOf(...parts: (string | null | undefined)[]) {
   return (letters.length > 1 ? letters[0]! + letters[letters.length - 1]! : (letters[0] ?? '?')).slice(0, 2)
 }
 
-export function Avatar({ name, size = 28 }: { name: string; size?: number }) {
+/** Photo si `src` est fourni, sinon initiales (aussi tant que la photo se charge ou si elle est introuvable). */
+export function Avatar({ name, size = 28, src }: { name: string; size?: number; src?: string | null }) {
+  if (src) {
+    return <img src={src} alt="" draggable={false} className="shrink-0 rounded-xs object-cover" style={{ width: size, height: size }} />
+  }
   return (
     <span
       className="inline-flex shrink-0 items-center justify-center rounded-xs bg-[var(--accent-soft)] font-medium text-[var(--accent)]"

@@ -185,6 +185,8 @@ Fait et vérifié :
     - Purges R4 (`modules/maintenance/{retentionPolicy,purgeRawData}.ts` + CLI `bun run maintenance:purge`) : `ImportRow` (30 j après application/annulation), `SyncReceipt` (90 j), vidage `PaymentTransaction.rawPayload` (90 j après rapprochement, ligne conservée).
     - Vérifié : `generate:types --all` (53 services), `generate:types-check`, `generate:naming`, `test:lot7-production` (3/3), `test:attendance-rules` (2/2) et `apps/web` `ts:check` verts.
 
+- **Photo de l'élève (19 déc. 2026)** : stockée sur `User.avatarUrl` (chemin relatif versionné `schools/<schoolId>/avatars/<userId>-<version>`, règles dans `services/user/avatar.policy.ts`). Le hub garde les fichiers sur disque (`AVATAR_DIR`, sinon à côté de la base PGlite) en deux variantes carrées (`full` 480 px, `thumb` 96 px) recadrées par le client ; Cloudinary est un miroir facultatif (`CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET`, API REST signée dans `lib/avatars/cloudinary.ts`) : envoi en arrière-plan, marqueur `.cloud-pending` tant qu'il n'a pas abouti, relance à chaque nouvelle photo, et restauration depuis Cloudinary si le fichier local manque. Routes HTTP hors RPC (multipart), **transport seulement** (session + droit, lecture du corps, appel du module ; la logique vit dans `modules/student/studentPhoto.ts` — `replaceStudentPhoto`, `removeStudentPhoto` — et `modules/avatar/readAvatar.ts`, le multipart est lu par `lib/avatars/form.ts`) : `POST|DELETE /api/students/[studentId]/photo` (permission `STUDENT`/`UPDATE`, audit `STUDENT_PHOTO`) et `GET /api/avatars/<chemin>?size=thumb|full` (membres de l'école propriétaire, cache immuable). Desktop : `lib/avatars.ts` (cache mémoire + Cache API du webview, `useAvatarSrc`), `PhotoField` dans la fiche (à l'admission, la photo est envoyée après la création), `Avatar` de `@epe/ui` accepte `src`. Vérifié : `test:avatar` (8/8), `bun test src` (45/45), `ts:check` web et desktop OK.
+
 ## 6. Pièges et limites connus
 - L'application enseignant garde l'adresse IP du hub : si elle change, il faut se déconnecter (en ligne) puis rechoisir le serveur.
 - La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).
@@ -209,6 +211,7 @@ Fait et vérifié :
 - Le build `next build` télécharge les polices Google (réseau requis au build, pas à l'exécution) ; dans le sandbox elles étaient retirées temporairement (non commité).
 - Taille de l'installateur : standalone ~95 Mo + Node ~80 Mo ; chemins profonds de `node_modules/.bun` à surveiller pour NSIS (limite de chemin Windows).
 - Balise UDP : non testée sur de vrais appareils (point d'accès Android, Windows, pare-feu Windows qui peut bloquer l'écoute UDP).
+- Photos : les routes d'envoi et de lecture ne passent pas par le RPC JSON (donc hors liste `ACTIONS`) ; Cloudinary est en lecture publique par identifiant (chemin avec UUID, non devinable mais pas privé) ; pas de purge des anciennes entrées du cache des clients ; le hub n'est pas joignable hors LAN/Internet, donc pas de photo sans lui ; envoi hors ligne depuis un client non géré (file d'attente à faire) ; seules les photos d'élèves sont branchées (enseignants, tuteurs, logo de l'école : même mécanisme à réutiliser).
 
 ## 7. Prochaines étapes
 1. **Phase 3 — P2 (`docs/PLAN.md`)** :

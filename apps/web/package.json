@@ -30,6 +30,7 @@
     "test:enrollment-policy": "node --experimental-strip-types --test tests/enrollmentPolicy.test.ts",
     "test:login-tracking": "node --experimental-strip-types --test tests/loginTracking.test.ts",
     "test:timetable-rules": "node --experimental-strip-types --test tests/timetableRules.test.ts",
+    "test:avatar": "node --experimental-strip-types --test tests/avatarPolicy.test.ts",
     "test:student-policy": "node --experimental-strip-types --test tests/studentPolicy.test.ts",
     "test:lot2-people": "node --experimental-strip-types --test tests/lot2PeopleRules.test.ts",
     "test:lot3-attendance": "node --experimental-strip-types --test tests/lot3AttendanceRules.test.ts",

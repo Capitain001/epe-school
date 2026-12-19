@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { RouterProvider } from '@tanstack/react-router'
+import { exchangeDesktopCode } from '@epe/client/auth'
 import { loadSession, saveSession, type StoredSession } from '@epe/client/session'
 import { shouldStopLocalHub } from '@epe/client/sessionRules'
 import { HubScreen } from '@epe/client/screens/HubScreen'
 import { LoginScreen } from '@epe/client/screens/LoginScreen'
 import { buttonClass, FormError, Page, Spinner, Toaster } from '@epe/ui'
 import { createApi } from './lib/api'
-import { startHub, stopHub } from './lib/native'
+import { buildDesktopSignupUrl, extractDeepLinkAuthCode } from './lib/deepLink'
+import { onAuthDeepLink, openExternalUrl, startHub, stopHub } from './lib/native'
 import { router } from './router'
 
 export function App() {
@@ -54,6 +56,38 @@ export function App() {
     }
   }, [needsLocal])
 
+  // Retour depuis le signup Web (`epe-school://auth?code=...`) : échange le code contre la session.
+  useEffect(() => {
+    const hubUrl = session?.hubUrl
+    if (!hubUrl) return
+    let disposed = false
+    let unlisten: (() => void) | undefined
+
+    onAuthDeepLink((rawUrl) => {
+      const code = extractDeepLinkAuthCode(rawUrl)
+      if (!code) return
+      exchangeDesktopCode(hubUrl, code).then((res) => {
+        if (disposed || 'error' in res) return
+        setSession((current) => {
+          if (!current) return current
+          const next: StoredSession = { ...current, ...res.data }
+          saveSession(next)
+          return next
+        })
+      })
+    })
+      .then((fn) => {
+        if (disposed) fn()
+        else unlisten = fn
+      })
+      .catch(() => {})
+
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
+  }, [session?.hubUrl])
+
   const api = useMemo(
     () =>
       session?.token && session.schoolId
@@ -100,6 +134,9 @@ export function App() {
         hubUrl={session.hubUrl}
         appName="École"
         onChangeHub={() => update(null)}
+        onOpenSignup={() => {
+          openExternalUrl(buildDesktopSignupUrl(session.hubUrl)).catch((error) => console.warn(error))
+        }}
         onReady={(account, schoolId, schoolName) => update({ ...session, ...account, schoolId, schoolName })}
       />
     )

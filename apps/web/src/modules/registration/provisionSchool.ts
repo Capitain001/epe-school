@@ -116,11 +116,16 @@ export async function provisionSchoolFunctions(tx: Tx, schoolId: string) {
   await tx.permission.createMany({ data: permissions })
 }
 
-export async function provisionSchool(tx: Tx, schoolId: string, now = new Date()) {
+export async function provisionSchool(
+  tx: Tx,
+  schoolId: string,
+  now = new Date(),
+  planCode = DEFAULT_PLAN_CODE,
+) {
   await provisionSchoolFunctions(tx, schoolId)
 
-  const plan = await tx.plan.findUnique({ where: { code: DEFAULT_PLAN_CODE, isActive: true } })
-  if (!plan) throw new Error(`Plan ${DEFAULT_PLAN_CODE} absent : lancer le seed des plans`)
+  const plan = await tx.plan.findUnique({ where: { code: planCode, isActive: true } })
+  if (!plan) throw new Error(`Plan ${planCode} absent : lancer le seed des plans`)
 
   const trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000)
   await tx.subscription.create({

@@ -14,16 +14,18 @@ export async function registerSchoolWithOwner(account: AccountOutput, school: Re
   const created = await createAccount(account)
   if (!created) return { error: 'Un compte existe déjà avec cet email' }
 
+  const { planCode, ...schoolData } = school
+
   try {
     const data = await prisma.$transaction(async (tx) => {
-      const organization = await createOrganization(tx, school.name)
+      const organization = await createOrganization(tx, schoolData.name)
       const createdSchool = await createSchool(tx, {
-        ...school,
+        ...schoolData,
         organizationId: organization.id,
-        slug: buildSchoolSlug(school.name, crypto.randomUUID().slice(0, 8)),
+        slug: buildSchoolSlug(schoolData.name, crypto.randomUUID().slice(0, 8)),
       })
       await createSchoolUsage(tx, createdSchool.id)
-      await provisionSchool(tx, createdSchool.id)
+      await provisionSchool(tx, createdSchool.id, new Date(), planCode)
       await activateUserSchool(tx, {
         userId: created.userId, schoolId: createdSchool.id, role: 'ADMIN', isMain: true,
       })

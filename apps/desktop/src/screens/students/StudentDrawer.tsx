@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react'
-import { Badge, buttonClass, ConfirmDialog, dangerLinkClass, Drawer, Field, FormError, Icon, inputClass, secondaryButtonClass, selectClass, Spinner } from '@epe/ui'
+import { Badge, toast, buttonClass, ConfirmDialog, dangerLinkClass, Drawer, Field, FormError, Icon, inputClass, secondaryButtonClass, selectClass, Spinner } from '@epe/ui'
 import type { createApi } from '../../lib/api'
 import { asIsoDate } from '../../lib/academicCalendar'
 import { describeClassroomChoice, formatStudentName, SEX_LABEL, STUDENT_STATUS_LABEL, type StudentStatus } from '../../lib/studentsView'
 import { STUDENT_EXIT_REASON_LABEL, type StudentExitReason } from '../../lib/peopleLot2'
 import { expectData, useActionRunner, type DataOf } from '../../lib/useApiData'
 import { StudentGuardiansSection } from './StudentGuardiansSection'
+import { PhotoField } from './PhotoField'
+import { uploadStudentPhoto } from '../../lib/avatars'
 
 type Api = ReturnType<typeof createApi>
 export type StudentDto = DataOf<Api['getStudentsAction']>[number]
@@ -44,6 +46,7 @@ export function StudentDrawer({
         }
       : emptyForm,
   )
+  const [pendingPhoto, setPendingPhoto] = useState<File | null>(null) // admission : envoyée une fois l'élève créé
   const [targetClass, setTargetClass] = useState(current?.classroom.id ?? '')
   const [confirm, setConfirm] = useState<'withdraw' | 'delete' | null>(null)
   const [exitOpen, setExitOpen] = useState(false)
@@ -72,6 +75,10 @@ export function StudentDrawer({
         } else {
           const created = expectData(await api.createStudentAction(identity()))
           if (form.classroomId) expectData(await api.createEnrollmentAction({ studentId: created.id, classroomId: form.classroomId }))
+          if (pendingPhoto) {
+            // L'élève est admis quoi qu'il arrive : un échec de photo ne doit pas faire croire le contraire.
+            await uploadStudentPhoto(created.id, pendingPhoto).catch(() => toast('Élève admis, mais la photo n’a pas pu être envoyée. Ajoutez-la depuis sa fiche.'))
+          }
         }
       },
       student ? 'Dossier mis à jour' : 'Élève admis',
@@ -160,6 +167,14 @@ export function StudentDrawer({
     >
       <div className="space-y-8">
         <form onSubmit={submit} className="space-y-4">
+          <PhotoField
+            studentId={student?.id}
+            name={`${form.firstName} ${form.lastName}`.trim() || 'Nouvel élève'}
+            path={student?.avatarUrl}
+            pending={pendingPhoto}
+            onPick={setPendingPhoto}
+            onChanged={onChanged}
+          />
           <div className="grid grid-cols-2 gap-4">
             <Field label="Nom"><input className={inputClass} value={form.lastName} onChange={(e) => set('lastName')(e.target.value)} required autoFocus={!student} /></Field>
             <Field label="Prénoms"><input className={inputClass} value={form.firstName} onChange={(e) => set('firstName')(e.target.value)} required /></Field>

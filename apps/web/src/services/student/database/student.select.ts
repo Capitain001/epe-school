@@ -7,6 +7,7 @@ export const studentIdentitySelect = {
   sex: true,
   dateOfBirth: true,
   birthPlace: true,
+  avatarUrl: true, // chemin storage relatif de la photo (jamais une URL)
 } as const
 
 export const studentSelect = {

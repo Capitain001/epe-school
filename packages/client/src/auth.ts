@@ -8,6 +8,29 @@ const json = { 'Content-Type': 'application/json' }
 
 export type SignedInAccount = { token: string; userId: string }
 export type SignIn = SignedInAccount & { mustChangePassword: boolean }
+export type DesktopExchangeResult = SignedInAccount & { schoolId: string; schoolName: string }
+
+/** Échange un code à usage unique issu du signup web (`epe-school://auth?code=...`) contre la session. */
+export async function exchangeDesktopCode(hubUrl: string, code: string): Promise<Result<DesktopExchangeResult>> {
+  try {
+    const res = await httpFetch(`${hubUrl}/api/auth/desktop-exchange`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ code }),
+    })
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: string } | null
+      return { error: body?.error ?? 'Lien de connexion expiré ou invalide' }
+    }
+    const data = (await res.json()) as DesktopExchangeResult
+    if (!data?.token || !data?.userId || !data?.schoolId) {
+      return { error: 'Réponse de connexion incomplète' }
+    }
+    return { data }
+  } catch {
+    return { error: 'Hôte injoignable' }
+  }
+}
 
 /**
  * Connexion Better Auth : le jeton Bearer est renvoyé dans l'en-tête `set-auth-token`. L'appareil est annoncé

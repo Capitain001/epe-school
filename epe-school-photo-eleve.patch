@@ -1,0 +1,1104 @@
+From 85c2ae8c5057dece39ec7bdcdf802716b7647c5d Mon Sep 17 00:00:00 2001
+From: Claude <claude@anthropic.com>
+Date: Sat, 19 Dec 2026 07:14:27 +0000
+Subject: [PATCH] =?UTF-8?q?feat(students):=20photo=20de=20l'=C3=A9l=C3=A8v?=
+ =?UTF-8?q?e=20(stockage=20hub=20+=20miroir=20Cloudinary,=20recadrage=20et?=
+ =?UTF-8?q?=20envoi=20depuis=20la=20fiche)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/desktop/src/lib/api.ts                   |   3 +
+ apps/desktop/src/lib/avatarRules.test.ts      |  12 ++
+ apps/desktop/src/lib/avatarRules.ts           |  25 +++
+ apps/desktop/src/lib/avatars.ts               | 143 ++++++++++++++++++
+ apps/desktop/src/screens/StudentsScreen.tsx   |   4 +-
+ .../src/screens/students/PhotoField.tsx       |  81 ++++++++++
+ .../src/screens/students/StudentAvatar.tsx    |   8 +
+ .../src/screens/students/StudentDrawer.tsx    |  17 ++-
+ apps/web/.env.example                         |   8 +
+ apps/web/package.json                         |   1 +
+ .../src/app/api/avatars/[...path]/route.ts    |  29 ++++
+ .../api/students/[studentId]/photo/route.ts   |  43 ++++++
+ apps/web/src/lib/avatars/cloudinary.ts        |  60 ++++++++
+ apps/web/src/lib/avatars/files.ts             |  67 ++++++++
+ apps/web/src/lib/avatars/form.ts              |  21 +++
+ apps/web/src/lib/avatars/mirror.ts            |  46 ++++++
+ apps/web/src/modules/avatar/readAvatar.ts     |  17 +++
+ apps/web/src/modules/student/studentPhoto.ts  |  61 ++++++++
+ .../student/database/student.queries.ts       |   9 ++
+ .../student/database/student.select.ts        |   1 +
+ apps/web/src/services/user/CLAUDE.md          |   3 +-
+ apps/web/src/services/user/avatar.policy.ts   |  52 +++++++
+ .../services/user/database/user.mutations.ts  |   5 +
+ apps/web/tests/avatarPolicy.test.ts           |  68 +++++++++
+ docs/passasion.md                             |   3 +
+ packages/ui/src/primitives.tsx                |   6 +-
+ 26 files changed, 788 insertions(+), 5 deletions(-)
+ create mode 100644 apps/desktop/src/lib/avatarRules.test.ts
+ create mode 100644 apps/desktop/src/lib/avatarRules.ts
+ create mode 100644 apps/desktop/src/lib/avatars.ts
+ create mode 100644 apps/desktop/src/screens/students/PhotoField.tsx
+ create mode 100644 apps/desktop/src/screens/students/StudentAvatar.tsx
+ create mode 100644 apps/web/src/app/api/avatars/[...path]/route.ts
+ create mode 100644 apps/web/src/app/api/students/[studentId]/photo/route.ts
+ create mode 100644 apps/web/src/lib/avatars/cloudinary.ts
+ create mode 100644 apps/web/src/lib/avatars/files.ts
+ create mode 100644 apps/web/src/lib/avatars/form.ts
+ create mode 100644 apps/web/src/lib/avatars/mirror.ts
+ create mode 100644 apps/web/src/modules/avatar/readAvatar.ts
+ create mode 100644 apps/web/src/modules/student/studentPhoto.ts
+ create mode 100644 apps/web/src/services/user/avatar.policy.ts
+ create mode 100644 apps/web/tests/avatarPolicy.test.ts
+
+diff --git a/apps/desktop/src/lib/api.ts b/apps/desktop/src/lib/api.ts
+index f293922..2a768b4 100644
+--- a/apps/desktop/src/lib/api.ts
++++ b/apps/desktop/src/lib/api.ts
+@@ -3,9 +3,12 @@ import type { ApiClient } from '@web/lib/rpc/contract'
+ import { httpFetch } from '@epe/client/http'
+ import type { StoredSession } from '@epe/client/session'
+ import { reportConnection } from './connection'
++import { configureAvatars } from './avatars'
+ 
+ /** Client RPC typé par le contrat serveur (type seul : aucun code serveur n'est embarqué). */
+ export function createApi(session: StoredSession, onExpired: () => void) {
++  // Les photos passent par le même hub et la même session (routes HTTP dédiées, hors RPC JSON).
++  configureAvatars({ hubUrl: session.hubUrl, getToken: () => session.token, getLocalSchoolId: () => session.schoolId, onExpired })
+   return createRpcClient<ApiClient>({
+     baseUrl: session.hubUrl,
+     getToken: () => session.token,
+diff --git a/apps/desktop/src/lib/avatarRules.test.ts b/apps/desktop/src/lib/avatarRules.test.ts
+new file mode 100644
+index 0000000..c4efea2
+--- /dev/null
++++ b/apps/desktop/src/lib/avatarRules.test.ts
+@@ -0,0 +1,12 @@
++import { describe, expect, test } from 'bun:test'
++import { avatarCacheKey, avatarRequestUrl, cropSquare } from './avatarRules'
++
++describe('photo : règles pures', () => {
++  test('recadrage carré centré (paysage)', () => expect(cropSquare(800, 600)).toEqual({ x: 100, y: 0, side: 600 }))
++  test('recadrage carré centré (portrait)', () => expect(cropSquare(600, 900)).toEqual({ x: 0, y: 150, side: 600 }))
++  test('image déjà carrée : inchangée', () => expect(cropSquare(500, 500)).toEqual({ x: 0, y: 0, side: 500 }))
++  test('adresse de lecture sans double slash', () =>
++    expect(avatarRequestUrl('http://192.168.1.10:3000/', 'schools/a/avatars/b-1', 'thumb')).toBe('http://192.168.1.10:3000/api/avatars/schools/a/avatars/b-1?size=thumb'))
++  test('clé de cache indépendante du hub', () =>
++    expect(avatarCacheKey('schools/a/avatars/b-1', 'full')).toBe('https://avatars.epe.local/schools/a/avatars/b-1?size=full'))
++})
+diff --git a/apps/desktop/src/lib/avatarRules.ts b/apps/desktop/src/lib/avatarRules.ts
+new file mode 100644
+index 0000000..8dca959
+--- /dev/null
++++ b/apps/desktop/src/lib/avatarRules.ts
+@@ -0,0 +1,25 @@
++// Règles pures de la photo (testables sans navigateur) : recadrage, tailles d'encodage, adresses.
++
++/** Côté en pixels et qualité JPEG de chaque variante envoyée au hub (carrés ; limites de poids côté serveur). */
++export const AVATAR_ENCODING = {
++  full: { side: 480, quality: 0.85 },
++  thumb: { side: 96, quality: 0.8 },
++} as const
++
++export type AvatarVariant = keyof typeof AVATAR_ENCODING
++
++/** Plus grand carré centré dans une image de `width` × `height` (origine et côté, en pixels source). */
++export function cropSquare(width: number, height: number) {
++  const side = Math.min(width, height)
++  return { x: Math.round((width - side) / 2), y: Math.round((height - side) / 2), side }
++}
++
++/** Adresse de lecture d'une photo sur le hub. Le chemin est versionné : l'adresse change avec la photo. */
++export function avatarRequestUrl(hubUrl: string, path: string, variant: AvatarVariant) {
++  return `${hubUrl.replace(/\/+$/, '')}/api/avatars/${path}?size=${variant}`
++}
++
++/** Clé de cache locale : indépendante du hub (même photo, même clé, quelle que soit l'adresse du hub). */
++export function avatarCacheKey(path: string, variant: AvatarVariant) {
++  return `https://avatars.epe.local/${path}?size=${variant}`
++}
+diff --git a/apps/desktop/src/lib/avatars.ts b/apps/desktop/src/lib/avatars.ts
+new file mode 100644
+index 0000000..5dd52d8
+--- /dev/null
++++ b/apps/desktop/src/lib/avatars.ts
+@@ -0,0 +1,143 @@
++import { useEffect, useState } from 'react'
++import { NetworkError } from '@epe/rpc'
++import { LOCAL_SCHOOL_HEADER } from '@epe/types'
++import { httpFetch } from '@epe/client/http'
++import { ActionRefused } from './useApiData'
++import { AVATAR_ENCODING, avatarCacheKey, avatarRequestUrl, cropSquare, type AvatarVariant } from './avatarRules'
++
++/** Connexion au hub pour les photos : posée par `createApi` à chaque ouverture de session. */
++type AvatarConfig = { hubUrl: string; getToken: () => string | null; getLocalSchoolId: () => string | null; onExpired: () => void }
++let config: AvatarConfig | null = null
++
++export function configureAvatars(next: AvatarConfig | null) {
++  if (config?.hubUrl !== next?.hubUrl) memory.clear()
++  config = next
++}
++
++const authHeaders = (cfg: AvatarConfig) => {
++  const headers: Record<string, string> = {}
++  const token = cfg.getToken()
++  if (token) headers.Authorization = `Bearer ${token}`
++  const schoolId = cfg.getLocalSchoolId()
++  if (schoolId) headers[LOCAL_SCHOOL_HEADER] = schoolId
++  return headers
++}
++
++/* ───────────── Lecture : mémoire (liste), puis cache disque du webview (survit aux redémarrages) ───────────── */
++
++const CACHE_NAME = 'epe-avatars'
++const memory = new Map<string, Promise<string | null>>()
++
++async function readCache(key: string) {
++  try {
++    return await (await caches.open(CACHE_NAME)).match(key)
++  } catch {
++    return undefined
++  }
++}
++
++async function fetchAvatar(path: string, variant: AvatarVariant): Promise<string | null> {
++  const key = avatarCacheKey(path, variant)
++  let response = await readCache(key)
++  if (!response) {
++    if (!config) return null
++    try {
++      response = await httpFetch(avatarRequestUrl(config.hubUrl, path, variant), { headers: authHeaders(config) })
++    } catch {
++      return null
++    }
++    if (response.status === 401) config.onExpired()
++    if (!response.ok) return null
++    // Les chemins sont versionnés : l'entrée ne se périme jamais, elle est simplement remplacée par un autre chemin.
++    caches.open(CACHE_NAME).then((cache) => cache.put(key, response!.clone())).catch(() => undefined)
++  }
++  return URL.createObjectURL(await response.blob())
++}
++
++/** URL affichable d'une photo (objet local), ou null si absente, hors ligne ou pas encore chargée. */
++export function loadAvatar(path: string, variant: AvatarVariant) {
++  const key = avatarCacheKey(path, variant)
++  let pending = memory.get(key)
++  if (!pending) {
++    pending = fetchAvatar(path, variant).then((url) => {
++      if (!url) memory.delete(key) // un échec n'est pas retenu : le prochain affichage réessaie
++      return url
++    })
++    memory.set(key, pending)
++  }
++  return pending
++}
++
++export function useAvatarSrc(path: string | null | undefined, variant: AvatarVariant) {
++  const [src, setSrc] = useState<string | null>(null)
++  useEffect(() => {
++    let cancelled = false
++    setSrc(null)
++    if (path) loadAvatar(path, variant).then((url) => !cancelled && setSrc(url))
++    return () => {
++      cancelled = true
++    }
++  }, [path, variant])
++  return src
++}
++
++/* ───────────── Écriture : recadrage carré dans le client, envoi des deux variantes au hub ───────────── */
++
++async function encodeSquare(bitmap: ImageBitmap, variant: AvatarVariant) {
++  const { side, quality } = AVATAR_ENCODING[variant]
++  const crop = cropSquare(bitmap.width, bitmap.height)
++  const canvas = document.createElement('canvas')
++  canvas.width = side
++  canvas.height = side
++  const context = canvas.getContext('2d')
++  if (!context) throw new ActionRefused('Image illisible.')
++  context.fillStyle = '#ffffff' // le JPEG n'a pas de transparence
++  context.fillRect(0, 0, side, side)
++  context.drawImage(bitmap, crop.x, crop.y, crop.side, crop.side, 0, 0, side, side)
++  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
++  if (!blob) throw new ActionRefused('Image illisible.')
++  return blob
++}
++
++async function readImage(file: File) {
++  try {
++    return await createImageBitmap(file)
++  } catch {
++    throw new ActionRefused('Image illisible : choisissez un fichier JPEG, PNG ou WebP.')
++  }
++}
++
++async function callHub(studentId: string, method: 'POST' | 'DELETE', body?: FormData) {
++  if (!config) throw new NetworkError()
++  let response: Response
++  try {
++    response = await httpFetch(`${config.hubUrl.replace(/\/+$/, '')}/api/students/${encodeURIComponent(studentId)}/photo`, {
++      method,
++      headers: authHeaders(config),
++      body,
++    })
++  } catch {
++    throw new NetworkError()
++  }
++  if (response.status === 401) config.onExpired()
++  const result = (await response.json().catch(() => null)) as { data?: { avatarUrl: string | null }; error?: string } | null
++  if (!response.ok || !result?.data) throw new ActionRefused(result?.error ?? 'La photo n’a pas pu être enregistrée.')
++  return result.data.avatarUrl
++}
++
++/** Recadre en carré, produit la photo et sa miniature, les envoie. Renvoie le nouveau chemin. */
++export async function uploadStudentPhoto(studentId: string, file: File) {
++  const bitmap = await readImage(file)
++  try {
++    const body = new FormData()
++    body.set('full', await encodeSquare(bitmap, 'full'), 'full.jpg')
++    body.set('thumb', await encodeSquare(bitmap, 'thumb'), 'thumb.jpg')
++    return await callHub(studentId, 'POST', body)
++  } finally {
++    bitmap.close()
++  }
++}
++
++export async function removeStudentPhoto(studentId: string) {
++  await callHub(studentId, 'DELETE')
++}
+diff --git a/apps/desktop/src/screens/StudentsScreen.tsx b/apps/desktop/src/screens/StudentsScreen.tsx
+index 820ad22..b67c729 100644
+--- a/apps/desktop/src/screens/StudentsScreen.tsx
++++ b/apps/desktop/src/screens/StudentsScreen.tsx
+@@ -1,6 +1,5 @@
+ import { useMemo, useState } from 'react'
+ import {
+-  Avatar,
+   Badge,
+   Banner,
+   buttonClass,
+@@ -19,6 +18,7 @@ import { dataOf, useApiData } from '../lib/useApiData'
+ import { Link } from '@tanstack/react-router'
+ import { PATHS } from '../lib/views'
+ import { StudentDrawer, type ClassroomChoice } from './students/StudentDrawer'
++import { StudentAvatar } from './students/StudentAvatar'
+ import { ApplicantsTab } from './students/ApplicantsTab'
+ import { StudentExitsTab } from './students/StudentExitsTab'
+ import { ImportTab } from './students/ImportTab'
+@@ -147,7 +147,7 @@ export function StudentsScreen({ api }: { api: Api }) {
+                     <tr key={s.id} className="cursor-pointer border-t border-[var(--border)]" onClick={() => setOpen({ id: s.id })}>
+                       <td className="py-2">
+                         <button className="flex items-center gap-3 text-left" onClick={(e) => { e.stopPropagation(); setOpen({ id: s.id }) }}>
+-                          <Avatar name={`${s.firstName} ${s.lastName}`} />
++                          <StudentAvatar name={`${s.firstName} ${s.lastName}`} path={s.avatarUrl} />
+                           <span>
+                             <span className="block font-medium">{formatStudentName(s)}</span>
+                             <span className="block text-xs text-[var(--muted)]">{s.matricule}</span>
+diff --git a/apps/desktop/src/screens/students/PhotoField.tsx b/apps/desktop/src/screens/students/PhotoField.tsx
+new file mode 100644
+index 0000000..716d7dc
+--- /dev/null
++++ b/apps/desktop/src/screens/students/PhotoField.tsx
+@@ -0,0 +1,81 @@
++import { useEffect, useRef, useState } from 'react'
++import { ConfirmDialog, dangerLinkClass, FormError, linkButtonClass, Avatar } from '@epe/ui'
++import { removeStudentPhoto, uploadStudentPhoto } from '../../lib/avatars'
++import { useActionRunner } from '../../lib/useApiData'
++import { StudentAvatar } from './StudentAvatar'
++
++const ACCEPT = 'image/jpeg,image/png,image/webp'
++
++/**
++ * Photo de l'élève dans la fiche. Dossier existant : l'envoi est immédiat. Nouvelle admission (`studentId` absent) :
++ * la photo choisie est gardée (`pending`) et envoyée par le parent une fois l'élève créé.
++ */
++export function PhotoField({
++  studentId,
++  name,
++  path,
++  pending,
++  onPick,
++  onChanged,
++}: {
++  studentId?: string
++  name: string
++  path?: string | null
++  pending?: File | null
++  onPick?: (file: File | null) => void
++  onChanged?: () => void
++}) {
++  const writer = useActionRunner()
++  const input = useRef<HTMLInputElement>(null)
++  const [confirmRemove, setConfirmRemove] = useState(false)
++  const [preview, setPreview] = useState<string | null>(null)
++
++  useEffect(() => {
++    if (!pending) return setPreview(null)
++    const url = URL.createObjectURL(pending)
++    setPreview(url)
++    return () => URL.revokeObjectURL(url)
++  }, [pending])
++
++  async function choose(file: File | undefined) {
++    if (input.current) input.current.value = '' // permet de rechoisir le même fichier
++    if (!file) return
++    if (!studentId) return onPick?.(file)
++    const done = await writer.run(() => uploadStudentPhoto(studentId, file), 'Photo enregistrée')
++    if (done) onChanged?.()
++  }
++
++  async function remove() {
++    if (!studentId) return
++    const done = await writer.run(() => removeStudentPhoto(studentId), 'Photo retirée')
++    setConfirmRemove(false)
++    if (done) onChanged?.()
++  }
++
++  const hasPhoto = studentId ? !!path : !!pending
++  return (
++    <div className="space-y-2">
++      <div className="flex items-center gap-4">
++        {preview ? <Avatar name={name} size={72} src={preview} /> : <StudentAvatar name={name} path={path} size={72} variant="full" />}
++        <div className="space-y-1 text-sm">
++          <div className="flex items-center gap-3">
++            <button type="button" className={linkButtonClass} onClick={() => input.current?.click()} disabled={writer.busy}>
++              {hasPhoto ? 'Changer la photo' : 'Ajouter une photo'}
++            </button>
++            {hasPhoto && (
++              <button type="button" className={dangerLinkClass} onClick={() => (studentId ? setConfirmRemove(true) : onPick?.(null))} disabled={writer.busy}>
++                Retirer
++              </button>
++            )}
++          </div>
++          <p className="text-xs text-[var(--muted)]">{studentId ? 'Recadrée en carré, au centre.' : 'Envoyée à l’admission, recadrée en carré.'}</p>
++        </div>
++        <input ref={input} type="file" accept={ACCEPT} className="hidden" onChange={(e) => choose(e.target.files?.[0])} />
++      </div>
++      <FormError message={writer.error} />
++      {confirmRemove && (
++        <ConfirmDialog title="Retirer la photo ?" message="Les initiales remplaceront la photo dans les listes." confirmLabel="Retirer" busy={writer.busy} onConfirm={remove} onCancel={() => setConfirmRemove(false)} />
++      )}
++    </div>
++  )
++}
+diff --git a/apps/desktop/src/screens/students/StudentAvatar.tsx b/apps/desktop/src/screens/students/StudentAvatar.tsx
+new file mode 100644
+index 0000000..317d922
+--- /dev/null
++++ b/apps/desktop/src/screens/students/StudentAvatar.tsx
+@@ -0,0 +1,8 @@
++import { Avatar } from '@epe/ui'
++import { useAvatarSrc } from '../../lib/avatars'
++import type { AvatarVariant } from '../../lib/avatarRules'
++
++/** Photo de l'élève (miniature en liste, version complète dans la fiche) ; initiales tant qu'elle n'est pas là. */
++export function StudentAvatar({ name, path, size = 28, variant = 'thumb' }: { name: string; path: string | null | undefined; size?: number; variant?: AvatarVariant }) {
++  return <Avatar name={name} size={size} src={useAvatarSrc(path, variant)} />
++}
+diff --git a/apps/desktop/src/screens/students/StudentDrawer.tsx b/apps/desktop/src/screens/students/StudentDrawer.tsx
+index 780e23e..395bc45 100644
+--- a/apps/desktop/src/screens/students/StudentDrawer.tsx
++++ b/apps/desktop/src/screens/students/StudentDrawer.tsx
+@@ -1,11 +1,13 @@
+ import { useState, type FormEvent } from 'react'
+-import { Badge, buttonClass, ConfirmDialog, dangerLinkClass, Drawer, Field, FormError, Icon, inputClass, secondaryButtonClass, selectClass, Spinner } from '@epe/ui'
++import { Badge, toast, buttonClass, ConfirmDialog, dangerLinkClass, Drawer, Field, FormError, Icon, inputClass, secondaryButtonClass, selectClass, Spinner } from '@epe/ui'
+ import type { createApi } from '../../lib/api'
+ import { asIsoDate } from '../../lib/academicCalendar'
+ import { describeClassroomChoice, formatStudentName, SEX_LABEL, STUDENT_STATUS_LABEL, type StudentStatus } from '../../lib/studentsView'
+ import { STUDENT_EXIT_REASON_LABEL, type StudentExitReason } from '../../lib/peopleLot2'
+ import { expectData, useActionRunner, type DataOf } from '../../lib/useApiData'
+ import { StudentGuardiansSection } from './StudentGuardiansSection'
++import { PhotoField } from './PhotoField'
++import { uploadStudentPhoto } from '../../lib/avatars'
+ 
+ type Api = ReturnType<typeof createApi>
+ export type StudentDto = DataOf<Api['getStudentsAction']>[number]
+@@ -44,6 +46,7 @@ export function StudentDrawer({
+         }
+       : emptyForm,
+   )
++  const [pendingPhoto, setPendingPhoto] = useState<File | null>(null) // admission : envoyée une fois l'élève créé
+   const [targetClass, setTargetClass] = useState(current?.classroom.id ?? '')
+   const [confirm, setConfirm] = useState<'withdraw' | 'delete' | null>(null)
+   const [exitOpen, setExitOpen] = useState(false)
+@@ -72,6 +75,10 @@ export function StudentDrawer({
+         } else {
+           const created = expectData(await api.createStudentAction(identity()))
+           if (form.classroomId) expectData(await api.createEnrollmentAction({ studentId: created.id, classroomId: form.classroomId }))
++          if (pendingPhoto) {
++            // L'élève est admis quoi qu'il arrive : un échec de photo ne doit pas faire croire le contraire.
++            await uploadStudentPhoto(created.id, pendingPhoto).catch(() => toast('Élève admis, mais la photo n’a pas pu être envoyée. Ajoutez-la depuis sa fiche.'))
++          }
+         }
+       },
+       student ? 'Dossier mis à jour' : 'Élève admis',
+@@ -160,6 +167,14 @@ export function StudentDrawer({
+     >
+       <div className="space-y-8">
+         <form onSubmit={submit} className="space-y-4">
++          <PhotoField
++            studentId={student?.id}
++            name={`${form.firstName} ${form.lastName}`.trim() || 'Nouvel élève'}
++            path={student?.avatarUrl}
++            pending={pendingPhoto}
++            onPick={setPendingPhoto}
++            onChanged={onChanged}
++          />
+           <div className="grid grid-cols-2 gap-4">
+             <Field label="Nom"><input className={inputClass} value={form.lastName} onChange={(e) => set('lastName')(e.target.value)} required autoFocus={!student} /></Field>
+             <Field label="Prénoms"><input className={inputClass} value={form.firstName} onChange={(e) => set('firstName')(e.target.value)} required /></Field>
+diff --git a/apps/web/.env.example b/apps/web/.env.example
+index a00fd6c..0bca2f7 100644
+--- a/apps/web/.env.example
++++ b/apps/web/.env.example
+@@ -13,3 +13,11 @@ BETTER_AUTH_URL=http://localhost:3000
+ 
+ # Origines autorisées pour le RPC (séparées par des virgules) ; les origines Tauri sont déjà incluses
+ RPC_ALLOWED_ORIGINS=
++
++# ── Photos ────────────────────────────────────────────────────────────────────
++# Dossier des photos sur le hub (défaut : à côté de la base PGlite, sinon .data/avatars)
++AVATAR_DIR=
++# Miroir Cloudinary facultatif (les trois valeurs sont nécessaires pour l'activer)
++CLOUDINARY_CLOUD_NAME=
++CLOUDINARY_API_KEY=
++CLOUDINARY_API_SECRET=
+diff --git a/apps/web/package.json b/apps/web/package.json
+index b762f4e..26e7ebc 100644
+--- a/apps/web/package.json
++++ b/apps/web/package.json
+@@ -30,6 +30,7 @@
+     "test:enrollment-policy": "node --experimental-strip-types --test tests/enrollmentPolicy.test.ts",
+     "test:login-tracking": "node --experimental-strip-types --test tests/loginTracking.test.ts",
+     "test:timetable-rules": "node --experimental-strip-types --test tests/timetableRules.test.ts",
++    "test:avatar": "node --experimental-strip-types --test tests/avatarPolicy.test.ts",
+     "test:student-policy": "node --experimental-strip-types --test tests/studentPolicy.test.ts",
+     "test:lot2-people": "node --experimental-strip-types --test tests/lot2PeopleRules.test.ts",
+     "test:lot3-attendance": "node --experimental-strip-types --test tests/lot3AttendanceRules.test.ts",
+diff --git a/apps/web/src/app/api/avatars/[...path]/route.ts b/apps/web/src/app/api/avatars/[...path]/route.ts
+new file mode 100644
+index 0000000..fb253c9
+--- /dev/null
++++ b/apps/web/src/app/api/avatars/[...path]/route.ts
+@@ -0,0 +1,29 @@
++import { authAccess } from '@/services/auth'
++import { handleCorsPreflight, withCorsHeaders } from '@/lib/cors'
++import { readAvatar } from '@/modules/avatar/readAvatar'
++
++// Transport seulement. GET /api/avatars/<chemin d'avatar>?size=thumb|full, réservé aux membres de l'école propriétaire.
++// Le chemin est versionné : le contenu est immuable, donc cache sans limite.
++const cors = { methods: 'GET, OPTIONS' }
++
++export async function OPTIONS(request: Request) {
++  return handleCorsPreflight(request, cors)
++}
++
++export async function GET(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
++  const res = (body: unknown, status = 200) => withCorsHeaders(request, Response.json(body, { status }), cors)
++  const auth = await authAccess()
++  if (!auth.data) return res({ error: auth.error }, auth.status)
++
++  const size = new URL(request.url).searchParams.get('size') === 'thumb' ? 'thumb' : 'full'
++  const avatar = await readAvatar(auth.data.schoolId, (await params).path.join('/'), size)
++  if (!avatar) return res({ error: 'Photo introuvable' }, 404)
++
++  return withCorsHeaders(
++    request,
++    new Response(avatar.bytes as BodyInit, {
++      headers: { 'Content-Type': avatar.mime, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' },
++    }),
++    cors,
++  )
++}
+diff --git a/apps/web/src/app/api/students/[studentId]/photo/route.ts b/apps/web/src/app/api/students/[studentId]/photo/route.ts
+new file mode 100644
+index 0000000..4d4374a
+--- /dev/null
++++ b/apps/web/src/app/api/students/[studentId]/photo/route.ts
+@@ -0,0 +1,43 @@
++import * as v from 'valibot'
++import { authAccess } from '@/services/auth'
++import { handleCorsPreflight, withCorsHeaders } from '@/lib/cors'
++import { buildError } from '@/utils/server/error'
++import { readPhotoForm } from '@/lib/avatars/form'
++import { removeStudentPhoto, replaceStudentPhoto } from '@/modules/student/studentPhoto'
++
++// Transport seulement : session et droit, lecture du multipart, appel du module, réponse. La logique est dans modules/student/studentPhoto.ts.
++// POST : champs `full` et `thumb` (recadrés en carré par le client) ; DELETE : retire la photo. Droit : STUDENT / UPDATE.
++const cors = { methods: 'POST, DELETE, OPTIONS' }
++const studentIdSchema = v.pipe(v.string(), v.uuid())
++type Context = { params: Promise<{ studentId: string }> }
++
++export async function OPTIONS(request: Request) {
++  return handleCorsPreflight(request, cors)
++}
++
++async function handle(request: Request, { params }: Context, run: (actor: { userId: string; schoolId: string }, studentId: string) => Promise<unknown>) {
++  const res = (body: unknown, status = 200) => withCorsHeaders(request, Response.json(body, { status }), cors)
++  const auth = await authAccess({ permission: { resource: 'STUDENT', action: 'UPDATE' } })
++  if (!auth.data) return res({ error: auth.error }, auth.status)
++  const studentId = v.safeParse(studentIdSchema, (await params).studentId)
++  if (!studentId.success) return res({ error: 'Identifiant invalide' }, 400)
++
++  try {
++    const result = (await run({ userId: auth.data.user.id, schoolId: auth.data.schoolId }, studentId.output)) as { error?: string; status?: number }
++    return result.error ? res({ error: result.error }, result.status ?? 400) : res(result)
++  } catch (error) {
++    console.error('student photo', error)
++    return res(buildError(error), 400)
++  }
++}
++
++export async function POST(request: Request, context: Context) {
++  return handle(request, context, async (actor, studentId) => {
++    const form = await readPhotoForm(request)
++    return 'files' in form ? replaceStudentPhoto(actor, studentId, form.files) : form
++  })
++}
++
++export async function DELETE(request: Request, context: Context) {
++  return handle(request, context, removeStudentPhoto)
++}
+diff --git a/apps/web/src/lib/avatars/cloudinary.ts b/apps/web/src/lib/avatars/cloudinary.ts
+new file mode 100644
+index 0000000..9c793ca
+--- /dev/null
++++ b/apps/web/src/lib/avatars/cloudinary.ts
+@@ -0,0 +1,60 @@
++// Miroir Cloudinary des photos (API REST signée, sans dépendance). Facultatif : sans variables d'environnement,
++// le hub garde seul les fichiers. Importé par du code serveur uniquement.
++import { createHash } from 'node:crypto'
++
++export type CloudinaryConfig = { cloudName: string; apiKey: string; apiSecret: string }
++
++export function cloudinaryConfig(env: Record<string, string | undefined> = process.env): CloudinaryConfig | null {
++  const { CLOUDINARY_CLOUD_NAME: cloudName, CLOUDINARY_API_KEY: apiKey, CLOUDINARY_API_SECRET: apiSecret } = env
++  return cloudName && apiKey && apiSecret ? { cloudName, apiKey, apiSecret } : null
++}
++
++/** Signature Cloudinary : paramètres triés `k=v` joints par `&`, secret ajouté, SHA-1 hexadécimal. */
++export function signCloudinaryParams(params: Record<string, string | number | boolean>, apiSecret: string) {
++  const payload = Object.keys(params)
++    .sort()
++    .map((key) => `${key}=${params[key]}`)
++    .join('&')
++  return createHash('sha1').update(payload + apiSecret).digest('hex')
++}
++
++const apiUrl = (cfg: CloudinaryConfig, action: string) => `https://api.cloudinary.com/v1_1/${cfg.cloudName}/image/${action}`
++
++/** Envoi (remplace l'existant) ; false si le réseau ou Cloudinary refuse : l'appelant réessaiera plus tard. */
++export async function uploadToCloudinary(cfg: CloudinaryConfig, publicId: string, bytes: Uint8Array, mime: string) {
++  try {
++    const signed = { overwrite: true, public_id: publicId, timestamp: Math.floor(Date.now() / 1000) }
++    const form = new FormData()
++    form.set('file', new Blob([new Uint8Array(bytes)], { type: mime }), 'avatar')
++    form.set('api_key', cfg.apiKey)
++    form.set('signature', signCloudinaryParams(signed, cfg.apiSecret))
++    for (const [key, value] of Object.entries(signed)) form.set(key, String(value))
++    const response = await fetch(apiUrl(cfg, 'upload'), { method: 'POST', body: form })
++    return response.ok
++  } catch {
++    return false
++  }
++}
++
++export async function destroyOnCloudinary(cfg: CloudinaryConfig, publicId: string) {
++  try {
++    const signed = { invalidate: true, public_id: publicId, timestamp: Math.floor(Date.now() / 1000) }
++    const form = new FormData()
++    form.set('api_key', cfg.apiKey)
++    form.set('signature', signCloudinaryParams(signed, cfg.apiSecret))
++    for (const [key, value] of Object.entries(signed)) form.set(key, String(value))
++    return (await fetch(apiUrl(cfg, 'destroy'), { method: 'POST', body: form })).ok
++  } catch {
++    return false
++  }
++}
++
++/** Lecture de l'original (réinstallation d'un hub, fichier local perdu) ; null si absent ou injoignable. */
++export async function downloadFromCloudinary(cfg: CloudinaryConfig, publicId: string) {
++  try {
++    const response = await fetch(`https://res.cloudinary.com/${cfg.cloudName}/image/upload/${publicId}`)
++    return response.ok ? new Uint8Array(await response.arrayBuffer()) : null
++  } catch {
++    return null
++  }
++}
+diff --git a/apps/web/src/lib/avatars/files.ts b/apps/web/src/lib/avatars/files.ts
+new file mode 100644
+index 0000000..e94b310
+--- /dev/null
++++ b/apps/web/src/lib/avatars/files.ts
+@@ -0,0 +1,67 @@
++// Stockage des photos sur le disque du hub : source de vérité en LAN, lisible hors ligne.
++// Racine : AVATAR_DIR, sinon à côté de la base PGlite, sinon .data/avatars. Importé par du code serveur uniquement.
++import { promises as fs } from 'node:fs'
++import path from 'node:path'
++import { avatarFileName, parseAvatarPath, type AvatarSize } from '../../services/user/avatar.policy.ts'
++
++export function avatarsRoot(env: Record<string, string | undefined> = process.env) {
++  if (env.AVATAR_DIR) return path.resolve(env.AVATAR_DIR)
++  if (env.PGLITE_DATA_DIR) return path.join(path.dirname(path.resolve(env.PGLITE_DATA_DIR)), 'avatars')
++  return path.join(process.cwd(), '.data', 'avatars')
++}
++
++/** Chemin disque d'une variante ; null si le chemin d'avatar n'est pas strictement valide. */
++function filePath(avatarPath: string, size: AvatarSize) {
++  if (!parseAvatarPath(avatarPath)) return null
++  const root = avatarsRoot()
++  const target = path.join(root, avatarFileName(avatarPath, size))
++  return target.startsWith(root + path.sep) ? target : null
++}
++
++const pendingMarker = (avatarPath: string) => {
++  const target = filePath(avatarPath, 'full')
++  return target ? `${target}.cloud-pending` : null
++}
++
++export async function writeAvatarFiles(avatarPath: string, files: Record<AvatarSize, Uint8Array>, pendingCloud: boolean) {
++  for (const size of ['full', 'thumb'] as const) {
++    const target = filePath(avatarPath, size)
++    if (!target) throw new Error('Chemin d’avatar invalide')
++    await fs.mkdir(path.dirname(target), { recursive: true })
++    await fs.writeFile(target, files[size])
++  }
++  const marker = pendingMarker(avatarPath)
++  if (pendingCloud && marker) await fs.writeFile(marker, '')
++}
++
++export async function readAvatarFile(avatarPath: string, size: AvatarSize) {
++  const target = filePath(avatarPath, size)
++  if (!target) return null
++  return fs.readFile(target).then((buffer) => new Uint8Array(buffer), () => null)
++}
++
++export async function removeAvatarFiles(avatarPath: string) {
++  const targets = [filePath(avatarPath, 'full'), filePath(avatarPath, 'thumb'), pendingMarker(avatarPath)]
++  await Promise.all(targets.filter((t): t is string => !!t).map((t) => fs.rm(t, { force: true })))
++}
++
++export async function clearPendingCloud(avatarPath: string) {
++  const marker = pendingMarker(avatarPath)
++  if (marker) await fs.rm(marker, { force: true })
++}
++
++/** Chemins d'avatar dont l'envoi vers Cloudinary n'a pas encore abouti. */
++export async function listPendingCloud() {
++  const root = avatarsRoot()
++  const pending: string[] = []
++  const schools = await fs.readdir(path.join(root, 'schools')).catch(() => [] as string[])
++  for (const school of schools) {
++    const dir = path.join(root, 'schools', school, 'avatars')
++    for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
++      if (!name.endsWith('.full.cloud-pending')) continue
++      const avatarPath = `schools/${school}/avatars/${name.slice(0, -'.full.cloud-pending'.length)}`
++      if (parseAvatarPath(avatarPath)) pending.push(avatarPath)
++    }
++  }
++  return pending
++}
+diff --git a/apps/web/src/lib/avatars/form.ts b/apps/web/src/lib/avatars/form.ts
+new file mode 100644
+index 0000000..1c81195
+--- /dev/null
++++ b/apps/web/src/lib/avatars/form.ts
+@@ -0,0 +1,21 @@
++// Lecture du corps multipart d'un envoi de photo (transport seulement : la validation de contenu est dans le module).
++import { AVATAR_MAX_BYTES, AVATAR_SIZES, type AvatarSize } from '../../services/user/avatar.policy.ts'
++
++const MAX_REQUEST_BYTES = AVATAR_MAX_BYTES.full + AVATAR_MAX_BYTES.thumb + 50_000
++
++export type PhotoForm = { files: Record<AvatarSize, Uint8Array> } | { error: string; status: 400 | 413 }
++
++export async function readPhotoForm(request: Request): Promise<PhotoForm> {
++  if (Number(request.headers.get('content-length') ?? 0) > MAX_REQUEST_BYTES) return { error: 'Image trop lourde', status: 413 }
++  const form = await request.formData().catch(() => null)
++  if (!form) return { error: 'Requête invalide', status: 400 }
++
++  const files = {} as Record<AvatarSize, Uint8Array>
++  for (const size of AVATAR_SIZES) {
++    const file = form.get(size)
++    if (!(file instanceof File)) return { error: 'Photo manquante', status: 400 }
++    if (file.size > AVATAR_MAX_BYTES[size]) return { error: 'Image trop lourde', status: 413 }
++    files[size] = new Uint8Array(await file.arrayBuffer())
++  }
++  return { files }
++}
+diff --git a/apps/web/src/lib/avatars/mirror.ts b/apps/web/src/lib/avatars/mirror.ts
+new file mode 100644
+index 0000000..9bcc92f
+--- /dev/null
++++ b/apps/web/src/lib/avatars/mirror.ts
+@@ -0,0 +1,46 @@
++// Orchestration disque ↔ Cloudinary. Le disque du hub fait foi ; Cloudinary est la copie en ligne.
++import { avatarPublicId, detectAvatarMime, parseAvatarPath, AVATAR_SIZES } from '../../services/user/avatar.policy.ts'
++import { cloudinaryConfig, destroyOnCloudinary, downloadFromCloudinary, uploadToCloudinary } from './cloudinary.ts'
++import { clearPendingCloud, listPendingCloud, readAvatarFile, writeAvatarFiles } from './files.ts'
++
++export const isCloudMirrorEnabled = () => cloudinaryConfig() !== null
++
++/** Envoie les deux variantes ; en cas d'échec le marqueur `.cloud-pending` reste et `flushPendingMirrors` réessaiera. */
++export async function mirrorAvatar(avatarPath: string) {
++  const cfg = cloudinaryConfig()
++  if (!cfg) return
++  let complete = true
++  for (const size of AVATAR_SIZES) {
++    const bytes = await readAvatarFile(avatarPath, size)
++    const mime = bytes && detectAvatarMime(bytes)
++    if (!bytes || !mime) continue
++    complete = (await uploadToCloudinary(cfg, avatarPublicId(avatarPath, size), bytes, mime)) && complete
++  }
++  if (complete) await clearPendingCloud(avatarPath)
++}
++
++/** Réessaie les envois en attente (appelé à chaque nouvelle photo ; hors ligne, ils restent en attente). */
++export async function flushPendingMirrors() {
++  if (!cloudinaryConfig()) return
++  for (const avatarPath of await listPendingCloud()) await mirrorAvatar(avatarPath)
++}
++
++export async function removeFromCloud(avatarPath: string) {
++  const cfg = cloudinaryConfig()
++  if (!cfg) return
++  for (const size of AVATAR_SIZES) await destroyOnCloudinary(cfg, avatarPublicId(avatarPath, size))
++}
++
++/** Fichier absent du disque (hub réinstallé) : récupère la copie Cloudinary et la remet en cache local. */
++export async function restoreFromCloud(avatarPath: string, size: 'full' | 'thumb') {
++  const cfg = cloudinaryConfig()
++  if (!cfg || !parseAvatarPath(avatarPath)) return null
++  const bytes = await downloadFromCloudinary(cfg, avatarPublicId(avatarPath, size))
++  if (!bytes || !detectAvatarMime(bytes)) return null
++  const other = size === 'full' ? 'thumb' : 'full'
++  const counterpart = (await readAvatarFile(avatarPath, other)) ?? (await downloadFromCloudinary(cfg, avatarPublicId(avatarPath, other)))
++  if (counterpart && detectAvatarMime(counterpart)) {
++    await writeAvatarFiles(avatarPath, { [size]: bytes, [other]: counterpart } as Record<'full' | 'thumb', Uint8Array>, false)
++  }
++  return bytes
++}
+diff --git a/apps/web/src/modules/avatar/readAvatar.ts b/apps/web/src/modules/avatar/readAvatar.ts
+new file mode 100644
+index 0000000..1758d28
+--- /dev/null
++++ b/apps/web/src/modules/avatar/readAvatar.ts
+@@ -0,0 +1,17 @@
++import 'server-only'
++import { detectAvatarMime, parseAvatarPath, type AvatarSize } from '@/services/user/avatar.policy'
++import { readAvatarFile } from '@/lib/avatars/files'
++import { restoreFromCloud } from '@/lib/avatars/mirror'
++
++/**
++ * Photo d'une personne de l'école : disque du hub d'abord, copie Cloudinary ensuite (fichier perdu, hub réinstallé).
++ * Null si le chemin est invalide, appartient à une autre école ou si la photo est introuvable.
++ */
++export async function readAvatar(schoolId: string, avatarPath: string, size: AvatarSize) {
++  const parsed = parseAvatarPath(avatarPath)
++  if (!parsed || parsed.schoolId !== schoolId) return null
++
++  const bytes = (await readAvatarFile(avatarPath, size)) ?? (await restoreFromCloud(avatarPath, size))
++  const mime = bytes && detectAvatarMime(bytes)
++  return bytes && mime ? { bytes, mime } : null
++}
+diff --git a/apps/web/src/modules/student/studentPhoto.ts b/apps/web/src/modules/student/studentPhoto.ts
+new file mode 100644
+index 0000000..eac77e4
+--- /dev/null
++++ b/apps/web/src/modules/student/studentPhoto.ts
+@@ -0,0 +1,61 @@
++import 'server-only'
++import { invalidateEvent } from '@/cache/server/graph'
++import { logAuditAsync } from '@/services/audit-log/server'
++import { findStudentPerson } from '@/services/student/server'
++import { setPersonAvatar } from '@/services/user/server'
++import { buildAvatarPath, validateAvatarBytes, AVATAR_SIZES, type AvatarSize } from '@/services/user/avatar.policy'
++import { removeAvatarFiles, writeAvatarFiles } from '@/lib/avatars/files'
++import { flushPendingMirrors, isCloudMirrorEnabled, mirrorAvatar, removeFromCloud } from '@/lib/avatars/mirror'
++
++export type PhotoResult = { data: { avatarUrl: string | null } } | { error: string; status: 400 | 404 }
++type Actor = { userId: string; schoolId: string }
++
++const NOT_FOUND = { error: 'Élève introuvable', status: 404 } as const
++
++/** Nettoie ce qui n'est plus référencé (disque, puis copie en ligne) ; sans incidence sur le résultat. */
++function discard(avatarPath: string | null) {
++  if (!avatarPath) return
++  void removeAvatarFiles(avatarPath).catch((error) => console.error('avatar', error))
++  void removeFromCloud(avatarPath).catch((error) => console.error('avatar', error))
++}
++
++/**
++ * Remplace la photo d'un élève de l'école : valide les deux variantes, les écrit sur le disque du hub, repointe
++ * `User.avatarUrl`, nettoie l'ancienne photo et lance la copie Cloudinary (non bloquante, rejouée si elle échoue).
++ */
++export async function replaceStudentPhoto(actor: Actor, studentId: string, files: Record<AvatarSize, Uint8Array>): Promise<PhotoResult> {
++  for (const size of AVATAR_SIZES) {
++    const invalid = validateAvatarBytes(files[size], size)
++    if (invalid) return { error: invalid, status: 400 }
++  }
++
++  const person = await findStudentPerson(studentId, actor.schoolId)
++  if (!person) return NOT_FOUND
++
++  const avatarPath = buildAvatarPath(actor.schoolId, person.id, Date.now())
++  await writeAvatarFiles(avatarPath, files, isCloudMirrorEnabled())
++  try {
++    await setPersonAvatar(person.id, avatarPath)
++  } catch (error) {
++    await removeAvatarFiles(avatarPath) // la base n'a pas bougé : aucun fichier orphelin
++    throw error
++  }
++
++  await invalidateEvent('STUDENT_UPDATED', actor.schoolId, studentId)
++  discard(person.avatarUrl)
++  void mirrorAvatar(avatarPath).then(() => flushPendingMirrors()).catch((error) => console.error('avatar', error))
++  logAuditAsync({ userId: actor.userId, schoolId: actor.schoolId, action: 'UPDATE', resource: 'STUDENT_PHOTO', resourceId: studentId })
++  return { data: { avatarUrl: avatarPath } }
++}
++
++/** Retire la photo d'un élève de l'école (les initiales reprennent la place). */
++export async function removeStudentPhoto(actor: Actor, studentId: string): Promise<PhotoResult> {
++  const person = await findStudentPerson(studentId, actor.schoolId)
++  if (!person) return NOT_FOUND
++
++  await setPersonAvatar(person.id, null)
++  await invalidateEvent('STUDENT_UPDATED', actor.schoolId, studentId)
++  discard(person.avatarUrl)
++  logAuditAsync({ userId: actor.userId, schoolId: actor.schoolId, action: 'DELETE', resource: 'STUDENT_PHOTO', resourceId: studentId })
++  return { data: { avatarUrl: null } }
++}
+diff --git a/apps/web/src/services/student/database/student.queries.ts b/apps/web/src/services/student/database/student.queries.ts
+index 7d8db19..c71b369 100644
+--- a/apps/web/src/services/student/database/student.queries.ts
++++ b/apps/web/src/services/student/database/student.queries.ts
+@@ -44,3 +44,12 @@ export async function getLastMatricule(schoolId: string, prefix: string) {
+   })
+   return last?.matricule ?? null
+ }
++
++/** Personne du dossier et photo actuelle (non caché : sert à écrire). Scopé école, dossiers supprimés exclus. */
++export async function findStudentPerson(studentId: string, schoolId: string) {
++  const student = await prisma.student.findFirst({
++    where: { id: studentId, schoolId, deletedAt: null },
++    select: { user: { select: { id: true, avatarUrl: true } } },
++  })
++  return student?.user ?? null
++}
+diff --git a/apps/web/src/services/student/database/student.select.ts b/apps/web/src/services/student/database/student.select.ts
+index 55b6a57..2884a51 100644
+--- a/apps/web/src/services/student/database/student.select.ts
++++ b/apps/web/src/services/student/database/student.select.ts
+@@ -7,6 +7,7 @@ export const studentIdentitySelect = {
+   sex: true,
+   dateOfBirth: true,
+   birthPlace: true,
++  avatarUrl: true, // chemin storage relatif de la photo (jamais une URL)
+ } as const
+ 
+ export const studentSelect = {
+diff --git a/apps/web/src/services/user/CLAUDE.md b/apps/web/src/services/user/CLAUDE.md
+index 1f99ab1..0bc255e 100644
+--- a/apps/web/src/services/user/CLAUDE.md
++++ b/apps/web/src/services/user/CLAUDE.md
+@@ -13,11 +13,12 @@ statut et mot de passe n'existent pas ici.
+ | `database/index.ts` | Barrel interne (non exporté) |
+ | `database/user.mutations.ts` | Création, mise à jour (avec projection du nom du compte), compensation |
+ | `database/user.queries.ts` | Prénom/nom d'une personne (accepte un client de transaction) |
++| `avatar.policy.ts` | Règles pures de la photo (chemin versionné, type réel, poids) |
+ | `policy.ts` | Règles pures (mot de passe) |
+ | `server.ts` | Barrel server-only (autres services / modules) |
+ | `validation.ts` | Schéma Valibot de l'inscription (compte + prénom/nom) |
+ ## Règles propres au service
+ - Prénom et nom sont obligatoires ; `sex`, `dateOfBirth`, `birthPlace` restent absents tant qu'on ne les connaît pas (pas de défaut).
+ - `updatePerson` réécrit `AuthUser.name` via `projectAuthUserName` quand un nom change : c'est la seule voie, dans la même transaction.
+-- `User.avatarUrl` est la seule source d'avatar de l'app (chemin storage relatif, jamais une URL).
++- `User.avatarUrl` est la seule source d'avatar de l'app (chemin storage relatif, jamais une URL). `setPersonAvatar` l'écrit ; fichiers et miroir Cloudinary vivent dans `lib/avatars/`, l'orchestration dans `modules/student/studentPhoto.ts` et `modules/avatar/readAvatar.ts`, les routes `app/api/{avatars,students}` ne font que du transport (voir `docs/passasion.md`).
+ - `deleteJustCreatedPerson` ne sert qu'à compenser une création qui a échoué dans la même requête.
+diff --git a/apps/web/src/services/user/avatar.policy.ts b/apps/web/src/services/user/avatar.policy.ts
+new file mode 100644
+index 0000000..d59db37
+--- /dev/null
++++ b/apps/web/src/services/user/avatar.policy.ts
+@@ -0,0 +1,52 @@
++// Règles pures de la photo de profil (testables sans base ni disque).
++// Le chemin stocké dans `User.avatarUrl` est relatif, versionné et jamais une URL :
++//   schools/<schoolId>/avatars/<userId>-<version>
++// Une nouvelle photo = un nouveau chemin : les caches (disque du hub, Cloudinary, clients) ne se périment jamais.
++
++export type AvatarSize = 'full' | 'thumb'
++export type AvatarMime = 'image/jpeg' | 'image/webp'
++
++export const AVATAR_SIZES: readonly AvatarSize[] = ['full', 'thumb']
++export const AVATAR_MAX_BYTES: Record<AvatarSize, number> = { full: 1_000_000, thumb: 150_000 }
++
++const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
++const AVATAR_PATH = new RegExp(`^schools/(${UUID})/avatars/(${UUID})-(\\d{10,15})$`)
++
++export function buildAvatarPath(schoolId: string, userId: string, version: number) {
++  return `schools/${schoolId}/avatars/${userId}-${version}`
++}
++
++/** Décompose un chemin d'avatar ; null s'il ne respecte pas strictement le format (aucune traversée de dossier possible). */
++export function parseAvatarPath(path: string) {
++  const match = AVATAR_PATH.exec(path)
++  return match ? { schoolId: match[1]!, userId: match[2]!, version: Number(match[3]) } : null
++}
++
++/** Nom de fichier relatif (disque du hub) d'une variante. */
++export function avatarFileName(path: string, size: AvatarSize) {
++  return `${path}.${size}`
++}
++
++/** Identifiant public Cloudinary d'une variante. */
++export function avatarPublicId(path: string, size: AvatarSize) {
++  return `${path}_${size}`
++}
++
++const startsWith = (bytes: Uint8Array, signature: number[], offset = 0) =>
++  signature.every((byte, i) => bytes[offset + i] === byte)
++
++/** Type réel de l'image d'après ses premiers octets (le type annoncé par le client n'est jamais cru). */
++export function detectAvatarMime(bytes: Uint8Array): AvatarMime | null {
++  if (bytes.length >= 3 && startsWith(bytes, [0xff, 0xd8, 0xff])) return 'image/jpeg'
++  const isRiff = bytes.length >= 12 && startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) // « RIFF »
++  if (isRiff && startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8)) return 'image/webp' // « WEBP »
++  return null
++}
++
++/** Message d'erreur, ou null si la variante est acceptable. */
++export function validateAvatarBytes(bytes: Uint8Array, size: AvatarSize) {
++  if (bytes.length === 0) return 'Image vide'
++  if (bytes.length > AVATAR_MAX_BYTES[size]) return `Image trop lourde (maximum ${Math.round(AVATAR_MAX_BYTES[size] / 1000)} Ko)`
++  if (!detectAvatarMime(bytes)) return 'Format non pris en charge (JPEG ou WebP)'
++  return null
++}
+diff --git a/apps/web/src/services/user/database/user.mutations.ts b/apps/web/src/services/user/database/user.mutations.ts
+index 307053e..2fee359 100644
+--- a/apps/web/src/services/user/database/user.mutations.ts
++++ b/apps/web/src/services/user/database/user.mutations.ts
+@@ -33,3 +33,8 @@ export async function updatePerson(tx: Prisma.TransactionClient, userId: string,
+ export async function deleteJustCreatedPerson(userId: string) {
+   await prisma.user.delete({ where: { id: userId }, select: { id: true } })
+ }
++
++/** Photo de la personne : chemin storage relatif (voir `avatar.policy.ts`), ou null pour la retirer. */
++export async function setPersonAvatar(userId: string, avatarUrl: string | null) {
++  return prisma.user.update({ where: { id: userId }, data: { avatarUrl }, select: { id: true } })
++}
+diff --git a/apps/web/tests/avatarPolicy.test.ts b/apps/web/tests/avatarPolicy.test.ts
+new file mode 100644
+index 0000000..b0f2a7f
+--- /dev/null
++++ b/apps/web/tests/avatarPolicy.test.ts
+@@ -0,0 +1,68 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import {
++  AVATAR_MAX_BYTES,
++  avatarFileName,
++  avatarPublicId,
++  buildAvatarPath,
++  detectAvatarMime,
++  parseAvatarPath,
++  validateAvatarBytes,
++} from '../src/services/user/avatar.policy.ts'
++import { cloudinaryConfig, signCloudinaryParams } from '../src/lib/avatars/cloudinary.ts'
++import { avatarsRoot } from '../src/lib/avatars/files.ts'
++
++const SCHOOL = '0b0c6b0e-3a4c-4f7a-9a52-6d1f0f6f4a10'
++const USER = '7f2d9a54-1c3e-4b8d-8f0a-2a9d5e6b7c11'
++const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10])
++const webp = Uint8Array.from([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50])
++
++test('le chemin d’avatar est versionné et se relit à l’identique', () => {
++  const path = buildAvatarPath(SCHOOL, USER, 1766150000000)
++  assert.equal(path, `schools/${SCHOOL}/avatars/${USER}-1766150000000`)
++  assert.deepEqual(parseAvatarPath(path), { schoolId: SCHOOL, userId: USER, version: 1766150000000 })
++})
++
++test('un chemin hors format est refusé (traversée, URL, extension)', () => {
++  for (const bad of [`../${SCHOOL}`, `schools/${SCHOOL}/avatars/../x-1766150000000`, 'https://x.test/a.png', `schools/${SCHOOL}/avatars/${USER}-1766150000000.png`, '']) {
++    assert.equal(parseAvatarPath(bad), null, bad)
++  }
++})
++
++test('noms de fichier et identifiants Cloudinary par variante', () => {
++  const path = buildAvatarPath(SCHOOL, USER, 1766150000000)
++  assert.equal(avatarFileName(path, 'thumb'), `${path}.thumb`)
++  assert.equal(avatarPublicId(path, 'full'), `${path}_full`)
++})
++
++test('le type réel est lu dans les octets, pas annoncé', () => {
++  assert.equal(detectAvatarMime(jpeg), 'image/jpeg')
++  assert.equal(detectAvatarMime(webp), 'image/webp')
++  assert.equal(detectAvatarMime(Uint8Array.from([0x89, 0x50, 0x4e, 0x47])), null) // PNG : le client convertit avant l'envoi
++  assert.equal(detectAvatarMime(new Uint8Array()), null)
++})
++
++test('validation : vide, trop lourd, format inconnu', () => {
++  assert.equal(validateAvatarBytes(jpeg, 'full'), null)
++  assert.equal(validateAvatarBytes(new Uint8Array(), 'full'), 'Image vide')
++  assert.match(validateAvatarBytes(new Uint8Array(AVATAR_MAX_BYTES.thumb + 1).fill(0xff), 'thumb')!, /trop lourde/)
++  assert.match(validateAvatarBytes(Uint8Array.from([1, 2, 3]), 'full')!, /Format/)
++})
++
++test('signature Cloudinary : exemple de la documentation officielle', () => {
++  const signature = signCloudinaryParams(
++    { eager: 'w_400,h_300,c_pad|w_260,h_200,c_crop', public_id: 'sample_image', timestamp: 1315060510 },
++    'abcd',
++  )
++  assert.equal(signature, 'bfd09f95f331f558cbd1320e67aa8d488770583e')
++})
++
++test('Cloudinary n’est actif que si les trois variables sont posées', () => {
++  assert.equal(cloudinaryConfig({ CLOUDINARY_CLOUD_NAME: 'c', CLOUDINARY_API_KEY: 'k' }), null)
++  assert.deepEqual(cloudinaryConfig({ CLOUDINARY_CLOUD_NAME: 'c', CLOUDINARY_API_KEY: 'k', CLOUDINARY_API_SECRET: 's' }), { cloudName: 'c', apiKey: 'k', apiSecret: 's' })
++})
++
++test('dossier des photos : AVATAR_DIR, sinon à côté de la base du hub', () => {
++  assert.match(avatarsRoot({ AVATAR_DIR: '/data/photos' }).replaceAll('\\', '/'), /\/data\/photos$/)
++  assert.match(avatarsRoot({ PGLITE_DATA_DIR: '/hub/db' }).replaceAll('\\', '/'), /\/hub\/avatars$/)
++})
+diff --git a/docs/passasion.md b/docs/passasion.md
+index 6fabb83..e0446de 100644
+--- a/docs/passasion.md
++++ b/docs/passasion.md
+@@ -185,6 +185,8 @@ Fait et vérifié :
+     - Purges R4 (`modules/maintenance/{retentionPolicy,purgeRawData}.ts` + CLI `bun run maintenance:purge`) : `ImportRow` (30 j après application/annulation), `SyncReceipt` (90 j), vidage `PaymentTransaction.rawPayload` (90 j après rapprochement, ligne conservée).
+     - Vérifié : `generate:types --all` (53 services), `generate:types-check`, `generate:naming`, `test:lot7-production` (3/3), `test:attendance-rules` (2/2) et `apps/web` `ts:check` verts.
+ 
++- **Photo de l'élève (19 déc. 2026)** : stockée sur `User.avatarUrl` (chemin relatif versionné `schools/<schoolId>/avatars/<userId>-<version>`, règles dans `services/user/avatar.policy.ts`). Le hub garde les fichiers sur disque (`AVATAR_DIR`, sinon à côté de la base PGlite) en deux variantes carrées (`full` 480 px, `thumb` 96 px) recadrées par le client ; Cloudinary est un miroir facultatif (`CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET`, API REST signée dans `lib/avatars/cloudinary.ts`) : envoi en arrière-plan, marqueur `.cloud-pending` tant qu'il n'a pas abouti, relance à chaque nouvelle photo, et restauration depuis Cloudinary si le fichier local manque. Routes HTTP hors RPC (multipart), **transport seulement** (session + droit, lecture du corps, appel du module ; la logique vit dans `modules/student/studentPhoto.ts` — `replaceStudentPhoto`, `removeStudentPhoto` — et `modules/avatar/readAvatar.ts`, le multipart est lu par `lib/avatars/form.ts`) : `POST|DELETE /api/students/[studentId]/photo` (permission `STUDENT`/`UPDATE`, audit `STUDENT_PHOTO`) et `GET /api/avatars/<chemin>?size=thumb|full` (membres de l'école propriétaire, cache immuable). Desktop : `lib/avatars.ts` (cache mémoire + Cache API du webview, `useAvatarSrc`), `PhotoField` dans la fiche (à l'admission, la photo est envoyée après la création), `Avatar` de `@epe/ui` accepte `src`. Vérifié : `test:avatar` (8/8), `bun test src` (45/45), `ts:check` web et desktop OK.
++
+ ## 6. Pièges et limites connus
+ - L'application enseignant garde l'adresse IP du hub : si elle change, il faut se déconnecter (en ligne) puis rechoisir le serveur.
+ - La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).
+@@ -209,6 +211,7 @@ Fait et vérifié :
+ - Le build `next build` télécharge les polices Google (réseau requis au build, pas à l'exécution) ; dans le sandbox elles étaient retirées temporairement (non commité).
+ - Taille de l'installateur : standalone ~95 Mo + Node ~80 Mo ; chemins profonds de `node_modules/.bun` à surveiller pour NSIS (limite de chemin Windows).
+ - Balise UDP : non testée sur de vrais appareils (point d'accès Android, Windows, pare-feu Windows qui peut bloquer l'écoute UDP).
++- Photos : les routes d'envoi et de lecture ne passent pas par le RPC JSON (donc hors liste `ACTIONS`) ; Cloudinary est en lecture publique par identifiant (chemin avec UUID, non devinable mais pas privé) ; pas de purge des anciennes entrées du cache des clients ; le hub n'est pas joignable hors LAN/Internet, donc pas de photo sans lui ; envoi hors ligne depuis un client non géré (file d'attente à faire) ; seules les photos d'élèves sont branchées (enseignants, tuteurs, logo de l'école : même mécanisme à réutiliser).
+ 
+ ## 7. Prochaines étapes
+ 1. **Phase 3 — P2 (`docs/PLAN.md`)** :
+diff --git a/packages/ui/src/primitives.tsx b/packages/ui/src/primitives.tsx
+index 1a848aa..f698050 100644
+--- a/packages/ui/src/primitives.tsx
++++ b/packages/ui/src/primitives.tsx
+@@ -105,7 +105,11 @@ export function initialsOf(...parts: (string | null | undefined)[]) {
+   return (letters.length > 1 ? letters[0]! + letters[letters.length - 1]! : (letters[0] ?? '?')).slice(0, 2)
+ }
+ 
+-export function Avatar({ name, size = 28 }: { name: string; size?: number }) {
++/** Photo si `src` est fourni, sinon initiales (aussi tant que la photo se charge ou si elle est introuvable). */
++export function Avatar({ name, size = 28, src }: { name: string; size?: number; src?: string | null }) {
++  if (src) {
++    return <img src={src} alt="" draggable={false} className="shrink-0 rounded-xs object-cover" style={{ width: size, height: size }} />
++  }
+   return (
+     <span
+       className="inline-flex shrink-0 items-center justify-center rounded-xs bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
+-- 
+2.43.0
+

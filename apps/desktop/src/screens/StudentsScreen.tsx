@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import {
-  Avatar,
   Badge,
   Banner,
   buttonClass,
@@ -19,6 +18,7 @@ import { dataOf, useApiData } from '../lib/useApiData'
 import { Link } from '@tanstack/react-router'
 import { PATHS } from '../lib/views'
 import { StudentDrawer, type ClassroomChoice } from './students/StudentDrawer'
+import { StudentAvatar } from './students/StudentAvatar'
 import { ApplicantsTab } from './students/ApplicantsTab'
 import { StudentExitsTab } from './students/StudentExitsTab'
 import { ImportTab } from './students/ImportTab'
@@ -147,7 +147,7 @@ export function StudentsScreen({ api }: { api: Api }) {
                     <tr key={s.id} className="cursor-pointer border-t border-[var(--border)]" onClick={() => setOpen({ id: s.id })}>
                       <td className="py-2">
                         <button className="flex items-center gap-3 text-left" onClick={(e) => { e.stopPropagation(); setOpen({ id: s.id }) }}>
-                          <Avatar name={`${s.firstName} ${s.lastName}`} />
+                          <StudentAvatar name={`${s.firstName} ${s.lastName}`} path={s.avatarUrl} />
                           <span>
                             <span className="block font-medium">{formatStudentName(s)}</span>
                             <span className="block text-xs text-[var(--muted)]">{s.matricule}</span>

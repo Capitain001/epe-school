@@ -44,3 +44,12 @@ export async function getLastMatricule(schoolId: string, prefix: string) {
   })
   return last?.matricule ?? null
 }
+
+/** Personne du dossier et photo actuelle (non caché : sert à écrire). Scopé école, dossiers supprimés exclus. */
+export async function findStudentPerson(studentId: string, schoolId: string) {
+  const student = await prisma.student.findFirst({
+    where: { id: studentId, schoolId, deletedAt: null },
+    select: { user: { select: { id: true, avatarUrl: true } } },
+  })
+  return student?.user ?? null
+}
