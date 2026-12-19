@@ -12,7 +12,7 @@ Service du modèle `Document` : pièce jointe polymorphe (`resourceType` + `reso
 | `purge.policy.ts` | Règles pures de purge (fichiers supprimés, orphelins) |
 | `validation.ts` | Schémas Valibot (champs d'envoi, liste, suppression) |
 | `cache.ts` | `DOCUMENT_GRAPH` ; les écritures invalident les listes par ressource |
-| `actions/` | `listDocumentsAction`, `removeDocumentAction` (l'envoi passe par `POST /api/documents`) |
+| `actions/` | `getDocumentsAction`, `removeDocumentAction` (l'envoi passe par `POST /api/documents`) |
 | `database/` | Requêtes et mutations Prisma (incrément conditionnel du stockage en SQL brut) |
 | `server.ts` | Barrel server-only |
 

@@ -8,7 +8,7 @@ import { formatDateTime } from '../../lib/format'
 import { dataOf, expectData, useActionRunner, useApiData, type DataOf } from '../../lib/useApiData'
 
 type Api = ReturnType<typeof createApi>
-type DocumentRow = DataOf<Api['listDocumentsAction']>[number]
+type DocumentRow = DataOf<Api['getDocumentsAction']>[number]
 
 /**
  * Pièces jointes d'un élément (fiche élève, candidature, dépense, conseil de classe…). Réutilisable : le serveur décide
@@ -28,7 +28,7 @@ export function DocumentAttachmentsPanel({
   types?: readonly DocumentType[]
   title?: string
 }) {
-  const list = useApiData(() => api.listDocumentsAction({ resourceType, resourceId }), [api, resourceType, resourceId])
+  const list = useApiData(() => api.getDocumentsAction({ resourceType, resourceId }), [api, resourceType, resourceId])
   const writer = useActionRunner()
   const input = useRef<HTMLInputElement>(null)
   const [type, setType] = useState<DocumentType>(types[0] ?? 'GENERAL')

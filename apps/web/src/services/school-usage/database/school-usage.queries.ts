@@ -12,7 +12,7 @@ export async function getStorageUsage(schoolId: string) {
 }
 
 /** Compteurs de stockage enregistrés, toutes écoles (maintenance : comparaison avec la somme des documents actifs). */
-export async function listRecordedStorageUsage() {
+export async function getRecordedStorageUsage() {
   const rows = await prisma.schoolUsage.findMany({ select: { schoolId: true, usedStorage: true } })
   return rows.map((row) => ({ schoolId: row.schoolId, usedStorage: Number(row.usedStorage) }))
 }

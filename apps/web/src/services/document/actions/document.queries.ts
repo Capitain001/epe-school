@@ -7,7 +7,7 @@ import { buildError } from '@/utils/server/error'
 import { ERROR_CODES } from '@/config'
 import { listDocumentsSchema, type ListDocumentsInput } from '../validation'
 
-export async function listDocumentsAction(input: ListDocumentsInput) {
+export async function getDocumentsAction(input: ListDocumentsInput) {
   const auth = await authAccess({ permission: { resource: 'DOCUMENT', action: 'READ' } })
   if (!auth.data) return { error: auth.error }
 

@@ -26,4 +26,4 @@ Les octets (photos, pièces jointes) ne passent pas par du JSON : routes Next d�
 | `POST /api/documents` | Envoi d'une pièce jointe (multipart : `resourceType`, `resourceId`, `type`, `file`) ; 10 Mo |
 | `GET /api/documents/<documentId>` | Téléchargement par identifiant ; 404 si autre école, supprimé ou inconnu ; `no-store` |
 
-Actions RPC associées (T2a) : `listDocumentsAction({ resourceType, resourceId })` et `removeDocumentAction({ documentId })`.
+Actions RPC associées (T2a) : `getDocumentsAction({ resourceType, resourceId })` et `removeDocumentAction({ documentId })`.

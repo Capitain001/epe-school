@@ -38,7 +38,7 @@ export async function findDocument(documentId: string, schoolId: string) {
 }
 
 /** Toutes les lignes (supprimées comprises) pour rapprocher le disque : maintenance seulement, non cachée, toutes écoles. */
-export async function listDocumentFileRefs() {
+export async function getDocumentFileRefs() {
   return prisma.document.findMany({ select: { id: true, schoolId: true, path: true, deletedAt: true } })
 }
 

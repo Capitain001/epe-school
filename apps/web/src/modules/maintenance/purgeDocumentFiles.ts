@@ -1,8 +1,8 @@
 import 'server-only'
 import { isTemporaryKey, listStoredFiles, removeStoredFile } from '@/lib/storage/storedFiles'
 import { findStorageDrift, planDocumentPurge } from '@/services/document/purge.policy'
-import { getActiveDocumentBytesBySchool, listDocumentFileRefs } from '@/services/document/server'
-import { listRecordedStorageUsage } from '@/services/school-usage/server'
+import { getActiveDocumentBytesBySchool, getDocumentFileRefs } from '@/services/document/server'
+import { getRecordedStorageUsage } from '@/services/school-usage/server'
 
 /**
  * Purge des fichiers de pièces jointes (D12) : retire les fichiers de documents supprimés depuis plus de 30 jours,
@@ -10,12 +10,12 @@ import { listRecordedStorageUsage } from '@/services/school-usage/server'
  * compteur de stockage sont SIGNALÉS, jamais corrigés en silence.
  */
 export async function purgeDocumentFiles(now: Date, deletedBefore: Date) {
-  const [documents, files] = await Promise.all([listDocumentFileRefs(), listStoredFiles('schools')])
+  const [documents, files] = await Promise.all([getDocumentFileRefs(), listStoredFiles('schools')])
   const plan = planDocumentPurge({ documents, files, deletedBefore, now, isTemporary: isTemporaryKey })
 
   for (const key of [...plan.removeDeleted, ...plan.removeOrphans, ...plan.removeTemporary]) await removeStoredFile(key)
 
-  const drift = findStorageDrift(await listRecordedStorageUsage(), await getActiveDocumentBytesBySchool())
+  const drift = findStorageDrift(await getRecordedStorageUsage(), await getActiveDocumentBytesBySchool())
   return {
     removedDeletedFiles: plan.removeDeleted.length,
     removedOrphanFiles: plan.removeOrphans.length,

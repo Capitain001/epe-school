@@ -31,6 +31,7 @@
     "test:login-tracking": "node --experimental-strip-types --test tests/loginTracking.test.ts",
     "test:timetable-rules": "node --experimental-strip-types --test tests/timetableRules.test.ts",
     "test:document-storage": "node --experimental-strip-types --test tests/documentStoragePolicy.test.ts",
+    "test:document-storage-db": "node --experimental-strip-types --test tests/documentStorageDb.test.ts",
     "test:avatar": "node --experimental-strip-types --test tests/avatarPolicy.test.ts",
     "test:student-policy": "node --experimental-strip-types --test tests/studentPolicy.test.ts",
     "test:lot2-people": "node --experimental-strip-types --test tests/lot2PeopleRules.test.ts",

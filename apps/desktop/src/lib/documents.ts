@@ -1,5 +1,5 @@
 // Envoi et téléchargement des pièces jointes : routes HTTP du hub, hors RPC (les octets ne passent pas par du JSON).
-// La liste et la suppression passent par les actions RPC (`listDocumentsAction`, `removeDocumentAction`).
+// La liste et la suppression passent par les actions RPC (`getDocumentsAction`, `removeDocumentAction`).
 import type { AttachableResourceType, DocumentType } from '@epe/types'
 import { NetworkError } from '@epe/rpc'
 import { currentHubUrl, hubFetch } from './avatars'
