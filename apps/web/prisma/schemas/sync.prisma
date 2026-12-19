@@ -58,3 +58,41 @@ enum SyncOutcome {
 
   @@schema("public")
 }
+
+// ─── T1a : Journal incrémental par école (une ligne par entité) ──────────────
+
+// Compteur monotone par école, incrémenté sous verrou dans la transaction
+// d'écriture via `sync_next_seq(schoolId)` (post-migrate/80_sync_journal.sql).
+model SyncCursor {
+  schoolId String @id @db.Uuid
+  lastSeq  BigInt @default(0)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@schema("public")
+}
+
+enum SyncChangeOp {
+  UPSERT
+  DELETE
+
+  @@schema("public")
+}
+
+// Une ligne par (école, entité, identifiant) : ne grossit pas au-delà du nombre
+// d'entités. Un client au curseur 0 reçoit l'état complet avec le même protocole.
+model SyncChange {
+  id        String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId  String       @db.Uuid
+  entity    String
+  entityId  String       @db.Uuid
+  seq       BigInt
+  op        SyncChangeOp
+  changedAt DateTime     @default(now())
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, entity, entityId])
+  @@index([schoolId, seq])
+  @@schema("public")
+}

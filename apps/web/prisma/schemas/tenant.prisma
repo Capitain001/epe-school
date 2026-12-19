@@ -142,6 +142,8 @@ model School {
   importRows             ImportRow[]
   numberRanges           NumberRange[]
   syncReceipts           SyncReceipt[]
+  syncCursor             SyncCursor?
+  syncChanges            SyncChange[]
   disciplineIncidents    DisciplineIncident[]
   disciplineSanctions    DisciplineSanction[]
   announcements          Announcement[]

@@ -22,22 +22,32 @@ export async function openCashSession(
       })
     }
 
-    return tx.cashSession.create({
-      data: {
-        schoolId,
-        cashierId,
-        initialBalance: input.initialBalance,
-        notes: input.notes || null,
-      },
-      select: {
-        id: true,
-        cashierId: true,
-        openedAt: true,
-        closedAt: true,
-        initialBalance: true,
-        notes: true,
-      },
-    })
+    try {
+      return await tx.cashSession.create({
+        data: {
+          schoolId,
+          cashierId,
+          initialBalance: input.initialBalance,
+          notes: input.notes || null,
+        },
+        select: {
+          id: true,
+          cashierId: true,
+          openedAt: true,
+          closedAt: true,
+          initialBalance: true,
+          notes: true,
+        },
+      })
+    } catch (error: unknown) {
+      if (typeof error === 'object' && error !== null && 'code' in error && (error as { code?: string }).code === 'P2002') {
+        throw new AppError({
+          message: 'Une session de caisse est déjà ouverte pour ce caissier.',
+          code: ERROR_CODES.CONFLICT,
+        })
+      }
+      throw error
+    }
   })
 
   invalidateEvent('CASH_SESSION_OPENED', schoolId)

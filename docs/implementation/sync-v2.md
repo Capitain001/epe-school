@@ -1,50 +1,6 @@
-une partie de T1 est fait initialament dans le projet
-
-
-**Déjà fait**
-
-| Brique | Où |
-|---|---|
-| Hub école embarqué (PGlite), supervisé par un sidecar | `crates/lan-host`, étapes 5, 7, 8 |
-| Découverte du hub par balise UDP (identifiant du hub, port) | `crates/lan-discovery`, étape 6 |
-| Identité persistante du hub (`hub-id`, `hub-secret`) | `lan-host::identity` |
-| Jeton de session dans le coffre du système | étape 9 |
-| Base locale SQLite avec outbox d'appel, migrations versionnées, envoi par lots | `packages/local-db`, étape 10 |
-| Application enseignant avec appel en ligne et hors ligne | `apps/teacher`, étape 11 |
-| Idempotence des rejeux, par `(schoolId, deviceId, clientMutationId)` | `SyncReceipt`, intégré dans `POST /api/sync/attendance` |
-| Rejet motivé et dernier écrivain gagnant pour l'appel (`base_updated_at` / `server_updated_at`) | `applyAttendanceOperation` |
-| Attribution de plages de numéros disjointes pour le hors ligne | `number-range` |
-| Purge des journaux d'idempotence (90 j) | `maintenance:purge` |
-
-La passation fixe aussi des décisions d'architecture que je reprends telles quelles :
-- Le hub fait foi pendant une coupure Internet.
-- Les enseignants ne font hors ligne que l'appel, les notes et la consultation des effectifs.
-- Les inscriptions, paiements et emplois du temps restent réservés au hub.
-
-**Reste à faire pour T1**
-
-| Manque | Constat dans le code |
-|---|---|
-| Journal `seq` et pull `since=seq` | Rien n'existe. `GET /api/sync/roster` renvoie un instantané par date, pas un flux incrémental. |
-| Notes hors ligne | Aucune table locale ni opération de synchro pour les notes. La base locale ne gère que l'appel. |
-| Repli hub → cloud | Le client pousse vers le premier hub joignable, mais aucun protocole de réconciliation hub ↔ cloud n'est codé. |
-| Retrouver le hub par son identifiant quand son IP change | Listé « à faire » dans la passation. La session garde l'adresse IP. |
-| Chiffrement de la base locale | Listé « à décider » (SQLCipher). |
-| Vue fondateur multi-sites | Pas commencée. |
-
-
-
-**T1-suite que je propose d'écrire**, dans cet ordre :
-1. **T1a — Journal `seq` et pull incrémental**, qui remplace l'instantané par date et sert de base à tout le reste.
-2. **T1b — Notes hors ligne** (table locale, outbox, règles `isLocked` / `maxScore`), qui réutilise ce qui marche pour l'appel.
-3. **T1c — Reconnexion par `hub_id`** et décision SQLCipher.
-4. **T1d — Réconciliation hub ↔ cloud** et vue fondateur, en dernier : c'est le plus lourd, et il sert surtout aux écoles multi-sites.
-
-
-
 # T1 — Synchro avancée, notes hors ligne & reconnexion (plan d'architecture)
 
-> Statut : **Proposé — à valider par le propriétaire.**
+> Statut : **Décisions validées par le propriétaire (19 déc. 2026) — prêt pour T1a.**
 > **Contexte : développement pur.** Aucune donnée de production n'existe ni ne doit être envisagée : pas de rétrocompatibilité d'API, pas de migration de données, pas de période de transition. On remplace, on ne fait pas coexister ; les bases de développement se recréent.
 > Base : état de `main` au 19 déc. 2026 (`docs/passasion.md`, étapes 1–16 + lot A + Phase 3).
 > Ce plan est un **T1-suite** : il complète ce qui existe, il ne le remplace pas.
@@ -92,11 +48,17 @@ Chaque écriture met à jour la ligne de l'entité avec un nouveau `seq`. Consé
 **D2 — `seq` attribué sous verrou, jamais par séquence globale.**
 Une séquence Postgres globale peut valider le `seq` 6 avant le 5 : un client qui a lu jusqu'à 6 ne verrait jamais 5. On utilise donc un compteur par école (`SyncCursor(schoolId, lastSeq)`) incrémenté par `UPDATE … RETURNING` **dans la transaction de l'écriture** : le verrou de ligne est tenu jusqu'au commit, donc les `seq` deviennent visibles dans l'ordre. Coût : les écritures d'une même école sont sérialisées sur ce compteur, acceptable à l'échelle d'une école (et PGlite est de toute façon mono-connexion).
 
-**D3 — Alimentation par déclencheurs SQL (`post-migrate/70_sync_journal.sql`), pas par le code applicatif.**
-Un oubli dans un service ne doit pas créer un trou de synchro. Les déclencheurs `AFTER INSERT/UPDATE` sur les tables synchronisées appellent une fonction unique `sync_touch(entity, schoolId, id, op)`. Un `UPDATE` qui pose `deletedAt` produit `op = DELETE` (suppression logique = tombstone). Les déclencheurs et `btree_gist` fonctionnent déjà sur PGlite (validé en Phase 3) : à re-vérifier explicitement pour ce nouveau script.
+**D3 — Alimentation par déclencheurs SQL (`post-migrate/80_sync_journal.sql`), pas par le code applicatif.**
+Un oubli dans un service ne doit pas créer un trou de synchro. Les déclencheurs sont `AFTER INSERT OR UPDATE OR DELETE` et appellent une fonction unique `sync_touch(entity, schoolId, id, op)`. Vérifié dans `prisma/schemas` : `Grade`, `Attendance`, `Term`, `Subject`, `TimePeriod`, `ClassSubject`, `AcademicYear` et `ClassCouncil` n'ont **pas** de `deletedAt` ⇒ un `DELETE` physique produit `op = DELETE` (tombstone) ; `Evaluation`, `Enrollment`, `Classroom`, `TimetableSlot` et `Student` ont `deletedAt` ⇒ un `UPDATE` qui le pose produit aussi `op = DELETE`. Numéro `80` : `60_sync.sql` et `70_communication.sql` existent déjà, et le journal doit s'exécuter **après** tous les scripts qui créent les tables suivies. Les déclencheurs et `btree_gist` fonctionnent déjà sur PGlite (validé en Phase 3) : à re-vérifier explicitement pour ce nouveau script.
 
 **D4 — Périmètre du journal : uniquement les entités que les clients lisent.**
-v1 : `TimetableSlot`, `TimePeriod`, `Enrollment` (+ identité élève projetée), `Classroom`, `Subject`, `Term`, `Evaluation`, `Grade`, `Attendance`. Pas de journal pour la finance, la discipline, etc. (hub uniquement). Ajouter une entité = une ligne de registre + un déclencheur.
+v1 : `TimetableSlot`, `TimePeriod`, `Enrollment` (+ identité élève projetée), `Classroom`, `ClassSubject` (affectations `(classe, matière)`, nécessaires pour créer une évaluation hors ligne, D8 / D11b-2), `Subject`, `AcademicYear`, `Term`, `ClassCouncil` (clôture de trimestre, D11b-3), `Evaluation`, `Grade`, `Attendance`. Pas de journal pour la finance, la discipline, etc. (hub uniquement). Ajouter une entité = une ligne de registre + un déclencheur.
+
+**D4a — Propagation de l'identité élève.**
+L'identité (matricule, nom, prénom, photo) vit sur `Student` et `User`, pas sur `Enrollment` : un changement n'émettrait aucun `SyncChange`. Décision : des déclencheurs sur `Student` (matricule) et `User` (`firstName`, `lastName`, `avatarUrl`) appellent `sync_touch('Enrollment', …)` pour les inscriptions actives concernées. Pas de nouvelle entité ni de nouvelle table côté client.
+
+**D4b — `apps/desktop` reste en RPC direct sur le hub (validé).**
+Le pull et la base locale ne servent qu'aux clients hors ligne (`apps/teacher`). L'application de l'administration n'a pas de copie locale : inscriptions, paiements et emplois du temps gardent leur cohérence immédiate (places disponibles, caisse).
 
 **D5 — Visibilité calculée au pull, par projection.**
 Chaque entité a une fonction `project(entityId, actor) → données | null`. `null` (hors périmètre ou supprimé) ⇒ le pull émet `REMOVE`. Cela gère « le créneau a été réattribué à un autre enseignant » sans journal par utilisateur. Isolation école : `schoolId` toujours dérivé de la session, jamais du client.
@@ -107,13 +69,17 @@ Chaque entité a une fonction `project(entityId, actor) → données | null`. `n
 - `nextSeq` est persisté côté client **dans la même transaction SQLite** que l'application des changements (pas de curseur avancé sans données appliquées).
 - Curseur inconnu ou supérieur au `lastSeq` serveur (hub recréé) ⇒ réponse `RESET` : le client vide ses tables synchronisées **hors outbox** et repart de `0`.
 
-**D7 — Remplacement net.** `GET /api/sync/roster` et `POST /api/sync/attendance` sont **supprimés dans le même lot** que l'arrivée de `pull` / `push` ; `apps/teacher` et `packages/local-db` sont adaptés d'un seul bloc. Aucun alias, aucune double implémentation.
+**D7 — Remplacement net.**
+`GET /api/sync/roster` et `POST /api/sync/attendance` sont **supprimés dans le même lot** que l'arrivée de `pull` / `push` ; `apps/teacher` et `packages/local-db` sont adaptés d'un seul bloc. Aucun alias, aucune double implémentation.
 
 ### 3.2 Poussée généralisée
 `POST /api/sync/push` : `{ operations: [{ operationId, type, payload }] }`, **registre de gestionnaires** `type → handler` (`ATTENDANCE` = `applyAttendanceOperation` existant ; `EVALUATION` et `GRADE` en T1b). Même table `SyncReceipt`, même idempotence, mêmes résultats `APPLIED | CONFLICT_SERVER_WINS | REJECTED`. L'ancienne route `/api/sync/attendance` est supprimée (D7).
 
+**D7b — Permissions par handler.**
+La route `push` authentifie la session et vérifie `x-local-school-id === schoolId` (409 sinon), puis **chaque handler du registre déclare et vérifie sa permission** avec `ownershipRoles: ['TEACHER']` : `ATTENDANCE / CREATE`, `EVALUATION / CREATE | UPDATE`, `GRADE / CREATE | UPDATE`. Un lot peut mélanger des types : une opération refusée est rejetée seule (motif « permission »), les autres sont traitées.
+
 ### 3.3 Schéma
-2 tables nouvelles (`SyncChange`, `SyncCursor`) dans `prisma/schemas/sync.prisma` + script `post-migrate/70_sync_journal.sql` (déclencheurs). Aucun changement des modèles existants. Rejouer `hub:db:prepare` sur PGlite vierge **et** sur une base préexistante (idempotence).
+2 tables nouvelles (`SyncChange`, `SyncCursor`) dans `prisma/schemas/sync.prisma` + script `post-migrate/80_sync_journal.sql` (déclencheurs). Aucun changement des modèles existants. Rejouer `hub:db:prepare` sur PGlite vierge **et** sur une base préexistante (idempotence).
 
 ### 3.4 Côté client (`packages/local-db`)
 Schéma local **réécrit directement** (aucune base locale publiée à préserver : les bases de développement sont supprimées et recréées) : table `sync_state(key, value)` (curseur) et tables locales alimentées par le pull ; les tables `roster_*` sont remplacées, pas conservées. Le mécanisme `upgradeLocalSchema` (`PRAGMA user_version`) est gardé, car c'est la structure du code, pas une contrainte de compatibilité. Cycle : **push d'abord, pull ensuite** (comportement actuel conservé), déclenché à la saisie, toutes les 15 s, et à la reconnexion.
@@ -128,15 +94,20 @@ Schéma local **réécrit directement** (aucune base locale publiée à préserv
 ## 4. T1b — Notes hors ligne
 
 ### 4.1 Décisions
-**D8 — L'enseignant peut créer une évaluation hors ligne, puis y saisir des notes (décision validée par le propriétaire).** Comme une évaluation engage la classe et la moyenne, la création est encadrée par des règles strictes (D11b) et reste **modifiable par l'enseignant uniquement dans un périmètre étroit** : créer ; modifier le titre et la date ; modifier barème/coefficient **seulement tant qu'aucune note n'existe**. La suppression reste réservée au hub / à l'administration.
+**D8 — L'enseignant peut créer une évaluation hors ligne, puis y saisir des notes (décision validée par le propriétaire).**
+Comme une évaluation engage la classe et la moyenne, la création est encadrée par des règles strictes (D11b) et reste **modifiable par l'enseignant uniquement dans un périmètre étroit** : créer ; modifier le titre et la date ; modifier barème/coefficient **seulement tant qu'aucune note n'existe**. La suppression reste réservée au hub / à l'administration.
 
-**D8b — Identifiant d'évaluation généré côté client (UUID v7).** Nécessaire pour que les notes saisies hors ligne puissent référencer une évaluation que le serveur n'a pas encore vue. Le serveur accepte l'`id` fourni après validation du format ; un `id` déjà existant avec un contenu identique est un rejeu (no-op), avec un contenu différent il est **rejeté**. Le `schoolId` vient toujours de la session.
+**D8b — Identifiant d'évaluation généré côté client (UUID v7).**
+Nécessaire pour que les notes saisies hors ligne puissent référencer une évaluation que le serveur n'a pas encore vue. Le serveur accepte l'`id` fourni après validation du format ; un `id` déjà existant avec un contenu identique est un rejeu (no-op), avec un contenu différent il est **rejeté**. Le `schoolId` vient toujours de la session.
 
-**D8c — Dépendances dans l'outbox.** Une note saisie sur une évaluation créée hors ligne dépend de l'opération `EVALUATION` correspondante : les opérations sont envoyées **dans l'ordre de création** et traitées dans l'ordre au sein d'un lot. Si l'évaluation est rejetée, les notes qui en dépendent sont rejetées avec le motif « évaluation rejetée : <motif> » (jamais supprimées en silence), et restent visibles localement pour être recopiées ou abandonnées.
+**D8c — Dépendances dans l'outbox.**
+Une note saisie sur une évaluation créée hors ligne dépend de l'opération `EVALUATION` correspondante : les opérations sont envoyées **dans l'ordre de création** et traitées dans l'ordre au sein d'un lot. Si l'évaluation est rejetée, les notes qui en dépendent sont rejetées avec le motif « évaluation rejetée : <motif> » (jamais supprimées en silence), et restent visibles localement pour être recopiées ou abandonnées.
 
-**D9 — Notes = concurrence optimiste, jamais « dernier écrivain gagne ».** Une note est un enjeu plus élevé qu'un pointage : une correction faite par l'administration ne doit pas être écrasée silencieusement par une saisie hors ligne ancienne. Même mécanisme que l'appel (`baseUpdatedAt`), conflit ⇒ `CONFLICT_SERVER_WINS` + `currentUpdatedAt`, et l'enseignant **voit** le conflit et choisit (reprendre la valeur serveur ou ressaisir).
+**D9 — Notes = concurrence optimiste, jamais « dernier écrivain gagne ».**
+Une note est un enjeu plus élevé qu'un pointage : une correction faite par l'administration ne doit pas être écrasée silencieusement par une saisie hors ligne ancienne. Même mécanisme que l'appel (`baseUpdatedAt`), conflit ⇒ `CONFLICT_SERVER_WINS` + `currentUpdatedAt`, et l'enseignant **voit** le conflit et choisit (reprendre la valeur serveur ou ressaisir).
 
-**D10 — Clé naturelle, pas d'id client.** `Grade` est unique sur `(evaluationId, enrollmentId)` : l'opération `GRADE` cible cette paire, ce qui rend la création idempotente par construction (en plus de `SyncReceipt`).
+**D10 — Clé naturelle, pas d'id client.**
+`Grade` est unique sur `(evaluationId, enrollmentId)` : l'opération `GRADE` cible cette paire, ce qui rend la création idempotente par construction (en plus de `SyncReceipt`).
 
 **D11 — Règles de rejet** (fonction pure `getGradeRejectionReason`, testée) :
 1. évaluation ou inscription introuvable dans l'école ;
@@ -150,15 +121,16 @@ Le rejet est **définitif** (pas de nouvelle tentative) ; une panne technique ne
 **D11b — Règles de rejet de la création / modification d'une évaluation** (fonction pure `getEvaluationRejectionReason`, testée) :
 1. classe, matière ou trimestre introuvables dans l'école ;
 2. l'enseignant n'est pas affecté à cette `(classe, matière)` (même règle de propriété que D11-3) ;
-3. le trimestre n'appartient pas à l'année académique courante, ou est clos ;
+3. le trimestre n'appartient pas à l'année académique courante (`term.academicYear.isCurrent`), ou la classe est clôturée pour ce trimestre (`ClassCouncil(classroomId, termId).isClosed = true`) — `Term` n'a pas de champ « clos », la clôture est portée par `ClassCouncil` ;
 4. `type` hors énumération `EvaluationType` ;
 5. `0 < maxScore ≤ 100` et `0 < coefficient ≤ 10` (bornes de départ, configurables par école plus tard) ;
-6. `heldAt` dans l'intervalle de l'année académique ;
+6. `heldAt` dans l'intervalle du trimestre (`Term.startDate` … `Term.endDate`) ;
 7. plafond d'évaluations par `(classe, matière, trimestre)` (valeur de départ : 20) — garde-fou contre une boucle ou un client défaillant ;
 8. modification du barème ou du coefficient alors qu'au moins une note existe, ou évaluation `isLocked` ;
 9. `id` déjà utilisé avec un contenu différent (D8b).
 
-**D12 — Verrouillage pendant l'absence.** Si l'évaluation est verrouillée côté hub alors que l'enseignant est hors ligne, ses notes en attente sont rejetées avec le motif « évaluation verrouillée » et restent visibles localement en erreur, jamais supprimées en silence.
+**D12 — Verrouillage pendant l'absence.**
+Si l'évaluation est verrouillée côté hub alors que l'enseignant est hors ligne, ses notes en attente sont rejetées avec le motif « évaluation verrouillée » et restent visibles localement en erreur, jamais supprimées en silence.
 
 ### 4.2 Contenu
 - `modules/evaluation/applyEvaluationOperation.ts` (+ `services/evaluation/policy.ts` pour D11b) et `modules/evaluation/applyGradeOperation.ts` (+ `services/grade/policy.ts` pour D11) ; handlers `EVALUATION` et `GRADE` dans le registre de push.
@@ -175,17 +147,20 @@ Règles D11 et D11b (une par cas), création hors ligne puis notes sur cette év
 ## 5. T1c — Reconnexion par `hub_id` & chiffrement local
 
 ### 5.1 Reconnexion
-**D13 — Ne jamais envoyer le jeton à une adresse non authentifiée.** La balise UDP n'est pas authentifiée : n'importe quel appareil du réseau pourrait annoncer le `hub_id` d'un autre et recevoir le jeton Bearer. On ajoute donc une **identité cryptographique du hub** :
-- le hub génère une paire **Ed25519** (`hub-key`) à côté de `hub-id`/`hub-secret` ; côté hub, signature avec `node:crypto` (aucune dépendance) ;
+**D13 — Ne jamais envoyer le jeton à une adresse non authentifiée.**
+La balise UDP n'est pas authentifiée : n'importe quel appareil du réseau pourrait annoncer le `hub_id` d'un autre et recevoir le jeton Bearer. On ajoute donc une **identité cryptographique du hub** :
+- le hub génère une paire **Ed25519** (`hub-key`) à côté de `hub-id`/`hub-secret` ; **seul Node génère, lit et utilise la clé** (`node:crypto`, aucune dépendance, aucune crypto Ed25519 côté Rust) : `crates/lan-host` / `hub.rs` passe seulement le chemin `EPE_HUB_KEY_PATH` (dans le dossier de données du hub, à côté de `hub-id`), Node crée `hub-key.pem` au premier démarrage et expose la clé publique et l'empreinte via `GET /api/hub/identity` (pour l'écran QR) ;
 - **appairage** : l'écran du hub affiche l'**empreinte** (SHA-256 de la clé publique) sous forme de QR et de code court, sur le modèle de l'appairage QR de `attendancy` (`packages/chat/src/pairing.ts`). Le client mémorise la clé publique et vérifie qu'elle correspond à l'empreinte scannée/saisie ; sans QR (simple découverte), la première connexion affiche l'empreinte à confirmer par l'utilisateur ;
 - **vérification côté client** avec `@noble/ed25519`, comme `attendancy` (`packages/auth/src/device/signing-key.ts`) : WebCrypto n'offre pas Ed25519 sur les anciens WebView Android, or `apps/teacher` vise aussi l'APK ;
 - à la reconnexion, le client envoie un **nonce** à l'adresse découverte (`GET /api/hub/identity?nonce=…`), le hub répond signé ; **le jeton n'est envoyé qu'après vérification** de la signature.
 Si la signature échoue : adresse ignorée, avertissement à l'utilisateur.
 
-**D14 — Procédure.** Une adresse découverte ou scannée est refusée si elle n'est pas locale (10/8, 172.16/12, 192.168/16, 169.254/16, loopback, `.local`) — même garde que `isLocalHost` d'`attendancy`, pour qu'un QR ou une balise malveillante ne renvoie pas l'appareil vers un serveur public. Échec de connexion à l'URL mémorisée → écoute des balises pendant ≤ 8 s → si un hub annonce le même `hub_id`, vérification D13 → mise à jour silencieuse de l'URL en session → reprise du cycle. Aucune déconnexion manuelle requise (retire la limite documentée dans la passation).
+**D14 — Procédure.**
+Une adresse découverte ou scannée est refusée si elle n'est pas locale (10/8, 172.16/12, 192.168/16, 169.254/16, loopback, `.local`) — même garde que `isLocalHost` d'`attendancy`, pour qu'un QR ou une balise malveillante ne renvoie pas l'appareil vers un serveur public. Échec de connexion à l'URL mémorisée → écoute des balises pendant ≤ 8 s → si un hub annonce le même `hub_id`, vérification D13 → mise à jour silencieuse de l'URL en session → reprise du cycle. Aucune déconnexion manuelle requise (retire la limite documentée dans la passation).
 
 ### 5.2 Chiffrement de la base locale
-**D15 — SQLCipher, sans repli dégradé.** Fonctionnalité `bundled-sqlcipher-vendored-openssl` de `rusqlite` dans `crates/local-sqlite`. Clé aléatoire de 256 bits générée au premier lancement, **rangée dans le coffre OS** (même mécanisme que le jeton), jamais dérivée du mot de passe (qui peut changer, et le mot de passe provisoire est faible). La base entière est chiffrée : on ne bascule pas sur un chiffrement partiel de colonnes.
+**D15 — SQLCipher, sans repli dégradé.**
+Fonctionnalité `bundled-sqlcipher-vendored-openssl` de `rusqlite` dans `crates/local-sqlite`. Clé aléatoire de 256 bits générée au premier lancement, **rangée dans le coffre OS** (même mécanisme que le jeton), jamais dérivée du mot de passe (qui peut changer, et le mot de passe provisoire est faible). La base entière est chiffrée : on ne bascule pas sur un chiffrement partiel de colonnes.
 - **Pas de migration clair → chiffré** : la base locale est créée chiffrée dès le départ ; toute base de développement non chiffrée est supprimée. (Garde-fou conservé : ouverture avec une mauvaise clé = refus explicite, base non écrasée.)
 - **Prérequis de build, à valider dès le premier jour (ce n'est pas une décision à prendre mais un fait à vérifier)** : OpenSSL « vendored » se compile sous Windows avec Perl et NASM installés ; ces outils sont à documenter dans le README de build et à ajouter à l'intégration continue. Si un obstacle apparaît, on le **résout dans l'outillage** (ex. OpenSSL précompilé via vcpkg), on ne dégrade pas le chiffrement. À vérifier aussi : disponibilité du coffre de clés sur **Android** (la crate `keyring` utilisée aujourd'hui pour le jeton ne couvre pas forcément Android) — sinon un plugin Keystore Tauri pour la clé SQLCipher ET le jeton.
 - Le **hub PGlite** n'est pas concerné ici (chiffrement du disque = sujet d'exploitation, hors T1).
@@ -203,7 +178,8 @@ Reconnexion après changement d'IP (simulé avec 2 interfaces), faux hub usurpan
 
 **D17 — Le hub réplique vers le cloud avec le même protocole** : le hub joue le rôle de *client* du cloud (push de ses changements par `seq` local, curseur de réplication persisté par `(hub_id, cloud)`). Pas de second protocole.
 
-**D18 — Reprise sur panne.** Curseur de réplication avancé uniquement après accusé du cloud ; lots idempotents (`SyncReceipt` côté cloud, `deviceId = hub_id`) ; reprise automatique avec backoff (1 s → 5 min). Un hub recréé (base de développement réinitialisée) signale `RESET` et se **re-réplique intégralement** (le journal « une ligne par entité » rend cela peu coûteux).
+**D18 — Reprise sur panne.**
+Curseur de réplication avancé uniquement après accusé du cloud ; lots idempotents (`SyncReceipt` côté cloud, `deviceId = hub_id`) ; reprise automatique avec backoff (1 s → 5 min). Un hub recréé (base de développement réinitialisée) signale `RESET` et se **re-réplique intégralement** (le journal « une ligne par entité » rend cela peu coûteux).
 
 **D19 — Conflits par domaine** (règle à graver dans `docs/techs/sync-conflicts.md`) :
 
@@ -219,10 +195,9 @@ Reconnexion après changement d'IP (simulé avec 2 interfaces), faux hub usurpan
 
 ---
 
-## 7. Questions ouvertes (à trancher avant d'implémenter)
-- **Q1b** — D11b-5 et D11b-7 : bornes de départ (barème ≤ 100, coefficient ≤ 10, 20 évaluations par classe/matière/trimestre) acceptables ? **oui**
-- **Q3** — D4 : `apps/desktop` (l'application de l'administration, qui tourne sur la machine du hub ou sur le réseau local) continue-t-elle à lire **en direct sur le hub (RPC)**, comme aujourd'hui ? Ma recommandation : **oui** ; 
+## 7. Questions ouvertes
+Aucune. Tranchées par le propriétaire : création d'évaluation hors ligne (D8), développement pur sans production, SQLCipher sans repli (D15), bornes de départ de D11b (barème ≤ 100, coefficient ≤ 10, 20 évaluations par classe/matière/trimestre), `apps/desktop` en RPC direct (D4b).
 
 ## 8. Ordre d'exécution et estimation relative
 T1a (M) → T1b (M+, réutilise T1a ; la création d'évaluation ajoute un handler, des règles et la gestion des dépendances d'outbox) ‖ T1c (M, indépendant, vérification du build SQLCipher/Windows/Android en premier) → T1d (L, différé).
-Chaque sous-lot : branche dédiée, `turbo ts:check` 8/8, `generate:types-check`, tests listés, mise à jour de `docs/passasion.md`.
+Chaque sous-lot : travail directement sur `main` (règle du projet), un commit par sous-lot, `turbo ts:check` 8/8, `generate:types-check`, tests listés, mise à jour de `docs/passasion.md`.

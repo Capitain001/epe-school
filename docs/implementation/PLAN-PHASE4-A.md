@@ -33,7 +33,12 @@
 
 ---
 
-## Lot 4.1 — Caisse & Trésorerie
+## Lot 4.1 — Caisse & Trésorerie (**Livré** — 19 déc. 2026)
+
+> Points d'audit traités :
+> - **A1** : index uniques partiels `uq_cash_session_open_per_cashier` (`WHERE "closedAt" IS NULL`) et `uq_expense_category_name_active` (`WHERE "deletedAt" IS NULL`) ajoutés dans `post-migrate/55_finance.sql`, violation `P2002` traduite en `CONFLICT`.
+> - **A2** : tests centimes étendus (`0,10 + 0,20` et montants proches de `10¹⁰`) dans `lot41TreasuryRules.test.ts`.
+> - **A3 / A4** (optionnels, différés pour garder zéro migration Prisma) : si une migration ultérieure ajoute `paidAt`/`paymentMethod`/`rejectionReason`/`cashSessionId` sur `Expense`, on rattachera alors les sorties espèces à `CashSession`.
 
 ### État actuel du schéma (`finance.prisma`)
 - `CashSession` : `id, schoolId, cashierId, openedAt, closedAt (DateTime?), initialBalance, finalTheoreticalBalance, finalActualBalance, difference, notes`. **Pas de colonne `status`** : une session ouverte se caractérise par `closedAt IS NULL` (inutile de dupliquer cet état dans un enum). Relation existante : `payments Payment[]`.

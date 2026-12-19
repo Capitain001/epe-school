@@ -110,3 +110,15 @@ ALTER TABLE "public"."PaymentTransaction" ADD CONSTRAINT "check_payment_tx_match
         ("status" <> 'MATCHED' OR "matchedPaymentId" IS NOT NULL)
     AND ("status" NOT IN ('RECEIVED', 'UNMATCHED') OR "matchedPaymentId" IS NULL)
   );
+
+-- ─── CashSession : une seule session ouverte par (école, caissier) ───────────
+
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_cash_session_open_per_cashier"
+  ON "public"."CashSession" ("schoolId", "cashierId")
+  WHERE "closedAt" IS NULL;
+
+-- ─── ExpenseCategory : unicité du nom par école (hors soft-deleted) ──────────
+
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_expense_category_name_active"
+  ON "public"."ExpenseCategory" ("schoolId", LOWER("name"))
+  WHERE "deletedAt" IS NULL;

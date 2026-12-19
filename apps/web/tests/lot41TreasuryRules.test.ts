@@ -107,4 +107,27 @@ describe('Lot 4.1 — Synthèse de trésorerie (computeTreasurySummary)', () => 
     assert.equal(summary.pendingExpenses, 12000)
     assert.equal(summary.netBalance, 95000)
   })
+
+  it('évite la dérive flottante sur 0,10 + 0,20 et les grands montants proches de 10^10 (A2)', () => {
+    const small = computeTreasurySummary(
+      [
+        { amount: 0.1, method: 'CASH', isCanceled: false },
+        { amount: 0.2, method: 'CASH', isCanceled: false },
+      ],
+      [{ amount: 0.1, status: 'PAID', categoryId: 'c1', categoryName: 'Divers' }],
+    )
+    assert.equal(small.totalReceipts, 0.3)
+    assert.equal(small.totalPaidExpenses, 0.1)
+    assert.equal(small.netBalance, 0.2)
+
+    const large = computeTreasurySummary(
+      [
+        { amount: 9_999_999_999.99, method: 'BANK_TRANSFER', isCanceled: false },
+        { amount: 0.01, method: 'CASH', isCanceled: false },
+      ],
+      [{ amount: 5_000_000_000.0, status: 'PAID', categoryId: 'c1', categoryName: 'Travaux' }],
+    )
+    assert.equal(large.totalReceipts, 10_000_000_000)
+    assert.equal(large.netBalance, 5_000_000_000)
+  })
 })
