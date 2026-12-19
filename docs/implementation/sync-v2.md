@@ -1,3 +1,47 @@
+une partie de T1 est fait initialament dans le projet
+
+
+**Déjà fait**
+
+| Brique | Où |
+|---|---|
+| Hub école embarqué (PGlite), supervisé par un sidecar | `crates/lan-host`, étapes 5, 7, 8 |
+| Découverte du hub par balise UDP (identifiant du hub, port) | `crates/lan-discovery`, étape 6 |
+| Identité persistante du hub (`hub-id`, `hub-secret`) | `lan-host::identity` |
+| Jeton de session dans le coffre du système | étape 9 |
+| Base locale SQLite avec outbox d'appel, migrations versionnées, envoi par lots | `packages/local-db`, étape 10 |
+| Application enseignant avec appel en ligne et hors ligne | `apps/teacher`, étape 11 |
+| Idempotence des rejeux, par `(schoolId, deviceId, clientMutationId)` | `SyncReceipt`, intégré dans `POST /api/sync/attendance` |
+| Rejet motivé et dernier écrivain gagnant pour l'appel (`base_updated_at` / `server_updated_at`) | `applyAttendanceOperation` |
+| Attribution de plages de numéros disjointes pour le hors ligne | `number-range` |
+| Purge des journaux d'idempotence (90 j) | `maintenance:purge` |
+
+La passation fixe aussi des décisions d'architecture que je reprends telles quelles :
+- Le hub fait foi pendant une coupure Internet.
+- Les enseignants ne font hors ligne que l'appel, les notes et la consultation des effectifs.
+- Les inscriptions, paiements et emplois du temps restent réservés au hub.
+
+**Reste à faire pour T1**
+
+| Manque | Constat dans le code |
+|---|---|
+| Journal `seq` et pull `since=seq` | Rien n'existe. `GET /api/sync/roster` renvoie un instantané par date, pas un flux incrémental. |
+| Notes hors ligne | Aucune table locale ni opération de synchro pour les notes. La base locale ne gère que l'appel. |
+| Repli hub → cloud | Le client pousse vers le premier hub joignable, mais aucun protocole de réconciliation hub ↔ cloud n'est codé. |
+| Retrouver le hub par son identifiant quand son IP change | Listé « à faire » dans la passation. La session garde l'adresse IP. |
+| Chiffrement de la base locale | Listé « à décider » (SQLCipher). |
+| Vue fondateur multi-sites | Pas commencée. |
+
+
+
+**T1-suite que je propose d'écrire**, dans cet ordre :
+1. **T1a — Journal `seq` et pull incrémental**, qui remplace l'instantané par date et sert de base à tout le reste.
+2. **T1b — Notes hors ligne** (table locale, outbox, règles `isLocked` / `maxScore`), qui réutilise ce qui marche pour l'appel.
+3. **T1c — Reconnexion par `hub_id`** et décision SQLCipher.
+4. **T1d — Réconciliation hub ↔ cloud** et vue fondateur, en dernier : c'est le plus lourd, et il sert surtout aux écoles multi-sites.
+
+
+
 # T1 — Synchro avancée, notes hors ligne & reconnexion (plan d'architecture)
 
 > Statut : **Proposé — à valider par le propriétaire.**
@@ -176,8 +220,8 @@ Reconnexion après changement d'IP (simulé avec 2 interfaces), faux hub usurpan
 ---
 
 ## 7. Questions ouvertes (à trancher avant d'implémenter)
-- **Q1b** — D11b-5 et D11b-7 : bornes de départ (barème ≤ 100, coefficient ≤ 10, 20 évaluations par classe/matière/trimestre) acceptables ?
-- **Q3** — D4 : `apps/desktop` (l'application de l'administration, qui tourne sur la machine du hub ou sur le réseau local) continue-t-elle à lire **en direct sur le hub (RPC)**, comme aujourd'hui ? Ma recommandation : **oui** ; le pull ne sert qu'aux clients qui ont une base locale et travaillent hors ligne (`apps/teacher`). Sans objection de votre part, cette recommandation devient la décision D4b.
+- **Q1b** — D11b-5 et D11b-7 : bornes de départ (barème ≤ 100, coefficient ≤ 10, 20 évaluations par classe/matière/trimestre) acceptables ? **oui**
+- **Q3** — D4 : `apps/desktop` (l'application de l'administration, qui tourne sur la machine du hub ou sur le réseau local) continue-t-elle à lire **en direct sur le hub (RPC)**, comme aujourd'hui ? Ma recommandation : **oui** ; 
 
 ## 8. Ordre d'exécution et estimation relative
 T1a (M) → T1b (M+, réutilise T1a ; la création d'évaluation ajoute un handler, des règles et la gestion des dépendances d'outbox) ‖ T1c (M, indépendant, vérification du build SQLCipher/Windows/Android en premier) → T1d (L, différé).

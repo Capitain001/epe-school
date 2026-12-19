@@ -46,11 +46,11 @@ export async function getExpenses(
       ...(filters?.categoryId ? { categoryId: filters.categoryId } : {}),
       ...(filters?.from || filters?.to
         ? {
-            date: {
-              ...(filters?.from ? { gte: filters.from } : {}),
-              ...(filters?.to ? { lt: filters.to } : {}),
-            },
-          }
+          date: {
+            ...(filters?.from ? { gte: filters.from } : {}),
+            ...(filters?.to ? { lt: filters.to } : {}),
+          },
+        }
         : {}),
     },
     select: expenseSelect,
