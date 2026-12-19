@@ -103,6 +103,21 @@ export async function getUserRolesInSchool(schoolId: string, userId: string) {
   return rows.map((row) => row.role)
 }
 
+/** Identifiants User du personnel actif (ADMIN, DIRECTOR, PERSONNEL, TEACHER) pour diffusion d'annonces. */
+export async function getActiveStaffUserIds(schoolId: string) {
+  const rows = await prisma.userSchool.findMany({
+    where: {
+      schoolId,
+      status: 'ACTIVE',
+      role: { in: ['ADMIN', 'DIRECTOR', 'PERSONNEL', 'TEACHER'] },
+      user: { deletedAt: null },
+    },
+    select: { userId: true },
+    distinct: ['userId'],
+  })
+  return rows.map((r) => r.userId)
+}
+
 /** Comptes des membres actifs ou bloqués de l'école (les retirés et les personnes sans compte n'apparaissent pas). */
 export async function getSchoolMemberships(schoolId: string) {
   const memberships = await prisma.userSchool.findMany({

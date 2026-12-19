@@ -87,6 +87,10 @@ export const CACHE = {
   EXPENSE: key("expense"),
   // ── Communication ──
   NUMBER_RANGE: key("number-range", CACHE_LIFE.SHORT),
+  DISCIPLINE_INCIDENT: key("discipline-incident", CACHE_LIFE.SHORT),
+  DISCIPLINE_SANCTION: key("discipline-sanction", CACHE_LIFE.SHORT),
+  ANNOUNCEMENT: key("announcement"),
+  ANNOUNCEMENT_DELIVERY: key("announcement-delivery", CACHE_LIFE.SHORT),
   CHANNEL: key("channel"),
   CHANNEL_MEMBER: key("channel-member"),
   MESSAGE: key("message", CACHE_LIFE.SHORT),

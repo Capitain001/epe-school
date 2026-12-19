@@ -42,3 +42,20 @@ export async function getGuardianStudents(schoolId: string, studentId?: string) 
     orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
   })
 }
+
+/** Identifiants User des tuteurs de l'école (ou d'une classe précise) pour diffusion d'annonces. */
+export async function getGuardianUserIdsForSchool(schoolId: string, classroomId?: string) {
+  const rows = await prisma.guardianStudent.findMany({
+    where: {
+      guardian: { user: { deletedAt: null } },
+      student: {
+        schoolId,
+        deletedAt: null,
+        status: 'ACTIVE',
+        ...(classroomId ? { enrollments: { some: { schoolId, classroomId, leftAt: null, deletedAt: null } } } : {}),
+      },
+    },
+    select: { guardian: { select: { userId: true } } },
+  })
+  return [...new Set(rows.map((r) => r.guardian.userId))]
+}

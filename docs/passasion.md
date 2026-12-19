@@ -184,6 +184,11 @@ Fait et vérifié :
     - `sync-receipt` (`SyncReceipt` : journal d'idempotence par `(schoolId, deviceId, clientMutationId)`, intégré dans `POST /api/sync/attendance` pour court-circuiter les rejeux sans ré-application).
     - Purges R4 (`modules/maintenance/{retentionPolicy,purgeRawData}.ts` + CLI `bun run maintenance:purge`) : `ImportRow` (30 j après application/annulation), `SyncReceipt` (90 j), vidage `PaymentTransaction.rawPayload` (90 j après rapprochement, ligne conservée).
     - Vérifié : `generate:types --all` (53 services), `generate:types-check`, `generate:naming`, `test:lot7-production` (3/3), `test:attendance-rules` (2/2) et `apps/web` `ts:check` verts.
+  - **P2 – Discipline & Communication (19 déc. 2026) — clôt la Phase 3 (`docs/PLAN.md`)** :
+    - `discipline-incident` & `discipline-sanction` : règle R3 strictement appliquée (permission `DISCIPLINE` uniquement, jamais de socle de propriété), soft delete incident, validation `endDate >= startDate`, `markSanctionGuardianNotifiedAction`, toutes les écritures auditées.
+    - `announcement` & `announcement-delivery` + `modules/communication/publishAnnouncement.ts` : validation `CLASSROOM ⇔ classroomId`, résolution d'audience figée à la publication (`ALL_STAFF`, `ALL_GUARDIANS`, `CLASSROOM`, `INDIVIDUAL`) en 1 transaction, accusé de lecture (`markAnnouncementDeliveryReadAction` scopé `recipientId = auth.user.id`).
+    - 11 actions RPC ajoutées dans `lib/rpc/actions.ts` ; `CACHE` et `CACHE_GRAPH` mis à jour (`DISCIPLINE_INCIDENT`, `DISCIPLINE_SANCTION`, `ANNOUNCEMENT`, `ANNOUNCEMENT_DELIVERY`).
+    - Vérifié : `generate:types --all` (57 services), `generate:types-check`, `generate:naming`, `test:p2-comm` (2/2), `turbo ts:check` **8/8 packages verts**.
 
 - **Photo de l'élève (19 déc. 2026)** : stockée sur `User.avatarUrl` (chemin relatif versionné `schools/<schoolId>/avatars/<userId>-<version>`, règles dans `services/user/avatar.policy.ts`). Le hub garde les fichiers sur disque (`AVATAR_DIR`, sinon à côté de la base PGlite) en deux variantes carrées (`full` 480 px, `thumb` 96 px) recadrées par le client ; Cloudinary est un miroir facultatif (`CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET`, API REST signée dans `lib/avatars/cloudinary.ts`) : envoi en arrière-plan, marqueur `.cloud-pending` tant qu'il n'a pas abouti, relance à chaque nouvelle photo, et restauration depuis Cloudinary si le fichier local manque. Routes HTTP hors RPC (multipart), **transport seulement** (session + droit, lecture du corps, appel du module ; la logique vit dans `modules/student/studentPhoto.ts` — `replaceStudentPhoto`, `removeStudentPhoto` — et `modules/avatar/readAvatar.ts`, le multipart est lu par `lib/avatars/form.ts`) : `POST|DELETE /api/students/[studentId]/photo` (permission `STUDENT`/`UPDATE`, audit `STUDENT_PHOTO`) et `GET /api/avatars/<chemin>?size=thumb|full` (membres de l'école propriétaire, cache immuable). Desktop : `lib/avatars.ts` (cache mémoire + Cache API du webview, `useAvatarSrc`), `PhotoField` dans la fiche (à l'admission, la photo est envoyée après la création), `Avatar` de `@epe/ui` accepte `src`. Vérifié : `test:avatar` (8/8), `bun test src` (45/45), `ts:check` web et desktop OK.
 
@@ -214,9 +219,12 @@ Fait et vérifié :
 - Photos : les routes d'envoi et de lecture ne passent pas par le RPC JSON (donc hors liste `ACTIONS`) ; Cloudinary est en lecture publique par identifiant (chemin avec UUID, non devinable mais pas privé) ; pas de purge des anciennes entrées du cache des clients ; le hub n'est pas joignable hors LAN/Internet, donc pas de photo sans lui ; envoi hors ligne depuis un client non géré (file d'attente à faire) ; seules les photos d'élèves sont branchées (enseignants, tuteurs, logo de l'école : même mécanisme à réutiliser).
 
 ## 7. Prochaines étapes
-1. **Phase 3 — P2 (`docs/PLAN.md`)** :
-   - `discipline` (`DisciplineIncident`, `DisciplineSanction`, isolation stricte R3), `announcement` (`Announcement`, `AnnouncementDelivery` + accusés de lecture).
-   - Vérification finale monorepo (`turbo ts:check`, `hub:prepare` + fenêtre Tauri Windows).
+1. **Phase 4 — Lots métier exécutables (`docs/PLAN-PHASE4.md`, Partie A)** :
+   - **Lot 4.1 – Caisse & Trésorerie** : `cash-session` (ouverture/clôture quotidienne + écart + audit), `expense-category`, `expense` (workflow + audit) + onglets `apps/desktop`.
+   - **Lot 4.2 – Rentrée rapide & Tabulaire** : réinscription en lot (`Enrollment.finalDecision`), import notes `ImportKind.GRADES` (sur `import-batch`), exports CSV côté client.
+   - **Lot 4.3 – Écrans Discipline, Annonces & Vacataires** : UI `apps/desktop` sur les services P2 livrés + suivi horaire `VACATAIRE`.
+2. **Chantiers techniques structurants (`docs/PLAN-PHASE4.md`, Partie B — en attente de plans d'implémentation du propriétaire, ne pas improviser)** :
+   - **T1** Synchro avancée (`seq`, hub LAN ↔ cloud, notes hors ligne, `hub_id`, SQLCipher) ; **T2** Stockage fichiers `Document` ; **T3** Moteur PDF hors ligne ; **T4** Moteur modèles Word `.docx` ; **T5** Passerelles SMS/WhatsApp & webhooks Mobile Money ; **T6** Appels & messagerie interne.
 3. **Application enseignant** : retrouver le hub par son identifiant quand son IP change ; chiffrement de la base locale.
 4. **Synchro, suite** : journal `seq` et pull par curseur, notes hors ligne, repli hub → cloud, tests de conflits.
 5. **Android** (après la version desktop) : stockage du jeton, permissions réseau.

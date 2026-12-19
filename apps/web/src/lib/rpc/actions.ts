@@ -42,6 +42,10 @@ import { recordPaymentAction, cancelPaymentAction, getPaymentsAction } from '@/s
 import { transferPaymentAllocationAction } from '@/services/payment-allocation/actions'
 import { recordPaymentTransactionAction, reconcilePaymentTransactionAction, getPaymentTransactionsAction } from '@/services/payment-transaction/actions'
 import { issueNumberRangeAction, consumeNumberRangeAction, getNumberRangesAction } from '@/services/number-range/actions'
+import { createDisciplineIncidentAction, removeDisciplineIncidentAction, getDisciplineIncidentsAction } from '@/services/discipline-incident/actions'
+import { createDisciplineSanctionAction, markSanctionGuardianNotifiedAction, getDisciplineSanctionsAction } from '@/services/discipline-sanction/actions'
+import { createAnnouncementAction, publishAnnouncementAction, getAnnouncementsAction } from '@/services/announcement/actions'
+import { markAnnouncementDeliveryReadAction, getAnnouncementDeliveriesAction } from '@/services/announcement-delivery/actions'
 import { createTermAction, updateTermAction, deleteTermAction, getTermsAction } from '@/services/term/actions'
 
 export const ACTIONS = {
@@ -221,6 +225,21 @@ export const ACTIONS = {
   issueNumberRangeAction,
   consumeNumberRangeAction,
   getNumberRangesAction,
+  // discipline-incident
+  createDisciplineIncidentAction,
+  removeDisciplineIncidentAction,
+  getDisciplineIncidentsAction,
+  // discipline-sanction
+  createDisciplineSanctionAction,
+  markSanctionGuardianNotifiedAction,
+  getDisciplineSanctionsAction,
+  // announcement
+  createAnnouncementAction,
+  publishAnnouncementAction,
+  getAnnouncementsAction,
+  // announcement-delivery
+  markAnnouncementDeliveryReadAction,
+  getAnnouncementDeliveriesAction,
   // user-session / user-device / user-school (suivi des connexions et blocage)
   getRecentLoginsAction,
   getAccountActivityAction,

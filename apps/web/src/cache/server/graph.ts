@@ -39,6 +39,10 @@ import { PAYMENT_GRAPH } from "@/services/payment/cache";
 import { PAYMENT_ALLOCATION_GRAPH } from "@/services/payment-allocation/cache";
 import { PAYMENT_TRANSACTION_GRAPH } from "@/services/payment-transaction/cache";
 import { NUMBER_RANGE_GRAPH } from "@/services/number-range/cache";
+import { DISCIPLINE_INCIDENT_GRAPH } from "@/services/discipline-incident/cache";
+import { DISCIPLINE_SANCTION_GRAPH } from "@/services/discipline-sanction/cache";
+import { ANNOUNCEMENT_GRAPH } from "@/services/announcement/cache";
+import { ANNOUNCEMENT_DELIVERY_GRAPH } from "@/services/announcement-delivery/cache";
 
 export { CACHE };
 
@@ -81,6 +85,10 @@ export const CACHE_GRAPH = {
   ...PAYMENT_ALLOCATION_GRAPH,
   ...PAYMENT_TRANSACTION_GRAPH,
   ...NUMBER_RANGE_GRAPH,
+  ...DISCIPLINE_INCIDENT_GRAPH,
+  ...DISCIPLINE_SANCTION_GRAPH,
+  ...ANNOUNCEMENT_GRAPH,
+  ...ANNOUNCEMENT_DELIVERY_GRAPH,
 } as const;
 
 export const { invalidateCache, invalidateEvent } = createInvalidators(
