@@ -18,8 +18,6 @@ function createPrismaClient() {
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
-export const prisma = globalForPrisma.prisma ?? createPrismaClient();
-
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
-}
+// Partagé aussi en production : en build Next.js standalone, instrumentation et routes vivent
+// dans des bundles distincts ; sans globalThis, chaque bundle instancie son propre PrismaClient.
+export const prisma = (globalForPrisma.prisma ??= createPrismaClient());
