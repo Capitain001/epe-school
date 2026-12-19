@@ -36,7 +36,11 @@ export function PaymentsPanel({ api }: { api: Api }) {
     method: 'CASH' as PaymentMethod,
     reference: '',
   })
-  const [lastReceipt, setLastReceipt] = useState<{ receiptNumber: string; amount: number } | null>(null)
+  const [lastReceipt, setLastReceipt] = useState<{
+    receiptNumber: string
+    amount: number
+    cashOutOfSession: boolean
+  } | null>(null)
   const [canceling, setCanceling] = useState<PaymentRow | null>(null)
   const [cancelReason, setCancelReason] = useState('')
 
@@ -49,7 +53,7 @@ export function PaymentsPanel({ api }: { api: Api }) {
   async function submit(event: FormEvent) {
     event.preventDefault()
     const amount = Number(form.amount)
-    let created: { receiptNumber: string; amount: number } | null = null
+    let created: { receiptNumber: string; amount: number; cashOutOfSession: boolean } | null = null
     const done = await writer.run(async () => {
       const res = expectData(
         await api.recordPaymentAction({
@@ -59,7 +63,11 @@ export function PaymentsPanel({ api }: { api: Api }) {
           allocations: [{ studentFeeId: form.studentFeeId, amount }],
         }),
       )
-      created = { receiptNumber: res.receiptNumber, amount: res.amount }
+      created = {
+        receiptNumber: res.receiptNumber,
+        amount: res.amount,
+        cashOutOfSession: res.method === 'CASH' && !res.cashSessionId,
+      }
     }, 'Paiement encaissé')
     if (done) {
       if (created) setLastReceipt(created)
@@ -86,10 +94,17 @@ export function PaymentsPanel({ api }: { api: Api }) {
   return (
     <div className="space-y-8">
       {lastReceipt && (
-        <Banner tone="success">
-          Reçu <span className="font-mono font-medium">{lastReceipt.receiptNumber}</span> émis pour{' '}
-          <span className="font-medium">{formatAmount(lastReceipt.amount)}</span>.
-        </Banner>
+        <div className="space-y-2">
+          <Banner tone="success">
+            Reçu <span className="font-mono font-medium">{lastReceipt.receiptNumber}</span> émis pour{' '}
+            <span className="font-medium">{formatAmount(lastReceipt.amount)}</span>.
+          </Banner>
+          {lastReceipt.cashOutOfSession && (
+            <Banner tone="warning">
+              Paiement espèces enregistré hors session de caisse (aucune session ouverte pour votre compte).
+            </Banner>
+          )}
+        </div>
       )}
 
       <form onSubmit={submit} className="space-y-4">

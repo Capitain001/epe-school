@@ -6,6 +6,7 @@ export const PAYMENT_GRAPH = {
     CACHE.PAYMENT_ALLOCATION(schoolId),
     CACHE.STUDENT_FEE(schoolId),
     CACHE.FEE_INSTALLMENT(schoolId),
+    CACHE.CASH_SESSION(schoolId),
   ],
   PAYMENT_CANCELED: (schoolId: string, paymentId?: string) => [
     CACHE.PAYMENT(schoolId),
@@ -13,5 +14,6 @@ export const PAYMENT_GRAPH = {
     CACHE.PAYMENT_ALLOCATION(schoolId),
     CACHE.STUDENT_FEE(schoolId),
     CACHE.FEE_INSTALLMENT(schoolId),
+    CACHE.CASH_SESSION(schoolId),
   ],
 }

@@ -1,0 +1,5 @@
+export const CASH_SESSION_LIMITS = {
+  DEFAULT_LIST_LIMIT: 50,
+  MAX_LIST_LIMIT: 200,
+  MAX_NOTES_LENGTH: 500,
+} as const

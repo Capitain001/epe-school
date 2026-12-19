@@ -3,6 +3,10 @@ import { ERROR_CODES } from '@/config'
 import { invalidateEvent } from '@/cache/server/graph'
 import { prisma } from '@/lib/prisma'
 import { AppError } from '@/utils/server/error'
+import {
+  findOpenCashSessionById,
+  findOpenCashSessionForCashier,
+} from '@/services/cash-session/server'
 import { createPaymentAllocationsInTx } from '@/services/payment-allocation/server'
 import { nextReceiptNumber, receiptPrefix, validatePaymentAllocations } from '@/services/payment/policy'
 import { createPaymentInTx, getLastReceiptNumber } from '@/services/payment/server'
@@ -25,6 +29,20 @@ export async function recordPayment(
     throw new AppError({ message: verdict.reason, code: ERROR_CODES.BAD_REQUEST })
   }
 
+  let resolvedCashSessionId: string | null = input.cashSessionId ?? null
+  if (resolvedCashSessionId) {
+    const openSession = await findOpenCashSessionById(resolvedCashSessionId, schoolId)
+    if (!openSession) {
+      throw new AppError({
+        message: 'La session de caisse spécifiée est introuvable ou déjà clôturée.',
+        code: ERROR_CODES.BAD_REQUEST,
+      })
+    }
+  } else if (input.method === 'CASH') {
+    const openSession = await findOpenCashSessionForCashier(schoolId, recordedById)
+    resolvedCashSessionId = openSession?.id ?? null
+  }
+
   const year = (input.paidAt ?? new Date()).getFullYear()
 
   for (let attempt = 1; ; attempt++) {
@@ -40,7 +58,7 @@ export async function recordPayment(
           receiptNumber,
           paidAt: input.paidAt,
           recordedById,
-          cashSessionId: input.cashSessionId ?? null,
+          cashSessionId: resolvedCashSessionId,
         })
         const allocations = await createPaymentAllocationsInTx(
           tx,

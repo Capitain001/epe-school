@@ -5,13 +5,17 @@ import { StudentFeesPanel } from './StudentFeesPanel'
 import { PaymentsPanel } from './PaymentsPanel'
 import { MobileMoneyPanel } from './MobileMoneyPanel'
 import { OverduePanel } from './OverduePanel'
+import { CashSessionPanel } from './CashSessionPanel'
+import { ExpensesTreasuryPanel } from './ExpensesTreasuryPanel'
 
 type Api = ReturnType<typeof createApi>
-type FinanceSubTab = 'fees' | 'payments' | 'mobile-money' | 'overdue' | 'tariffs'
+type FinanceSubTab = 'fees' | 'payments' | 'cash' | 'treasury' | 'mobile-money' | 'overdue' | 'tariffs'
 
 const SUB_TABS: { id: FinanceSubTab; label: string }[] = [
   { id: 'fees', label: 'Frais & soldes' },
   { id: 'payments', label: 'Encaissements' },
+  { id: 'cash', label: 'Caisse' },
+  { id: 'treasury', label: 'Dépenses & Trésorerie' },
   { id: 'mobile-money', label: 'Mobile Money' },
   { id: 'overdue', label: 'Relances' },
   { id: 'tariffs', label: 'Tarifs & remises' },
@@ -47,6 +51,8 @@ export function FinanceTab({
 
       {sub === 'fees' && <StudentFeesPanel api={api} academicYearId={academicYearId} classrooms={classrooms} />}
       {sub === 'payments' && <PaymentsPanel api={api} />}
+      {sub === 'cash' && <CashSessionPanel api={api} />}
+      {sub === 'treasury' && <ExpensesTreasuryPanel api={api} />}
       {sub === 'mobile-money' && <MobileMoneyPanel api={api} />}
       {sub === 'overdue' && <OverduePanel api={api} />}
       {sub === 'tariffs' && <FeeStructuresPanel api={api} academicYearId={academicYearId} />}

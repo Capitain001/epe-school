@@ -22,7 +22,7 @@ export async function createPaymentInTx(
   return tryConstraint(
     tx.payment.create({
       data,
-      select: { id: true, receiptNumber: true, amount: true, method: true, paidAt: true },
+      select: { id: true, receiptNumber: true, amount: true, method: true, paidAt: true, cashSessionId: true },
     }),
   )
 }

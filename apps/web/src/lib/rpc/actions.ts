@@ -46,6 +46,9 @@ import { createDisciplineIncidentAction, removeDisciplineIncidentAction, getDisc
 import { createDisciplineSanctionAction, markSanctionGuardianNotifiedAction, getDisciplineSanctionsAction } from '@/services/discipline-sanction/actions'
 import { createAnnouncementAction, publishAnnouncementAction, getAnnouncementsAction } from '@/services/announcement/actions'
 import { markAnnouncementDeliveryReadAction, getAnnouncementDeliveriesAction } from '@/services/announcement-delivery/actions'
+import { openCashSessionAction, closeCashSessionAction, getCashSessionsAction, getOpenCashSessionAction } from '@/services/cash-session/actions'
+import { createExpenseCategoryAction, updateExpenseCategoryAction, removeExpenseCategoryAction, getExpenseCategoriesAction } from '@/services/expense-category/actions'
+import { createExpenseAction, approveExpenseAction, rejectExpenseAction, markExpensePaidAction, removeExpenseAction, getExpensesAction, getTreasurySummaryAction } from '@/services/expense/actions'
 import { createTermAction, updateTermAction, deleteTermAction, getTermsAction } from '@/services/term/actions'
 
 export const ACTIONS = {
@@ -221,6 +224,24 @@ export const ACTIONS = {
   recordPaymentTransactionAction,
   reconcilePaymentTransactionAction,
   getPaymentTransactionsAction,
+  // cash-session
+  openCashSessionAction,
+  closeCashSessionAction,
+  getCashSessionsAction,
+  getOpenCashSessionAction,
+  // expense-category
+  createExpenseCategoryAction,
+  updateExpenseCategoryAction,
+  removeExpenseCategoryAction,
+  getExpenseCategoriesAction,
+  // expense & treasury
+  createExpenseAction,
+  approveExpenseAction,
+  rejectExpenseAction,
+  markExpensePaidAction,
+  removeExpenseAction,
+  getExpensesAction,
+  getTreasurySummaryAction,
   // number-range
   issueNumberRangeAction,
   consumeNumberRangeAction,
