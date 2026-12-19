@@ -74,3 +74,46 @@ export function computeWeightedAverage(
   if (coeff === 0) return null
   return Math.round((sum / coeff) * 100) / 100
 }
+
+export const GRADE_MAX_REMARK_LENGTH = 300
+
+export interface GradeRejectionContext {
+  evaluationExists: boolean
+  evaluationIsLocked: boolean
+  evaluationMaxScore: number
+  evaluationClassroomId: string | null
+  enrollmentExists: boolean
+  enrollmentIsActive: boolean
+  enrollmentClassroomId: string | null
+  isOwnershipScoped: boolean
+  teacherAssignedToClassSubject: boolean
+  status: GradeStatusValue
+  score: number | null | undefined
+  remark: string | null | undefined
+}
+
+/** Règles D11 (1 à 6) + D12 : renvoie le motif de rejet définitif ou `null` si valide. */
+export function getGradeRejectionReason(ctx: GradeRejectionContext): string | null {
+  if (!ctx.evaluationExists || !ctx.enrollmentExists) {
+    return 'Évaluation ou inscription introuvable dans cette école.'
+  }
+  if (ctx.evaluationIsLocked) {
+    return 'Évaluation verrouillée.'
+  }
+  if (ctx.isOwnershipScoped && !ctx.teacherAssignedToClassSubject) {
+    return 'Vous n’êtes pas affecté à cette classe pour cette matière.'
+  }
+  if (!ctx.enrollmentIsActive || ctx.enrollmentClassroomId !== ctx.evaluationClassroomId) {
+    return 'Élève non inscrit activement dans la classe de cette évaluation.'
+  }
+  const entry = validateGradeEntry({
+    status: ctx.status,
+    score: ctx.score,
+    maxScore: ctx.evaluationMaxScore,
+  })
+  if (!entry.ok) return entry.reason
+  if (ctx.remark && ctx.remark.trim().length > GRADE_MAX_REMARK_LENGTH) {
+    return `L’appréciation ne doit pas dépasser ${GRADE_MAX_REMARK_LENGTH} caractères.`
+  }
+  return null
+}

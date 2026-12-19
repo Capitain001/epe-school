@@ -57,7 +57,7 @@ export function useAttendanceSheet({ userId, schoolId, date, dayOfWeek, apiFetch
       do {
         syncAgain.current = false
         try {
-          await synchronizeAttendance(db, apiFetch, schoolId, date)
+          await synchronizeAttendance(db, apiFetch, schoolId)
           const pending = await countPendingOutboxOperations(db)
           setSync({ pending, syncedAt: new Date(), error: null })
         } catch (error) {
@@ -70,7 +70,7 @@ export function useAttendanceSheet({ userId, schoolId, date, dayOfWeek, apiFetch
     } finally {
       syncing.current = false
     }
-  }, [db, apiFetch, schoolId, date])
+  }, [db, apiFetch, schoolId])
 
   useEffect(() => {
     synchronize()

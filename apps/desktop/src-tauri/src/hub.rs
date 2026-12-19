@@ -79,10 +79,13 @@ fn build_config(app: &AppHandle, name: String) -> Result<(HostConfig, String), S
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let port = pick_port(DEFAULT_PORT).map_err(|e| e.to_string())?;
 
+    let key_path = base.join("hub-key.pem");
     let mut cfg = HostConfig::next_standalone(runtime, standalone, data_dir, identity.hub_id.clone(), name, port);
     let mut extra_env = vec![
         ("BETTER_AUTH_SECRET".into(), identity.secret),
         ("BETTER_AUTH_URL".into(), format!("http://127.0.0.1:{port}")),
+        ("EPE_HUB_ID".into(), identity.hub_id.clone()),
+        ("EPE_HUB_KEY_PATH".into(), key_path.to_string_lossy().into_owned()),
         ("NEXT_TELEMETRY_DISABLED".into(), "1".into()),
     ];
     // En `tauri:dev`, les webviews chargent Vite (école : 1420, enseignant : 1421) : Better Auth et

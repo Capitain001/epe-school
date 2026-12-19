@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { RouterProvider } from '@tanstack/react-router'
 import { httpFetch } from '@epe/client/http'
+import { invoke } from '@tauri-apps/api/core'
+import { inTauri, type DiscoveredHub } from '@epe/client/discovery'
+import { isLocalHubUrl, reconnectHubById } from '@epe/client/hubTrust'
 import { loadSession, saveSession, type StoredSession } from '@epe/client/session'
 import { HubScreen } from '@epe/client/screens/HubScreen'
 import { LoginScreen } from '@epe/client/screens/LoginScreen'
@@ -33,6 +36,22 @@ export function App() {
             token: session.token,
             fetch: httpFetch,
             onExpired: () => update({ ...session, token: null, schoolId: null }),
+            onReconnect:
+              inTauri && session.hubId && session.hubPublicKeyHex
+                ? async () => {
+                    await invoke('discover_start').catch(() => undefined)
+                    const nextUrl = await reconnectHubById({
+                      expectedHubId: session.hubId!,
+                      expectedPublicKeyHex: session.hubPublicKeyHex!,
+                      getDiscoveredHubs: () => invoke<DiscoveredHub[]>('discovered_hubs'),
+                      fetch: httpFetch,
+                    })
+                    if (nextUrl && nextUrl !== session.hubUrl) {
+                      update({ ...session, hubUrl: nextUrl })
+                    }
+                    return nextUrl
+                  }
+                : undefined,
           })
         : null,
     [session],
@@ -40,7 +59,30 @@ export function App() {
 
   if (session === undefined) return null
 
-  if (!session) return <HubScreen initial="" onSelect={(hubUrl) => update({ hubUrl, token: null, schoolId: null })} />
+  if (!session) {
+    return (
+      <HubScreen
+        initial=""
+        onSelect={async (hubUrl) => {
+          let hubId: string | undefined
+          let hubPublicKeyHex: string | undefined
+          if (isLocalHubUrl(hubUrl)) {
+            try {
+              const res = await httpFetch(`${hubUrl}/api/hub/identity`)
+              if (res.ok) {
+                const info = (await res.json()) as { hubId?: string; publicKeyHex?: string }
+                hubId = info.hubId
+                hubPublicKeyHex = info.publicKeyHex
+              }
+            } catch {
+              /* identité récupérable à la reconnexion suivante */
+            }
+          }
+          update({ hubUrl, hubId, hubPublicKeyHex, token: null, schoolId: null })
+        }}
+      />
+    )
+  }
 
   if (!syncApiFetch || !session.userId || !session.schoolId) {
     return (

@@ -3,6 +3,10 @@
 // `local` : le hub tourne sur cet appareil (relancé au démarrage de l'application)
 export type StoredSession = {
   hubUrl: string
+  /** Identité persistante du hub (D13/D14 : reconnexion automatique si l'IP change). */
+  hubId?: string
+  /** Clé publique Ed25519 du hub (hex 64 chars) vérifiée avant tout envoi de jeton. */
+  hubPublicKeyHex?: string
   token: string | null
   schoolId: string | null
   userId?: string
@@ -14,8 +18,16 @@ export type StoredSession = {
 /** Partie de la session écrite en clair : jamais le jeton. */
 export type PersistedSession = Omit<StoredSession, 'token'>
 
-export function toPersistedSession({ hubUrl, schoolId, userId, local, schoolName }: StoredSession): PersistedSession {
-  return { hubUrl, schoolId, userId, local, schoolName }
+export function toPersistedSession({
+  hubUrl,
+  hubId,
+  hubPublicKeyHex,
+  schoolId,
+  userId,
+  local,
+  schoolName,
+}: StoredSession): PersistedSession {
+  return { hubUrl, hubId, hubPublicKeyHex, schoolId, userId, local, schoolName }
 }
 
 /**
@@ -25,10 +37,19 @@ export function toPersistedSession({ hubUrl, schoolId, userId, local, schoolName
 export function restoreSession(raw: string | null, token: string | null): StoredSession | null {
   if (!raw) return null
   try {
-    const { hubUrl, schoolId, userId, local, schoolName } = JSON.parse(raw) as Partial<PersistedSession>
+    const { hubUrl, hubId, hubPublicKeyHex, schoolId, userId, local, schoolName } = JSON.parse(raw) as Partial<PersistedSession>
     if (!hubUrl) return null
     const active = !!token && !!userId
-    return { hubUrl, userId, local, token, schoolId: active ? (schoolId ?? null) : null, ...(active && schoolName ? { schoolName } : {}) }
+    return {
+      hubUrl,
+      ...(hubId ? { hubId } : {}),
+      ...(hubPublicKeyHex ? { hubPublicKeyHex } : {}),
+      userId,
+      local,
+      token,
+      schoolId: active ? (schoolId ?? null) : null,
+      ...(active && schoolName ? { schoolName } : {}),
+    }
   } catch {
     return null
   }

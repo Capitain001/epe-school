@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import type { ApiFetch } from '@epe/local-db'
 import {
   ATTENDANCE_STATUS_CHOICES,
@@ -66,7 +67,15 @@ export function AttendanceScreen({ userId, schoolId, apiFetch, onLogout }: Props
   }
 
   return (
-    <Page title="Appel" actions={<button className={linkButtonClass} onClick={onLogout}>Se déconnecter</button>}>
+    <Page
+      title="Appel"
+      actions={
+        <div className="flex items-center gap-4">
+          <Link to="/notes" className={linkButtonClass}>Notes</Link>
+          <button className={linkButtonClass} onClick={onLogout}>Se déconnecter</button>
+        </div>
+      }
+    >
       <div className="-mt-3 mb-6 flex flex-wrap items-center justify-between gap-3 text-sm">
         <p className="text-[var(--muted)]">{capitalize(longDate.format(now))}</p>
         <div className="flex items-center gap-3">

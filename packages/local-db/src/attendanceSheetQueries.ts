@@ -22,9 +22,17 @@ export type LocalAttendanceRow = {
 
 export function getLocalRosterSlots(db: LocalDatabase, dayOfWeek: number) {
   return db.query<LocalRosterSlot>({
-    sql: `SELECT id, classroom_name AS classroomName, subject_name AS subjectName,
-                 start_time AS startTime, end_time AS endTime
-          FROM roster_slot WHERE day_of_week = ? ORDER BY start_time, classroom_name`,
+    sql: `SELECT s.id,
+                 c.name AS classroomName,
+                 sub.name AS subjectName,
+                 p.start_time AS startTime,
+                 p.end_time AS endTime
+          FROM timetable_slot s
+          JOIN classroom c ON c.id = s.classroom_id
+          JOIN subject sub ON sub.id = s.subject_id
+          JOIN time_period p ON p.id = s.period_id
+          WHERE s.day_of_week = ?
+          ORDER BY p.start_time, c.name`,
     values: [dayOfWeek],
   })
 }
@@ -36,8 +44,8 @@ export function getLocalAttendanceRows(db: LocalDatabase, slotId: string, date: 
                  a.status,
                  CASE WHEN o.operation_id IS NOT NULL AND o.rejected_reason IS NULL THEN 1 ELSE 0 END AS pending,
                  o.rejected_reason AS rejectedReason
-          FROM roster_slot s
-          JOIN roster_enrollment e ON e.classroom_id = s.classroom_id
+          FROM timetable_slot s
+          JOIN enrollment e ON e.classroom_id = s.classroom_id AND e.status = 'ACTIVE'
           LEFT JOIN attendance a ON a.enrollment_id = e.id AND a.slot_id = s.id AND a.date = ?
           LEFT JOIN outbox o ON o.entity_key = 'attendance:' || e.id || ':' || s.id || ':' || ?
           WHERE s.id = ?

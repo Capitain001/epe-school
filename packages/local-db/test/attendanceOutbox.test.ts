@@ -158,20 +158,50 @@ test('les envois concurrents attendent la version du premier accusé', async () 
   assert.equal((await local.getPendingOutboxOperations(db)).length, 0)
 })
 
-test('le roster est remplacé, pas cumulé', async () => {
+test('le pull incrémental met à jour sans dupliquer et préserve server_updated_at', async () => {
   const db = createInMemoryLocalDatabase()
   const updatedAt = '2026-12-04T09:00:00.000Z'
   const apiFetch = async () => Response.json({
-    schoolId: 'school', date: '2026-12-04', slots: [],
-    enrollments: [{ id: 'e1', classroomId: 'c1', matricule: 'M1', firstName: 'A', lastName: 'B' }],
-    attendance: [{
-      id: 'a1', enrollmentId: 'e1', slotId: 's1', date: '2026-12-04',
-      status: 'PRESENT', minutesLate: null, note: null, updatedAt,
-    }],
+    schoolId: 'school',
+    reset: false,
+    changes: [
+      {
+        entity: 'Enrollment',
+        id: 'e1',
+        op: 'UPSERT',
+        data: {
+          id: 'e1',
+          classroomId: 'c1',
+          studentId: 'st1',
+          status: 'ACTIVE',
+          matricule: 'M1',
+          firstName: 'A',
+          lastName: 'B',
+          avatarUrl: null,
+        },
+      },
+      {
+        entity: 'Attendance',
+        id: 'a1',
+        op: 'UPSERT',
+        data: {
+          id: 'a1',
+          enrollmentId: 'e1',
+          slotId: 's1',
+          date: '2026-12-04',
+          status: 'PRESENT',
+          minutesLate: null,
+          note: null,
+          updatedAt,
+        },
+      },
+    ],
+    nextSeq: 2,
+    hasMore: false,
   })
-  await local.pullTeacherRoster(db, apiFetch, 'school')
-  await local.pullTeacherRoster(db, apiFetch, 'school')
-  assert.equal((await db.query({ sql: 'SELECT id FROM roster_enrollment', values: [] })).length, 1)
+  await local.pullIncrementalSync(db, apiFetch, 'school')
+  await local.pullIncrementalSync(db, apiFetch, 'school')
+  assert.equal((await db.query({ sql: 'SELECT id FROM enrollment', values: [] })).length, 1)
   await local.recordAttendanceLocally(db, { ...base, status: 'ABSENT' })
   const [operation] = await local.getPendingOutboxOperations(db)
   assert.equal(operation!.payload.baseUpdatedAt, updatedAt)

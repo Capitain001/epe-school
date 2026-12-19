@@ -60,7 +60,7 @@ export async function recordAttendanceLocally(db: LocalDatabase, input: RecordAt
     {
       // Une seule entrée par pointage : la dernière saisie remplace la précédente.
       sql: `INSERT OR REPLACE INTO outbox (entity_key, operation_id, type, payload, base_updated_at, created_at)
-            VALUES (?, ?, 'ATTENDANCE_RECORDED', ?, ?, ?)`,
+            VALUES (?, ?, 'ATTENDANCE', ?, ?, ?)`,
       values: [
         buildAttendanceEntityKey(data),
         crypto.randomUUID(),
@@ -78,18 +78,20 @@ export async function getPendingOutboxOperations(db: LocalDatabase, limit = 50) 
     type: string
     payload: string
     base_updated_at: string | null
+    depends_on: string | null
   }>({
-    sql: `SELECT operation_id, type, payload, base_updated_at FROM outbox
-          WHERE rejected_reason IS NULL ORDER BY created_at LIMIT ?`,
+    sql: `SELECT operation_id, type, payload, base_updated_at, depends_on FROM outbox
+          WHERE rejected_reason IS NULL ORDER BY created_at ASC, rowid ASC LIMIT ?`,
     values: [limit],
   })
   return rows.map((row) => ({
     operationId: row.operation_id,
     type: row.type,
+    dependsOn: row.depends_on,
     payload: {
-      ...(JSON.parse(row.payload) as ReturnType<typeof normalizeAttendanceInput>),
+      ...(JSON.parse(row.payload) as Record<string, unknown>),
       baseUpdatedAt: row.base_updated_at,
-    },
+    } as Record<string, unknown> & { baseUpdatedAt: string | null },
   }))
 }
 
