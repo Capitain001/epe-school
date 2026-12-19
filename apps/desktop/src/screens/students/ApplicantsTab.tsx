@@ -27,6 +27,8 @@ import {
 import { describeClassroomChoice, SEX_LABEL } from '../../lib/studentsView'
 import { dataOf, expectData, useActionRunner, useApiData } from '../../lib/useApiData'
 import type { ClassroomChoice } from './StudentDrawer'
+import { DocumentAttachmentsPanel } from '../documents/DocumentAttachmentsPanel'
+
 
 type Api = ReturnType<typeof createApi>
 
@@ -57,6 +59,7 @@ export function ApplicantsTab({
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | ApplicantStatus>('ALL')
   const [createOpen, setCreateOpen] = useState(false)
+  const [attaching, setAttaching] = useState<{ id: string; name: string } | null>(null)
   const [form, setForm] = useState(emptyApplicant)
   const [admitTarget, setAdmitTarget] = useState<{ id: string; name: string } | null>(null)
   const [admitForm, setAdmitForm] = useState({ classroomId: '', isRepeater: false, decisionNote: '' })
@@ -205,8 +208,12 @@ export function ApplicantsTab({
                     </Badge>
                   </td>
                   <td className="text-right">
+                    <span className="inline-flex items-center gap-3">
+                      <button type="button" className={linkButtonClass} onClick={() => setAttaching({ id: a.id, name })}>
+                        Pièces
+                      </button>
                     {canDecide && (
-                      <span className="inline-flex items-center gap-3">
+                      <>
                         <button
                           type="button"
                           className={linkButtonClass}
@@ -236,8 +243,9 @@ export function ApplicantsTab({
                         >
                           Refuser
                         </button>
-                      </span>
+                      </>
                     )}
+                    </span>
                   </td>
                 </tr>
               )
@@ -245,6 +253,16 @@ export function ApplicantsTab({
           </tbody>
         </table>
       )}
+
+      <ReusableDialog
+        open={!!attaching}
+        title={attaching ? `Pièces · ${attaching.name}` : 'Pièces'}
+        onClose={() => setAttaching(null)}
+      >
+        <div className="mx-auto max-w-2xl pt-6">
+          {attaching && <DocumentAttachmentsPanel api={api} resourceType="APPLICANT" resourceId={attaching.id} types={['PROFILE', 'GENERAL']} />}
+        </div>
+      </ReusableDialog>
 
       <ReusableDialog
         open={createOpen}

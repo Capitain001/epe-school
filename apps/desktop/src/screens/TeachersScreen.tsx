@@ -27,8 +27,10 @@ import { formatIsoDate } from '../lib/academicCalendar'
 import { EMPLOYMENT_TYPE_LABEL, type EmploymentType } from '../lib/peopleLot2'
 import { failureMessage, useApiData } from '../lib/useApiData'
 import { TeacherDrawer } from './teachers/TeacherDrawer'
+import { VacataireHoursTab } from './teachers/VacataireHoursTab'
 
 type Api = ReturnType<typeof createApi>
+type TeachersTab = 'list' | 'vacataires'
 
 const emptyForm = { firstName: '', lastName: '', email: '', password: '', hireDate: '', employmentType: '' }
 type PasswordMode = 'GENERATED' | 'FIXED'
@@ -46,6 +48,7 @@ export function TeachersScreen({ api }: { api: Api }) {
   const [filter, setFilter] = useState('')
   const [removing, setRemoving] = useState(false)
   const [openTeacherId, setOpenTeacherId] = useState<string | null>(null)
+  const [tab, setTab] = useState<TeachersTab>('list')
 
   const set = (key: keyof typeof emptyForm) => (event: { target: { value: string } }) =>
     setForm((current) => ({ ...current, [key]: event.target.value }))
@@ -132,15 +135,38 @@ export function TeachersScreen({ api }: { api: Api }) {
 
   return (
     <div className="space-y-8">
-      <div className="flex items-center justify-between gap-4">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          Enseignants {rows && <Badge>{rows.length}</Badge>}
-        </h2>
-        <button type="button" className={buttonClass} onClick={openDialog}>
-          <Icon name="plus" />
-          Ajouter l’enseignant
-        </button>
+      <div className="flex items-center justify-between gap-4 border-b border-[var(--border)]">
+        <div className="flex items-center gap-1" role="tablist" aria-label="Sections enseignants">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'list'}
+            onClick={() => setTab('list')}
+            className="-mb-px border-b-2 px-3 py-2 text-sm transition aria-selected:border-[var(--accent)] aria-selected:font-medium aria-selected:text-[var(--foreground)] border-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
+          >
+            Enseignants {rows && <Badge>{rows.length}</Badge>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'vacataires'}
+            onClick={() => setTab('vacataires')}
+            className="-mb-px border-b-2 px-3 py-2 text-sm transition aria-selected:border-[var(--accent)] aria-selected:font-medium aria-selected:text-[var(--foreground)] border-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
+          >
+            Heures vacataires
+          </button>
+        </div>
+        {tab === 'list' && (
+          <button type="button" className={buttonClass} onClick={openDialog}>
+            <Icon name="plus" />
+            Ajouter l’enseignant
+          </button>
+        )}
       </div>
+
+      {tab === 'vacataires' && <VacataireHoursTab api={api} />}
+      {tab === 'list' && (
+        <>
 
       {created && (
         <Banner
@@ -356,6 +382,8 @@ export function TeachersScreen({ api }: { api: Api }) {
           onConfirm={() => remove(confirmId)}
           onCancel={() => setConfirmId(null)}
         />
+      )}
+        </>
       )}
     </div>
   )

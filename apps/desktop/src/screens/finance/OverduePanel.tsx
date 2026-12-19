@@ -1,8 +1,9 @@
-import { Badge, EmptyState, LoadingList, OfflineNotice, secondaryButtonClass } from '@epe/ui'
+import { Badge, EmptyState, LoadingList, OfflineNotice, secondaryButtonClass, toast } from '@epe/ui'
 import type { createApi } from '../../lib/api'
 import { formatIsoDate } from '../../lib/academicCalendar'
 import { downloadCsv } from '../../lib/exportTable'
 import { formatAmount } from '../../lib/financeLot6'
+import { getMessageTemplateById, renderMessageTemplate } from '../../lib/messageTemplates'
 import { dataOf, useApiData } from '../../lib/useApiData'
 
 type Api = ReturnType<typeof createApi>
@@ -69,6 +70,7 @@ export function OverduePanel({ api }: { api: Api }) {
           <th className="font-normal">Date limite</th>
           <th className="font-normal">Responsable financier</th>
           <th className="text-right font-normal">Reste dû</th>
+          <th className="text-right font-normal">Relance</th>
         </tr>
       </thead>
       <tbody>
@@ -89,6 +91,36 @@ export function OverduePanel({ api }: { api: Api }) {
               <td className="text-[var(--muted)]">{payers.length > 0 ? payers.join(', ') : 'Non renseigné'}</td>
               <td className="text-right">
                 <Badge tone="danger">{formatAmount(item.remaining)}</Badge>
+              </td>
+              <td className="text-right">
+                <button
+                  type="button"
+                  className="text-xs text-[var(--accent)] hover:underline"
+                  onClick={async () => {
+                    const tpl = getMessageTemplateById('OVERDUE_REMINDER')
+                    const msg = renderMessageTemplate(tpl.body, {
+                      nom_eleve: [
+                        item.studentFee.enrollment.student.user.lastName?.toUpperCase(),
+                        item.studentFee.enrollment.student.user.firstName,
+                      ]
+                        .filter(Boolean)
+                        .join(' '),
+                      classe: item.studentFee.enrollment.classroom.name,
+                      montant_du: formatAmount(item.remaining),
+                      frais: `${item.studentFee.feeStructure.name} (${item.label})`,
+                      echeance: formatIsoDate(item.dueDate),
+                      ecole: 'Direction',
+                    })
+                    try {
+                      await navigator.clipboard.writeText(msg)
+                      toast('Message de relance copié')
+                    } catch {
+                      toast('Presse-papiers indisponible')
+                    }
+                  }}
+                >
+                  Copier relance
+                </button>
               </td>
             </tr>
           )

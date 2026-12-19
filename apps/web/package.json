@@ -44,6 +44,7 @@
     "test:t1b-grades": "node --experimental-strip-types --test tests/t1bOfflineGradesRules.test.ts",
     "test:t1d-replication": "node --experimental-strip-types --test tests/t1dReplicationRules.test.ts",
     "test:lot42-import-promote": "node --experimental-strip-types --test tests/lot42PromotionImportRules.test.ts",
+    "test:lot43-vacataires": "node --experimental-strip-types --test tests/lot43VacataireHours.test.ts",
     "maintenance:purge": "tsx --env-file-if-exists=.env scripts/maintenance/purgeRawData.ts",
     "test:auth-rules": "bun run test:attendance-rules && bun run test:invitation-rules && bun run test:post-auth-redirect && bun run test:personnel-functions",
     "db:migrate": "prisma migrate dev",

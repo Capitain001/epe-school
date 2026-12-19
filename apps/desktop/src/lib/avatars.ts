@@ -141,3 +141,22 @@ export async function uploadStudentPhoto(studentId: string, file: File) {
 export async function removeStudentPhoto(studentId: string) {
   await callHub(studentId, 'DELETE')
 }
+
+/* ───────────── Accès générique au hub (même session, mêmes en-têtes) : pièces jointes (lib/documents.ts) ───────────── */
+
+export function currentHubUrl() {
+  return config?.hubUrl ?? null
+}
+
+/** Requête HTTP vers le hub avec la session courante ; `NetworkError` si injoignable, session expirée signalée sur 401. */
+export async function hubFetch(url: string, init: { method?: string; body?: FormData } = {}) {
+  if (!config) throw new NetworkError()
+  let response: Response
+  try {
+    response = await httpFetch(url, { ...init, headers: authHeaders(config) })
+  } catch {
+    throw new NetworkError()
+  }
+  if (response.status === 401) config.onExpired()
+  return response
+}

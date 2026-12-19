@@ -219,3 +219,12 @@ test('chemin Windows : la clé la plus longue sous un dossier réaliste reste so
   const prefix = 'C:\\Users\\Administrateur\\AppData\\Roaming\\com.epe.school\\storage'.padEnd(80, 'x')
   assert.ok(prefix.length + 1 + key.length < 260, String(prefix.length + key.length))
 })
+
+test('les constantes partagées avec les clients (packages/types) égalent celles du serveur', async () => {
+  const shared = await import('../../../packages/types/src/documents.ts')
+  const server = await import('../src/services/document/constants.ts')
+  const keys = await import('../src/lib/storage/storageKeys.ts')
+  assert.equal(shared.DOCUMENT_MAX_BYTES, server.DOCUMENT_MAX_BYTES)
+  assert.deepEqual([...shared.DOCUMENT_TYPES], [...server.DOCUMENT_TYPES])
+  assert.deepEqual([...shared.ATTACHABLE_RESOURCE_TYPES], [...keys.ATTACHABLE_RESOURCE_TYPES])
+})

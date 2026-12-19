@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { DocumentAttachmentsPanel } from '../documents/DocumentAttachmentsPanel'
 import {
   Badge,
   buttonClass,
@@ -311,6 +312,9 @@ function CouncilDecisionsDrawer({
             })}
           </ul>
         )}
+        <div className="border-t border-[var(--border)] pt-4">
+          <DocumentAttachmentsPanel api={api} resourceType="CLASS_COUNCIL" resourceId={council.id} types={['PEDAGOGY', 'GENERAL']} title="Procès-verbal et pièces" />
+        </div>
       </div>
     </Drawer>
   )

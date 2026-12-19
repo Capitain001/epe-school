@@ -5,6 +5,7 @@ import { asIsoDate } from '../../lib/academicCalendar'
 import { describeClassroomChoice, formatStudentName, SEX_LABEL, STUDENT_STATUS_LABEL, type StudentStatus } from '../../lib/studentsView'
 import { STUDENT_EXIT_REASON_LABEL, type StudentExitReason } from '../../lib/peopleLot2'
 import { expectData, useActionRunner, type DataOf } from '../../lib/useApiData'
+import { DocumentAttachmentsPanel } from '../documents/DocumentAttachmentsPanel'
 import { StudentGuardiansSection } from './StudentGuardiansSection'
 import { PhotoField } from './PhotoField'
 import { uploadStudentPhoto } from '../../lib/avatars'
@@ -229,6 +230,12 @@ export function StudentDrawer({
         )}
 
         {student && <StudentGuardiansSection api={api} studentId={student.id} />}
+
+        {student && (
+          <div className="border-t border-[var(--border)] pt-6">
+            <DocumentAttachmentsPanel api={api} resourceType="STUDENT" resourceId={student.id} types={['GENERAL', 'PROFILE', 'MEDICAL', 'DISCIPLINE']} />
+          </div>
+        )}
 
         {student && (
           <section className="space-y-3 border-t border-[var(--border)] pt-6">

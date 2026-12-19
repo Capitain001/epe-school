@@ -27,6 +27,7 @@ import {
   type ExpensePaymentMethod,
   type ExpenseStatus,
 } from '../../lib/treasuryLot41'
+import { DocumentAttachmentsPanel } from '../documents/DocumentAttachmentsPanel'
 import { dataOf, expectData, useActionRunner, useApiData, type DataOf } from '../../lib/useApiData'
 
 type Api = ReturnType<typeof createApi>
@@ -60,6 +61,7 @@ export function ExpensesTreasuryPanel({ api }: { api: Api }) {
   const [catName, setCatName] = useState('')
   const [form, setForm] = useState({ categoryId: '', amount: '', description: '' })
   const [rejecting, setRejecting] = useState<ExpenseRow | null>(null)
+  const [attaching, setAttaching] = useState<ExpenseRow | null>(null)
   const [rejectReason, setRejectReason] = useState('')
   const [paying, setPaying] = useState<ExpenseRow | null>(null)
   const [payMethod, setPayMethod] = useState<ExpensePaymentMethod>('CASH')
@@ -368,6 +370,9 @@ export function ExpensesTreasuryPanel({ api }: { api: Api }) {
                     </td>
                     <td className="py-2 text-right">
                       <div className="inline-flex items-center gap-2">
+                        <button type="button" className="text-[var(--accent)] hover:underline" onClick={() => setAttaching(exp)}>
+                          Justificatifs
+                        </button>
                         {exp.status === 'PENDING' && (
                           <>
                             <button type="button" className="text-[var(--accent)] hover:underline" onClick={() => approve(exp.id)}>
@@ -423,6 +428,16 @@ export function ExpensesTreasuryPanel({ api }: { api: Api }) {
             </button>
           </div>
         </form>
+      </ReusableDialog>
+
+      <ReusableDialog
+        open={Boolean(attaching)}
+        title={attaching ? `Justificatifs · ${attaching.description}` : 'Justificatifs'}
+        onClose={() => setAttaching(null)}
+      >
+        <div className="mx-auto max-w-2xl pt-6">
+          {attaching && <DocumentAttachmentsPanel api={api} resourceType="EXPENSE" resourceId={attaching.id} types={['FINANCE', 'GENERAL']} title="Justificatifs" />}
+        </div>
       </ReusableDialog>
 
       <ReusableDialog

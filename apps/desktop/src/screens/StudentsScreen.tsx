@@ -23,9 +23,11 @@ import { ApplicantsTab } from './students/ApplicantsTab'
 import { StudentExitsTab } from './students/StudentExitsTab'
 import { ImportTab } from './students/ImportTab'
 import { FinanceTab } from './finance/FinanceTab'
+import { DisciplineTab } from './students/DisciplineTab'
+import { AnnouncementsTab } from './students/AnnouncementsTab'
 
 type Api = ReturnType<typeof createApi>
-type StudentsTab = 'dossiers' | 'candidatures' | 'sorties' | 'import' | 'finance'
+type StudentsTab = 'dossiers' | 'candidatures' | 'sorties' | 'import' | 'finance' | 'discipline' | 'annonces'
 
 const TABS: { id: StudentsTab; label: string }[] = [
   { id: 'dossiers', label: 'Dossiers' },
@@ -33,6 +35,8 @@ const TABS: { id: StudentsTab; label: string }[] = [
   { id: 'sorties', label: 'Sorties' },
   { id: 'import', label: 'Import CSV' },
   { id: 'finance', label: 'Scolarité & Finance' },
+  { id: 'discipline', label: 'Discipline' },
+  { id: 'annonces', label: 'Annonces' },
 ]
 
 /** Dossiers des élèves : recherche, filtres par classe et statut, admission, fiche en panneau latéral. */
@@ -93,6 +97,8 @@ export function StudentsScreen({ api }: { api: Api }) {
       {tab === 'candidatures' && (
         <ApplicantsTab api={api} academicYearId={currentYear?.id ?? null} classrooms={choices} onAdmitted={reload} />
       )}
+      {tab === 'discipline' && <DisciplineTab api={api} />}
+      {tab === 'annonces' && <AnnouncementsTab api={api} classrooms={choices} />}
       {tab === 'sorties' && <StudentExitsTab api={api} />}
       {tab === 'import' && <ImportTab api={api} onApplied={reload} />}
       {tab === 'finance' && <FinanceTab api={api} academicYearId={currentYear?.id ?? null} classrooms={choices} />}

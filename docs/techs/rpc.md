@@ -14,3 +14,16 @@ Les clients n'importent ni Prisma ni les server actions : ils appellent `POST /a
 Règles : une entrée unique (objet) par action ; `schoolId` jamais lu du client (école active de la session) ; une action publique s'ajoute explicitement à `PUBLIC_ACTIONS`. `NetworkError` signale « hôte injoignable » : le client écrit alors dans l'outbox locale.
 
 Tests : `bun run test:rpc` (apps/web), `bun run test` (packages/rpc).
+
+## Routes HTTP hors RPC
+
+Les octets (photos, pièces jointes) ne passent pas par du JSON : routes Next dédiées, **transport seulement** (session Bearer + droit, lecture du corps, appel d'un module). Elles ne sont pas dans `ACTIONS`.
+
+| Route | Rôle |
+|---|---|
+| `POST\|DELETE /api/students/[studentId]/photo` | Photo de l'élève (multipart `full` + `thumb`) |
+| `GET /api/avatars/<chemin>?size=thumb\|full` | Lecture d'une photo (cache immuable) |
+| `POST /api/documents` | Envoi d'une pièce jointe (multipart : `resourceType`, `resourceId`, `type`, `file`) ; 10 Mo |
+| `GET /api/documents/<documentId>` | Téléchargement par identifiant ; 404 si autre école, supprimé ou inconnu ; `no-store` |
+
+Actions RPC associées (T2a) : `listDocumentsAction({ resourceType, resourceId })` et `removeDocumentAction({ documentId })`.

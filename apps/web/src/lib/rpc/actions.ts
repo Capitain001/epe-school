@@ -12,7 +12,7 @@ import { createRoomAction, updateRoomAction, deleteRoomAction, getRoomsAction } 
 import { createSeriesAction, updateSeriesAction, deleteSeriesAction, getSeriesListAction } from '@/services/series/actions'
 import { createStudentAction, updateStudentAction, removeStudentAction, getStudentsAction, getStudentAction } from '@/services/student/actions'
 import { createSubjectAction, updateSubjectAction, deleteSubjectAction, getSubjectsAction } from '@/services/subject/actions'
-import { createTeacherAction, updateTeacherAction, removeTeacherAction, getTeachersAction } from '@/services/teacher/actions'
+import { createTeacherAction, updateTeacherAction, removeTeacherAction, getTeachersAction, getVacataireHoursAction } from '@/services/teacher/actions'
 import { createTeacherSubjectAction, deleteTeacherSubjectAction, getTeacherSubjectsAction } from '@/services/teacher-subject/actions'
 import { createGuardianAction, updateGuardianAction, getGuardiansAction, getGuardianAction } from '@/services/guardian/actions'
 import { createGuardianStudentAction, updateGuardianStudentAction, deleteGuardianStudentAction, getGuardianStudentsAction } from '@/services/guardian-student/actions'
@@ -110,6 +110,7 @@ export const ACTIONS = {
   updateTeacherAction,
   removeTeacherAction,
   getTeachersAction,
+  getVacataireHoursAction,
   // teacher-subject
   createTeacherSubjectAction,
   deleteTeacherSubjectAction,
