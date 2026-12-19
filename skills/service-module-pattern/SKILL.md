@@ -7,12 +7,15 @@ description: Convention des modules sous src/services/ (actions/database/validat
 
 Référence vivante : [src/services/entity/](../../../src/services/entity/) (exemple commenté).
 Réflexion domaine : voir [`src/services/SERVICE_CONTEXT.md`](../../../src/services/SERVICE_CONTEXT.md).
-Carte modèle → service → clé de cache : **annexe A** en bas de ce fichier.
+Propriétaire de chaque modèle (qui possède quoi) : `SERVICE_CONTEXT.md` §1. Clés et durées de cache : `src/cache/server/key.ts`.
 
 ## Règle d'or
 
 **1 modèle Prisma = 1 service.** Pas de sous-entités, pas de modèles croisés.
 `prisma.<model>` ne vit que dans le service propriétaire de ce modèle.
+
+Exception : `AuthUser` (schéma `auth`, géré par Better Auth) n'a pas de service
+métier ; l'app n'y touche que via le service d'infrastructure `auth`.
 
 ## Tenant = `School`
 
@@ -20,7 +23,6 @@ Le tenant de ce projet est **l'école** (`School`), pas l'`Organization`
 (simple regroupement de gouvernance, jamais un scope de données).
 
 - Le scope s'appelle **`schoolId`** partout : actions, database, cache, audit.
-  Le mot `orgId` n'existe pas dans ce projet.
 - Better Auth authentifie la session ; l'identité vient de `auth.api.getSession`
   côté serveur, jamais d'un id envoyé par le client.
 - `schoolId` = **école active de la session** (`Session.activeSchoolId`),
@@ -45,7 +47,7 @@ src/services/<module>/
     <model>.queries.ts   # "use server" — lectures (wrappent auth + schoolId)
   database/
     index.ts             # Barrel interne : export * queries + mutations
-    <model>.queries.ts   # Lectures Prisma + "use cache" + cacheTag + cacheLife
+    <model>.queries.ts   # Lectures Prisma + "use cache" + cacheTag + cacheLife (+ select réutilisables)
     <model>.mutations.ts # Écritures Prisma + invalidateEvent
 
     ## Optionnels, créer au besoin :
@@ -69,10 +71,6 @@ src/services/<module>/
 - Les ids métier (`classroomId`, `studentId`…) arrivent en paramètre — l'action
   ne résout jamais son propre contexte métier (SERVICE_CONTEXT §5-6).
 
-Le point d'entrée d'auth montré ci-dessous est un contrat cible, pas un import
-déjà disponible dans ce dépôt. Vérifier le chemin réel du helper avant de le
-référencer dans un nouveau service.
-
 ```ts
 'use server'
 import { authAccess } from '@/services/auth'
@@ -95,7 +93,7 @@ export async function getClassroomsAction(academicYearId: string) {
 ### `actions/<model>.mutations.ts` — écritures
 
 - Même directive, même retour `{ data }` / `{ error }`.
-- Ordre : auth (via le helper Better Auth du projet, ou ses primitives serveur
+- Ordre : auth (via `authAccess` par défaut, ou ses primitives serveur
   composées à la main si le cas le justifie) →
   `v.safeParse` (Valibot) → `database/` → audit si critique.
 - Pas de Prisma direct. Pas de logique métier — orchestre seulement.
@@ -166,20 +164,13 @@ export async function updateClassroomAction(input: { classroomId: string; data: 
 ### `authAccess` — helper d'auth pour le cas courant
 
 Couvre le cas standard : session Better Auth + appartenance active à l'école +
-droit requis en un appel. À privilégier dans `actions/` dès que ce helper existe.
+droit requis en un appel. À utiliser par défaut dans `actions/`.
 
 **État du dépôt :** Better Auth est configuré dans `src/lib/auth.ts` avec le
 plugin Bearer et `activeSchoolId` en lecture seule côté client. Le handler est
 `src/app/api/auth/[...all]/route.ts`. `authAccess` est implémenté et exporté par
 `src/services/auth`; il vérifie la session, l'école active, les appartenances
 actives, les rôles et les permissions.
-
-Le dossier de permissions fourni en référence (`auth/persmission/acces.ts`)
-illustre la séparation session / autorisation : il s'appuie sur `getUserInfo`
-et `getAuthorization`. Son contrat exact (`requiredRole`,
-`requiredFunction`, `orgId`) appartient à son autre application et ne doit pas
-être recopié tel quel ici. Dans EPE, le scope est `schoolId` et les permissions
-sont définies par le schéma Prisma courant.
 
 ```ts
 import { authAccess } from '@/services/auth'
@@ -190,8 +181,24 @@ if (!auth.data) return { error: auth.error }
 const { user, schoolId, roles, isOwnershipScoped } = auth.data
 // roles: UserRole[]; isOwnershipScoped indique qu'un filtre de propriété est obligatoire.
 
-// Restriction supplémentaire par type de profil
+```
+
+```ts
+// Restriction par type de profil (liste blanche de rôles)
 const auth = await authAccess({ roles: ['TEACHER'] })
+if (!auth.data) return { error: auth.error }
+```
+
+```ts
+// Rôles passant sans permission, mais limités à leurs propres ressources
+const auth = await authAccess({
+  permission: { resource: 'ATTENDANCE', action: 'CREATE' },
+  ownershipRoles: ['TEACHER'],
+})
+if (!auth.data) return { error: auth.error }
+if (auth.data.isOwnershipScoped) {
+  // filtrer par propriété dans le where Prisma du service (ex. créneaux de l'enseignant)
+}
 ```
 
 Le helper EPE applique, dans cet ordre :
@@ -233,9 +240,9 @@ Le helper EPE applique, dans cet ordre :
 - Avec `permission` et `roles`, les deux vérifications se combinent (ET logique).
 - Toujours discriminer avec `if (!auth.data)` — jamais `if (auth.error)`.
 - Sans option : vérifie uniquement session + `schoolId` + `UserSchool` active.
-- Le type de `auth.data.user` doit refléter les champs réellement garantis
-  par la résolution serveur ; au minimum, son `id` est requis. Ne rends pas
-  artificiellement `name` obligatoire : `User` (la personne) n'a que `firstName` / `lastName` ; `AuthUser.name` n'est jamais lu par l'app.
+- Le type de `auth.data.user` reflète les champs réellement garantis par la
+  résolution serveur ; au minimum, son `id`. L'identité de la personne
+  (`firstName`, `lastName`) vient de `User` ; `AuthUser.name` n'est jamais lu par l'app.
 - Si une vérification d'abonnement ou de module est ajoutée, elle doit porter
   sur l'école active concernée et
   rester distincte de l'authentification et des permissions.
@@ -300,6 +307,56 @@ export async function getClassrooms(schoolId: string, academicYearId: string) {
     orderBy: { name: 'asc' },
   })
 }
+```
+
+#### Select réutilisable — `as const satisfies Prisma.<Model>Select`
+
+Quand un `select` est partagé (liste + détail, ou typé côté UI), on l'extrait
+en constante exportée du fichier `database/<model>.queries.ts`.
+
+- Nom : `<model><Usage>Select` (`batchListSelect`, `messageSelect`).
+- **Toujours `as const satisfies Prisma.<Model>Select`**, jamais `as const`
+  seul : `as const` garde les littéraux (`true`), `satisfies` valide la forme
+  contre le modèle sans élargir le type. Une faute de frappe ou un champ
+  inexistant devient une erreur de compilation, y compris dans les relations
+  imbriquées (`select` d'une relation), et l'inférence de `GetPayload` reste exacte.
+- Type de ligne : `<Model><Usage>Row = Prisma.<Model>GetPayload<{ select: typeof <model><Usage>Select }>`.
+- **Pas de mapping côté serveur** : la query renvoie la forme Prisma brute.
+  Côté UI, on type par `Pick<<Model><Usage>Row, 'id' | 'fileName' | …>`.
+- `Prisma` s'importe toujours par `import { Prisma } from '@/generated/prisma/browser'`
+  (convention du projet), y compris dans les fichiers serveur : cette entrée
+  est client-safe, donc les types restent utilisables partout. Jamais
+  `@/generated/prisma/client` ni `import type` pour `Prisma`.
+- Le type `Prisma.<Model>Select` n'existe qu'après `prisma generate` sur le
+  schéma qui contient le modèle.
+- Garder les commentaires sur les champs non évidents (ex. pourquoi `updatedAt`
+  est sélectionné).
+
+```ts
+// database/import-batch.queries.ts
+import { Prisma } from '@/generated/prisma/browser'
+
+// Sélection de la liste des lots d'import : champs scalaires du lot + auteur minimal
+export const batchListSelect = {
+  id: true,
+  kind: true,
+  fileName: true,
+  status: true,
+  totalRows: true,
+  validRows: true,
+  errorRows: true,
+  createdAt: true,
+  appliedAt: true,
+  createdBy: { select: { id: true, firstName: true, lastName: true } },
+} as const satisfies Prisma.ImportBatchSelect
+
+// Forme Prisma brute renvoyée par la query, sans mapping côté serveur
+export type BatchListRow = Prisma.ImportBatchGetPayload<{ select: typeof batchListSelect }>
+```
+
+```ts
+// côté UI : typage par Pick sur la forme brute, aucun mapping
+type BatchListItem = Pick<BatchListRow, 'id' | 'fileName' | 'status' | 'createdBy'>
 ```
 
 ### `database/<model>.mutations.ts` — écritures
@@ -450,17 +507,15 @@ export const ENROLLMENT_GRAPH = {
   session, l'action l'injecte. Un `schoolId` dans l'input UI est une faille.
 - Schéma typé par `types.ts` : `satisfies Record<keyof CreateClassroomData, unknown>` — toute divergence avec le modèle Prisma casse la compilation.
 - Champ optionnel/nullable en DB → `v.optional(v.nullable(...))`.
-- Champ JSON : pas de `v.nullable()` — Prisma type le null JSON via un sentinel (`NullableJsonNullValueInput`), pas `null` littéral.
+- Champ JSON : pas de `v.nullable()` — Prisma type le null JSON via un sentinel (`NullableJsonNullValueInput`), pas `null` littéral. JSON libre : `v.custom<Prisma.InputJsonValue>(() => true)`
+  (`import { Prisma } from '@/generated/prisma/browser'`).
 - Montants (`Decimal(12,2)`) : valider en `string`/`number` positif et convertir
   côté `database/` ; jamais de `float` calculé côté client pour un solde.
 - Toujours exporter **`InferInput` et `InferOutput`** pour chaque schéma.
 
 ```ts
 import * as v from 'valibot'
-import type { Prisma } from '@/generated/prisma/client'
 import type { CreateClassroomData, UpdateClassroomData } from './types'
-
-const jsonValue = v.custom<Prisma.InputJsonValue>(() => true) // JSON libre, pas de schéma de forme imposé
 
 export const createClassroomSchema = v.object({
   name: v.pipe(v.string(), v.trim(), v.minLength(1, 'Nom requis'), v.maxLength(100)),
@@ -542,6 +597,11 @@ export type UpdateClassroomOutput = v.InferOutput<typeof updateClassroomSchema> 
 - `types.ts` : re-export des générés + types manuels — notamment `Create<Model>Data`/`Update<Model>Data`, dérivés de Prisma, qui typent ensuite `validation.ts`.
 - Les `Create…Data` dérivent de l'**`UncheckedCreateInput`** (ids scalaires —
   nécessaire aux FK composites) et **omettent `schoolId`** (injecté par l'action).
+- Les types de ligne issus d'un select réutilisable (`<Model><Usage>Row`,
+  voir « Select réutilisable ») sont définis à côté du select dans
+  `database/<model>.queries.ts` et re-exportés ici en `export type`
+  (effacé à la compilation, donc client-safe). L'UI les restreint par `Pick`,
+  sans mapping serveur.
 
 ```ts
 // generated.types.ts
@@ -554,7 +614,10 @@ export type GetClassroomsDto = Awaited<ReturnType<typeof getClassrooms>>
 // types.ts
 export * from './generated.types'
 
-import type { Prisma } from '@/generated/prisma/client'
+import { Prisma } from '@/generated/prisma/browser'
+
+// Type de ligne d'un select réutilisable (défini à côté du select, type-only donc client-safe)
+export type { BatchListRow } from './database/import-batch.queries'
 
 export type CreateClassroomData = Pick<
   Prisma.ClassroomUncheckedCreateInput,
@@ -611,6 +674,7 @@ export * from './database'
 - Création : `schoolId` + ids parents en **scalaires** (FK composites) — pas de `connect`.
 - Une fonction `use cache` reçoit `schoolId` en **paramètre**.
 - TypeScript strict — jamais `any`. Inférer depuis le code existant.
+- Un `select` réutilisé est toujours `as const satisfies Prisma.<Model>Select`.
 - `"use server"` uniquement dans `actions/` — jamais sur les utilitaires.
 - Prisma uniquement dans `database/` — jamais dans les actions ou composants.
 - **`database/` est interne au service** — jamais importé en chemin profond (`@/services/<module>/database/...`) en dehors de `src/services/<module>/`. Les autres services ou modules serveur passent par `@/services/<module>/server` (`server.ts`). Ni pages, ni composants, ni hooks n'importent `server.ts` ou `database/`.
@@ -623,7 +687,7 @@ export * from './database'
 
 ## Checklist nouveau service
 
-1. `database/<model>.queries.ts` — lectures avec `"use cache"` (`schoolId` en paramètre).
+1. `database/<model>.queries.ts` — lectures avec `"use cache"` (`schoolId` en paramètre) ; select partagé extrait en `as const satisfies Prisma.<Model>Select` + type `<Model><Usage>Row`.
 2. `database/<model>.mutations.ts` — écritures avec `invalidateEvent` (ids parents en scalaires).
 3. `database/index.ts` — `export *`.
 4. Cache : ligne dans `CACHE` (`src/cache/server/key.ts`) + `cache.ts` (`<SERVICE>_GRAPH`) + import/spread dans `src/cache/server/graph.ts`.
@@ -631,7 +695,7 @@ export * from './database'
 6. `validation.ts` — schémas Valibot pour les entrées mutables (update via `validateWithId`), sans `schoolId`.
 7. `actions/<model>.queries.ts` + `actions/<model>.mutations.ts` (`authAccess` avec la bonne `permission`).
 8. `actions/index.ts` — `export *`.
-9. `types.ts` — DTOs `<FnName>Dto`.
+9. `types.ts` — DTOs `<FnName>Dto` + re-export des types `Row`.
 10. `index.ts` — barrel racine public (actions + types).
 11. `server.ts` — (si consommé par d'autres services/modules serveur) `import 'server-only'` + ré-export de `./database`.
 12. `CLAUDE.md` — contexte du service.
@@ -643,7 +707,7 @@ export * from './database'
 
 - Prisma dans pages/composants/actions.
 - `schoolId` oublié dans un `where` (y compris sur une table enfant).
-- `orgId` dans le code (le projet n'a pas d'`orgId` — tenant = `School`).
+- tenant = `School`).
 - `schoolId` accepté depuis l'input UI / dans un schéma Valibot.
 - `schoolId` lu **dans** une fonction `use cache` (session, headers) au lieu d'être un paramètre.
 - `connect` imbriqué sur une relation composite — passer les scalaires.
@@ -675,61 +739,11 @@ export * from './database'
 - **Réutiliser le même nom de type pour la forme englobante et le payload
   seul** d'un update — toujours distinguer `Update<Model>Input`/`Output`
   (englobant) de `Update<Model>DataInput`/`DataOutput` (payload seul).
-
----
-
-## Annexe A — Carte modèle → service → cache
-
-Un modèle = un service (kebab-case). Clé = entrée de `CACHE` ; durée = profil
-`CACHE_LIFE` (LONG = référentiel stable, MEDIUM = défaut, SHORT = transactionnel).
-`—` = pas de cache.
-
-| Domaine | Modèle → service | Clé (durée) | Notes |
-|---|---|---|---|
-| Tenant | `School` → `school` | `SCHOOL` (LONG) | soft delete |
-| | `UserSchool` → `user-school` | `USER_SCHOOL` (MEDIUM) | rôle + statut ; coupe l'accès à UNE école |
-| | `User` → `user` | `USER` (MEDIUM) | **global** : scoper via `UserSchool` |
-| | `SchoolUsage` → `school-usage` | `SCHOOL_USAGE` (SHORT) | compteurs 1-1 |
-| | `Subscription` → `subscription` | `SUBSCRIPTION` (MEDIUM) | schéma `billing`, ancré sur School |
-| | `Plan` → `plan` | `PLAN` (LONG) | schéma `billing`, **global** : `CACHE.PLAN()` |
-| | `Invitation` → `invitation` | `INVITATION` (MEDIUM) | token applicatif |
-| | `ApprovalRequest` → `approval-request` | `APPROVAL_REQUEST` (MEDIUM) | polymorphe, `resourceId ∈ schoolId` |
-| | `Document` → `document` | `DOCUMENT` (MEDIUM) | polymorphe, soft delete |
-| | `AuditLog` → `audit-log` | — | immuable, écriture seule via `logAuditAsync` |
-| RBAC | `Function` → `function` | `FUNCTION` (LONG) | `isSystem` non supprimable |
-| | `UserFunction` → `user-function` | `USER_FUNCTION` (MEDIUM) | |
-| | `Permission` → `permission` | `PERMISSION` (LONG) | invalidée à chaque modif de fonction |
-| Académique | `AcademicYear` → `academic-year` | `ACADEMIC_YEAR` (LONG) | |
-| | `Term` → `term` | `TERM` (LONG) | |
-| | `Cycle` → `cycle` | `CYCLE` (LONG) | |
-| | `GradeLevel` → `grade-level` | `GRADE_LEVEL` (LONG) | |
-| | `Series` → `series` | `SERIES` (LONG) | |
-| | `Classroom` → `classroom` | `CLASSROOM` (MEDIUM) | soft delete |
-| | `Subject` → `subject` | `SUBJECT` (LONG) | |
-| | `ClassSubject` → `class-subject` | `CLASS_SUBJECT` (MEDIUM) | coefficient + enseignant affecté |
-| | `Room` → `room` | `ROOM` (LONG) | |
-| | `CalendarEvent` → `calendar-event` | `CALENDAR_EVENT` (LONG) | |
-| Personnes | `Teacher` → `teacher` | `TEACHER` (MEDIUM) | soft delete |
-| | `TeacherSubject` → `teacher-subject` | `TEACHER_SUBJECT` (MEDIUM) | habilitations |
-| | `Student` → `student` | `STUDENT` (MEDIUM) | soft delete, matricule |
-| | `Guardian` → `guardian` | `GUARDIAN` (MEDIUM) | **global** (lié à User) |
-| | `GuardianStudent` → `guardian-student` | `GUARDIAN_STUDENT` (MEDIUM) | scope via `student.schoolId` |
-| | `Enrollment` → `enrollment` | `ENROLLMENT` (MEDIUM) | soft delete, historique |
-| Présences | `TimetableSlot` → `timetable-slot` | `TIMETABLE_SLOT` (MEDIUM) | soft delete |
-| | `Attendance` → `attendance` | `ATTENDANCE` (SHORT) | pas de remove, audit |
-| Évaluation | `Evaluation` → `evaluation` | `EVALUATION` (MEDIUM) | soft delete, `isLocked` |
-| | `Grade` → `grade` | `GRADE` (SHORT) | refus si évaluation verrouillée |
-| Finance | `FeeStructure` → `fee-structure` | `FEE_STRUCTURE` (LONG) | soft delete |
-| | `StudentFee` → `student-fee` | `STUDENT_FEE` (MEDIUM) | remise + raison |
-| | `Payment` → `payment` | `PAYMENT` (SHORT) | jamais supprimé, `cancelPayment` |
-| | `CashSession` → `cash-session` | `CASH_SESSION` (SHORT) | |
-| | `ExpenseCategory` → `expense-category` | `EXPENSE_CATEGORY` (LONG) | soft delete |
-| | `Expense` → `expense` | `EXPENSE` (MEDIUM) | soft delete, workflow `ExpenseStatus` |
-| Communication | `Channel` → `channel` | `CHANNEL` (MEDIUM) | soft delete |
-| | `ChannelMember` → `channel-member` | `CHANNEL_MEMBER` (MEDIUM) | scope via `channel.schoolId` |
-| | `Message` → `message` | `MESSAGE` (SHORT) | scope via `channel.schoolId` |
-| | `Notification` → `notification` | `NOTIFICATION` (SHORT) | `schoolId` nullable (notif globale) |
-| | `Note` → `note` | `NOTE` (MEDIUM) | soft delete, propriétaire = auteur |
-| | `UserDevice` / `UserSession` / `PushSubscription` | — | pas de cache serveur |
-
-Modèles ajoutés plus tard : ajouter la ligne ici **et** dans `key.ts` / `graph.ts`.
+- **Select réutilisable avec `as const` seul** (sans `satisfies Prisma.<Model>Select`) :
+  une faute de frappe ou un champ inexistant passe la compilation.
+- **Select typé par une annotation** (`const s: Prisma.XSelect = …`) : élargit le
+  type, `GetPayload` perd l'inférence exacte — utiliser `as const satisfies`.
+- **Mapping côté serveur** pour reformater une ligne Prisma : la query renvoie la
+  forme brute, l'UI type par `Pick<…Row, …>`.
+- Importer `Prisma` depuis `@/generated/prisma/client` ou en `import type` :
+  toujours `import { Prisma } from '@/generated/prisma/browser'`.

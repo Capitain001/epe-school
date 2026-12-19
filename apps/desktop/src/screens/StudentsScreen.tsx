@@ -19,8 +19,21 @@ import { dataOf, useApiData } from '../lib/useApiData'
 import { Link } from '@tanstack/react-router'
 import { PATHS } from '../lib/views'
 import { StudentDrawer, type ClassroomChoice } from './students/StudentDrawer'
+import { ApplicantsTab } from './students/ApplicantsTab'
+import { StudentExitsTab } from './students/StudentExitsTab'
+import { ImportTab } from './students/ImportTab'
+import { FinanceTab } from './finance/FinanceTab'
 
 type Api = ReturnType<typeof createApi>
+type StudentsTab = 'dossiers' | 'candidatures' | 'sorties' | 'import' | 'finance'
+
+const TABS: { id: StudentsTab; label: string }[] = [
+  { id: 'dossiers', label: 'Dossiers' },
+  { id: 'candidatures', label: 'Candidatures' },
+  { id: 'sorties', label: 'Sorties' },
+  { id: 'import', label: 'Import CSV' },
+  { id: 'finance', label: 'Scolarité & Finance' },
+]
 
 /** Dossiers des élèves : recherche, filtres par classe et statut, admission, fiche en panneau latéral. */
 export function StudentsScreen({ api }: { api: Api }) {
@@ -29,6 +42,7 @@ export function StudentsScreen({ api }: { api: Api }) {
   const students = useApiData(() => api.getStudentsAction(), [api])
   const classrooms = useApiData(() => api.getClassroomsAction(currentYear?.id), [api, currentYear?.id])
 
+  const [tab, setTab] = useState<StudentsTab>('dossiers')
   const [query, setQuery] = useState('')
   const [classroom, setClassroom] = useState<ClassFilter>('ALL')
   const [status, setStatus] = useState<StatusFilter>('ACTIVE')
@@ -60,6 +74,31 @@ export function StudentsScreen({ api }: { api: Api }) {
           Aucune année scolaire en cours : les élèves peuvent être admis mais pas affectés à une classe.
         </Banner>
       )}
+
+      <div className="flex items-center gap-1 border-b border-[var(--border)]" role="tablist" aria-label="Sections élèves">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className="-mb-px border-b-2 px-3 py-2 text-sm transition aria-selected:border-[var(--accent)] aria-selected:font-medium aria-selected:text-[var(--foreground)] border-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'candidatures' && (
+        <ApplicantsTab api={api} academicYearId={currentYear?.id ?? null} classrooms={choices} onAdmitted={reload} />
+      )}
+      {tab === 'sorties' && <StudentExitsTab api={api} />}
+      {tab === 'import' && <ImportTab api={api} onApplied={reload} />}
+      {tab === 'finance' && <FinanceTab api={api} academicYearId={currentYear?.id ?? null} classrooms={choices} />}
+
+      {tab === 'dossiers' && (
+        <>
 
       <div className="flex flex-wrap items-center gap-3">
         <SearchInput value={query} onChange={setQuery} placeholder="Nom, prénom ou matricule" />
@@ -129,6 +168,8 @@ export function StudentsScreen({ api }: { api: Api }) {
 
       {open && (open.id === null || selected) && (
         <StudentDrawer key={open.id ?? 'new'} api={api} student={selected} classrooms={choices} hasYear={!!currentYear} onClose={() => setOpen(null)} onChanged={reload} />
+      )}
+        </>
       )}
     </div>
   )

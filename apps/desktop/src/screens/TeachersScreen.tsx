@@ -15,6 +15,7 @@ import {
   inputClass,
   linkButtonClass,
   secondaryButtonClass,
+  selectClass,
   toast,
   LoadingList,
   OfflineNotice,
@@ -22,11 +23,14 @@ import {
 } from '@epe/ui'
 import { matchesQuery } from '@epe/client/search'
 import type { createApi } from '../lib/api'
+import { formatIsoDate } from '../lib/academicCalendar'
+import { EMPLOYMENT_TYPE_LABEL, type EmploymentType } from '../lib/peopleLot2'
 import { failureMessage, useApiData } from '../lib/useApiData'
+import { TeacherDrawer } from './teachers/TeacherDrawer'
 
 type Api = ReturnType<typeof createApi>
 
-const emptyForm = { firstName: '', lastName: '', email: '', password: '' }
+const emptyForm = { firstName: '', lastName: '', email: '', password: '', hireDate: '', employmentType: '' }
 type PasswordMode = 'GENERATED' | 'FIXED'
 
 export function TeachersScreen({ api }: { api: Api }) {
@@ -41,6 +45,7 @@ export function TeachersScreen({ api }: { api: Api }) {
   const [copied, setCopied] = useState(false)
   const [filter, setFilter] = useState('')
   const [removing, setRemoving] = useState(false)
+  const [openTeacherId, setOpenTeacherId] = useState<string | null>(null)
 
   const set = (key: keyof typeof emptyForm) => (event: { target: { value: string } }) =>
     setForm((current) => ({ ...current, [key]: event.target.value }))
@@ -65,11 +70,15 @@ export function TeachersScreen({ api }: { api: Api }) {
     setCreated(null)
     setCopied(false)
     try {
-      const { password, ...person } = form
+      const { password, hireDate, employmentType, ...person } = form
+      const details = {
+        hireDate: hireDate || null,
+        employmentType: (employmentType || null) as EmploymentType | null,
+      }
       const res = await api.createTeacherAction(
         passwordMode === 'FIXED'
-          ? { ...person, passwordMode: 'FIXED', password }
-          : { ...person, passwordMode: 'GENERATED' },
+          ? { ...person, ...details, passwordMode: 'FIXED', password }
+          : { ...person, ...details, passwordMode: 'GENERATED' },
       )
       if (hasData(res)) {
         setCreated({
@@ -119,6 +128,7 @@ export function TeachersScreen({ api }: { api: Api }) {
   }
 
   const rows = teachers.result && hasData(teachers.result) ? teachers.result.data : null
+  const openTeacher = openTeacherId ? (rows ?? []).find((t) => t.id === openTeacherId) ?? null : null
 
   return (
     <div className="space-y-8">
@@ -190,6 +200,8 @@ export function TeachersScreen({ api }: { api: Api }) {
               <tr>
                 <th className="py-2 font-normal">Nom</th>
                 <th className="font-normal">Courriel</th>
+                <th className="font-normal">Contrat</th>
+                <th className="font-normal">Embauche</th>
                 <th />
               </tr>
             </thead>
@@ -199,7 +211,11 @@ export function TeachersScreen({ api }: { api: Api }) {
                   matchesQuery(filter, teacher.user.firstName, teacher.user.lastName, teacher.user.email),
                 )
                 .map((teacher) => (
-                  <tr key={teacher.id} className="border-t border-[var(--border)]">
+                  <tr
+                    key={teacher.id}
+                    className="cursor-pointer border-t border-[var(--border)]"
+                    onClick={() => setOpenTeacherId(teacher.id)}
+                  >
                     <td className="py-2">
                       <span className="flex items-center gap-3">
                         <Avatar name={`${teacher.user.firstName} ${teacher.user.lastName}`} />
@@ -208,11 +224,22 @@ export function TeachersScreen({ api }: { api: Api }) {
                         </span>
                       </span>
                     </td>
-                    <td className="text-[var(--muted)]">{teacher.user.email}</td>
-                    <td className="text-right">
-                      <button className={linkButtonClass} onClick={() => setConfirmId(teacher.id)}>
-                        Retirer
-                      </button>
+                    <td className="text-[var(--muted)]">{teacher.user.email ?? '—'}</td>
+                    <td className="text-[var(--muted)]">
+                      {teacher.employmentType ? EMPLOYMENT_TYPE_LABEL[teacher.employmentType as EmploymentType] : '—'}
+                    </td>
+                    <td className="tabular-nums text-[var(--muted)]">
+                      {teacher.hireDate ? formatIsoDate(teacher.hireDate) : '—'}
+                    </td>
+                    <td className="text-right" onClick={(e) => e.stopPropagation()}>
+                      <span className="inline-flex items-center gap-3">
+                        <button className={linkButtonClass} onClick={() => setOpenTeacherId(teacher.id)}>
+                          Fiche
+                        </button>
+                        <button className={linkButtonClass} onClick={() => setConfirmId(teacher.id)}>
+                          Retirer
+                        </button>
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -246,6 +273,19 @@ export function TeachersScreen({ api }: { api: Api }) {
           <Field label="Courriel">
             <input className={inputClass} type="email" value={form.email} onChange={set('email')} required />
           </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Type de contrat">
+              <select className={selectClass} value={form.employmentType} onChange={set('employmentType')}>
+                <option value="">Non renseigné</option>
+                {Object.entries(EMPLOYMENT_TYPE_LABEL).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Date d’embauche">
+              <input className={inputClass} type="date" value={form.hireDate} onChange={set('hireDate')} />
+            </Field>
+          </div>
           <fieldset className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
             <label className="flex items-center gap-2">
               <input
@@ -296,6 +336,16 @@ export function TeachersScreen({ api }: { api: Api }) {
           </div>
         </form>
       </ReusableDialog>
+
+      {openTeacher && (
+        <TeacherDrawer
+          key={openTeacher.id}
+          api={api}
+          teacher={openTeacher}
+          onClose={() => setOpenTeacherId(null)}
+          onChanged={teachers.reload}
+        />
+      )}
 
       {confirmId && (
         <ConfirmDialog

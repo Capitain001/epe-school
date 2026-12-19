@@ -9,8 +9,21 @@ import { PATHS } from '../lib/views'
 import { ClassroomDetail } from './classrooms/ClassroomDetail'
 import { ClassroomForm } from './classrooms/ClassroomForm'
 import { GradeLevelsPanel } from './classrooms/GradeLevelsPanel'
+import { EvaluationsTab } from './evaluation/EvaluationsTab'
+import { CouncilsTab } from './evaluation/CouncilsTab'
+import { ReportCardsTab } from './evaluation/ReportCardsTab'
+import { GradingScalesTab } from './evaluation/GradingScalesTab'
 
 type Api = ReturnType<typeof createApi>
+type ClassroomsTab = 'structure' | 'evaluations' | 'councils' | 'reports' | 'scales'
+
+const TABS: { id: ClassroomsTab; label: string }[] = [
+  { id: 'structure', label: 'Classes' },
+  { id: 'evaluations', label: 'Évaluations & notes' },
+  { id: 'councils', label: 'Conseils de classe' },
+  { id: 'reports', label: 'Bulletins' },
+  { id: 'scales', label: 'Barèmes' },
+]
 
 /** Niveaux, classes de l'année en cours, et pour chaque classe ses matières et enseignants. */
 export function ClassroomsScreen({
@@ -29,6 +42,7 @@ export function ClassroomsScreen({
   const classrooms = useApiData(() => api.getClassroomsAction(current?.id), [api, current?.id])
   const teachers = useApiData(() => api.getTeachersAction(), [api])
   const subjects = useApiData(() => api.getSubjectsAction(), [api])
+  const [tab, setTab] = useState<ClassroomsTab>('structure')
   const [filter, setFilter] = useState('')
 
   const levelRows = dataOf(levels.result) ?? []
@@ -50,7 +64,35 @@ export function ClassroomsScreen({
   }
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border)]" role="tablist" aria-label="Sections classes et évaluations">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className="-mb-px border-b-2 px-3 py-2 text-sm transition aria-selected:border-[var(--accent)] aria-selected:font-medium aria-selected:text-[var(--foreground)] border-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'evaluations' && (
+        <EvaluationsTab api={api} academicYearId={current?.id ?? null} classrooms={classRows} subjects={subjectRows} />
+      )}
+      {tab === 'councils' && (
+        <CouncilsTab api={api} academicYearId={current?.id ?? null} classrooms={classRows} />
+      )}
+      {tab === 'reports' && (
+        <ReportCardsTab api={api} academicYearId={current?.id ?? null} classrooms={classRows} />
+      )}
+      {tab === 'scales' && <GradingScalesTab api={api} />}
+
+      {tab === 'structure' && (
+        <div className="space-y-10">
       <GradeLevelsPanel api={api} levels={levelRows} onChanged={levels.reload} />
 
       <section className="space-y-4">
@@ -110,6 +152,8 @@ export function ClassroomsScreen({
           </table>
         )}
       </section>
+        </div>
+      )}
     </div>
   )
 }

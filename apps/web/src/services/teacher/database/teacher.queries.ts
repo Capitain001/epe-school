@@ -4,6 +4,8 @@ import { prisma } from '@/lib/prisma'
 
 const teacherSelect = {
   id: true,
+  hireDate: true,
+  employmentType: true,
   user: { select: { firstName: true, lastName: true, authUser: { select: { email: true } } } },
 } as const
 

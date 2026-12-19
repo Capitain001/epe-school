@@ -1,8 +1,7 @@
 // ─── Schéma "auth" : propriété EXCLUSIVE de better-auth ──────────────────────
 // L'app métier ne lit jamais ces tables, sauf via la relation `authUser` de
-// User (email, téléphone, statut du compte) et les services session / auth-user.
-// Aucune colonne métier ici. Aucun @@map : le nom du modèle est le nom réel de
-// la table.
+// User (email, téléphone, statut du compte). Aucune colonne métier ici.
+// Aucun @@map : le nom du modèle est le nom réel de la table.
 //
 // ⚠️ Le schéma Postgres `auth` est une CONVENTION de ce projet (@@schema) :
 // better-auth ne le connaît pas, il passe par le client Prisma. Conséquence :
@@ -10,9 +9,9 @@
 // pour COMPARER avec ce fichier, jamais pour l'écraser.
 //
 // ⚠️ Ids : les @default(dbgenerated(...)) de Session, Account et Verification
-// supposent que better-auth NE génère PAS les ids (advanced.database.generateId
-// = false dans lib/auth.ts). AuthUser, lui, n'a aucun default : son id est celui
-// de la personne (User.id), fourni à la création.
+// supposent que better-auth NE génère PAS les ids (réglage generateId de sa
+// config avancée). AuthUser, lui, n'a aucun default : son id est celui de la
+// personne (User.id), fourni à la création.
 
 // Préfixé uniquement parce que Prisma impose des noms de modèles uniques tous
 // schémas confondus : `User` est déjà la personne métier (public).
@@ -27,7 +26,7 @@ model AuthUser {
   phoneNumber         String?    @unique // nom imposé par le plugin phone de better-auth
   phoneNumberVerified Boolean    @default(false)
   // Projection du profil (sens unique profil → auth) : obligatoire pour
-  // better-auth, jamais lue par l'app métier. Écrite par UN seul service (auth-user).
+  // better-auth, jamais lue par l'app. Écrite par UN seul service.
   name                String
   // Imposée par le noyau better-auth, JAMAIS écrite ni lue par l'app :
   // l'avatar vit uniquement sur User.avatarUrl.
@@ -50,9 +49,6 @@ model AuthUser {
   @@schema("auth")
 }
 
-// activeSchoolId = contexte tenant de la session (équivalent UserSession.orgId
-// côté universitaire) : null = école pas encore choisie. À chaque requête, le
-// serveur vérifie qu'une ligne UserSchool ACTIVE lie (userId, activeSchoolId).
 model Session {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId         String   @db.Uuid // nom imposé par better-auth (= AuthUser.id = User.id)

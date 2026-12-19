@@ -1,6 +1,7 @@
 // ─── Évaluations & notes ─────────────────────────────────────────────────────
 // Moyennes et rangs : calculés à la volée, jamais stockés (décision validée).
-// Bulletins figés (snapshot PDF à la publication) : modèle ReportCard différé.
+// Bulletins : ReportCard = snapshot figé à la publication (voir plus bas) ; les
+// moyennes restent calculées à la volée tant que le bulletin n'est pas publié.
 // isLocked = notes verrouillées après validation — l'applicatif refuse
 // toute écriture sur une évaluation verrouillée.
 
@@ -40,7 +41,11 @@ model Grade {
   schoolId String @db.Uuid // tenant dénormalisé + garanti par FK composites
   evaluationId String   @db.Uuid
   enrollmentId String   @db.Uuid
-  score        Float
+  // score NULL ⇔ status ≠ GRADED (CHECK en base, post-migrate/50_evaluation.sql).
+  // « Absent à la composition » n'est pas 0 : la politique de l'école décide si
+  // ABSENT compte comme 0 ou sort de la moyenne ; EXCUSED sort toujours.
+  score        Float?
+  status       GradeStatus @default(GRADED)
   remark       String? // appréciation
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -55,11 +60,163 @@ model Grade {
   @@schema("public")
 }
 
+enum GradeStatus {
+  GRADED // note saisie (score obligatoire)
+  ABSENT // absence non justifiée à l'évaluation
+  EXCUSED // absence justifiée : exclue de la moyenne
+  NOT_GRADED // pas encore saisie / non évalué
+
+  @@schema("public")
+}
+
 enum EvaluationType {
   INTERROGATION
   DEVOIR
   COMPOSITION
   EXAMEN_BLANC
+
+  @@schema("public")
+}
+
+// ─── Échelle de notation & mentions ──────────────────────────────────────────
+// Configurable par école et par cycle (/20 secondaire, /10 primaire ; mentions
+// Passable … Très bien). cycleId NULL = échelle par défaut de l'école ; une échelle
+// de cycle l'emporte sur le défaut. Remplace le « barème par défaut » qui dormait
+// dans School.settings. Unicité (une par cycle, un seul défaut) : post-migrate.
+model GradingScale {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId  String   @db.Uuid
+  cycleId   String?  @db.Uuid
+  name      String
+  maxScore  Float    @default(20)
+  passMark  Float    @default(10)
+  // [{ "min": 16, "label": "Très bien" }, …] — borné, lu en entier, jamais filtré.
+  honors    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id])
+  cycle  Cycle? @relation(fields: [cycleId, schoolId], references: [id, schoolId], onDelete: Restrict)
+
+  @@unique([schoolId, name])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+// ─── Appréciations & conseil de classe ───────────────────────────────────────
+// Appréciation d'un enseignant sur un élève, pour une matière et une période.
+model SubjectAppreciation {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId     String   @db.Uuid
+  enrollmentId String   @db.Uuid
+  subjectId    String   @db.Uuid
+  termId       String   @db.Uuid
+  authorId     String   @db.Uuid // Teacher.id
+  text         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  school     School     @relation(fields: [schoolId], references: [id])
+  enrollment Enrollment @relation(fields: [enrollmentId, schoolId], references: [id, schoolId])
+  subject    Subject    @relation(fields: [subjectId, schoolId], references: [id, schoolId])
+  term       Term       @relation(fields: [termId, schoolId], references: [id, schoolId])
+  author     Teacher    @relation(fields: [authorId, schoolId], references: [id, schoolId])
+
+  @@unique([enrollmentId, subjectId, termId])
+  @@index([schoolId, termId])
+  @@schema("public")
+}
+
+// Conseil de classe : une séance par (classe × période), une décision par élève.
+// Clôturer le conseil (isClosed) est le préalable à la publication des
+// bulletins de la période. La décision de fin d'année reste
+// Enrollment.finalDecision (posée par le dernier conseil de l'année).
+model ClassCouncil {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId    String    @db.Uuid
+  classroomId String    @db.Uuid
+  termId      String    @db.Uuid
+  heldAt      DateTime?
+  isClosed    Boolean   @default(false) // clôturé → bulletins publiables
+  minutes     String? // procès-verbal
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  school    School            @relation(fields: [schoolId], references: [id])
+  classroom Classroom         @relation(fields: [classroomId, schoolId], references: [id, schoolId])
+  term      Term              @relation(fields: [termId, schoolId], references: [id, schoolId])
+  decisions CouncilDecision[]
+
+  @@unique([classroomId, termId])
+  @@index([schoolId, termId])
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@schema("public")
+}
+
+model CouncilDecision {
+  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId     String              @db.Uuid
+  councilId    String              @db.Uuid
+  enrollmentId String              @db.Uuid
+  distinction  CouncilDistinction?
+  appreciation String? // appréciation générale
+
+  school     School       @relation(fields: [schoolId], references: [id])
+  council    ClassCouncil @relation(fields: [councilId, schoolId], references: [id, schoolId])
+  enrollment Enrollment   @relation(fields: [enrollmentId, schoolId], references: [id, schoolId])
+
+  @@unique([councilId, enrollmentId])
+  @@index([enrollmentId])
+  @@schema("public")
+}
+
+enum CouncilDistinction {
+  HONOR_ROLL // tableau d'honneur
+  ENCOURAGEMENT
+  CONGRATULATIONS
+  WARNING_WORK
+  WARNING_CONDUCT
+  BLAME
+
+  @@schema("public")
+}
+
+// ─── Bulletin figé ───────────────────────────────────────────────────────────
+// Snapshot à la publication : reproduit EXACTEMENT ce qui a été remis (audit,
+// litige, réimpression des années plus tard). `data` = lignes matières, moyennes,
+// rang, appréciations, mention. Une correction après publication = révocation
+// (REVOKED) + nouvelle version, jamais une modification du snapshot.
+//   termId NULL = bulletin annuel.
+//   version : permet de ré-émettre après révocation ; au plus UN bulletin
+//   PUBLISHED par (inscription × période) — index partiel, post-migrate.
+model ReportCard {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId     String           @db.Uuid
+  enrollmentId String           @db.Uuid
+  termId       String?          @db.Uuid
+  version      Int              @default(1)
+  status       ReportCardStatus @default(DRAFT)
+  data         Json
+  pdfPath      String? // chemin storage relatif, comme Document.path — jamais une URL
+  publishedAt  DateTime?
+  revokedAt    DateTime?
+  revokeReason String?
+  createdAt    DateTime         @default(now())
+
+  school     School     @relation(fields: [schoolId], references: [id])
+  enrollment Enrollment @relation(fields: [enrollmentId, schoolId], references: [id, schoolId])
+  term       Term?      @relation(fields: [termId, schoolId], references: [id, schoolId], onDelete: Restrict)
+
+  @@unique([enrollmentId, termId, version])
+  @@index([schoolId, status])
+  @@index([enrollmentId])
+  @@schema("public")
+}
+
+enum ReportCardStatus {
+  DRAFT
+  PUBLISHED
+  REVOKED
 
   @@schema("public")
 }

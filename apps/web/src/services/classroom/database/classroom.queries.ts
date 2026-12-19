@@ -48,3 +48,11 @@ export async function isClassroomActive(classroomId: string, schoolId: string) {
   })
   return classroom !== null
 }
+
+/** Infos de placement (non cachées) pour l'admission d'un candidat et l'attribution des frais. */
+export async function getClassroomPlacementInfo(classroomId: string, schoolId: string) {
+  return prisma.classroom.findFirst({
+    where: { id: classroomId, schoolId, deletedAt: null },
+    select: { id: true, academicYearId: true, gradeLevelId: true, seriesId: true },
+  })
+}

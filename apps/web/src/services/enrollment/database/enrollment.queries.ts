@@ -1,5 +1,6 @@
 import { cacheLife, cacheTag } from 'next/cache'
 import { CACHE } from '@/cache/server/key'
+import type { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/prisma'
 import { flattenStudentIdentity } from '@/services/student/policy'
 import { CURRENT_ENROLLMENT } from '../scope'
@@ -48,6 +49,50 @@ export async function getEnrollmentForAttendance(schoolId: string, enrollmentId:
   return prisma.enrollment.findFirst({
     where: { id: enrollmentId, schoolId, deletedAt: null },
     select: { classroomId: true, enrolledAt: true, leftAt: true },
+  })
+}
+
+export async function findEnrollmentForGradingInTx(
+  tx: Prisma.TransactionClient,
+  enrollmentId: string,
+  schoolId: string,
+) {
+  return tx.enrollment.findFirst({
+    where: { id: enrollmentId, schoolId, deletedAt: null },
+    select: { id: true, classroomId: true },
+  })
+}
+
+/** Lecture non cachée d'une inscription pour la génération d'un bulletin. */
+export async function findEnrollmentForReport(
+  client: Prisma.TransactionClient | typeof prisma,
+  enrollmentId: string,
+  schoolId: string,
+) {
+  return client.enrollment.findFirst({
+    where: { id: enrollmentId, schoolId, deletedAt: null },
+    select: {
+      id: true,
+      classroomId: true,
+      student: {
+        select: {
+          id: true,
+          matricule: true,
+          user: { select: { firstName: true, lastName: true } },
+        },
+      },
+      classroom: {
+        select: {
+          id: true,
+          name: true,
+          academicYearId: true,
+          gradeLevel: { select: { id: true, name: true, cycleId: true } },
+          classSubjects: {
+            select: { subjectId: true, coefficient: true, subject: { select: { id: true, name: true, code: true } } },
+          },
+        },
+      },
+    },
   })
 }
 

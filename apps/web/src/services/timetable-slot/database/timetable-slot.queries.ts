@@ -13,7 +13,8 @@ export async function getTeacherTimetableSlots(schoolId: string, userId: string)
   return prisma.timetableSlot.findMany({
     where: { schoolId, deletedAt: null, isActive: true, teacher: { userId, deletedAt: null } },
     select: {
-      id: true, classroomId: true, dayOfWeek: true, startTime: true, endTime: true,
+      id: true, classroomId: true, dayOfWeek: true, periodId: true,
+      period: { select: { startTime: true, endTime: true } },
       classroom: { select: { name: true } },
       subject: { select: { name: true } },
     },
@@ -26,9 +27,9 @@ const timetableSlotSelect = {
   subjectId: true,
   teacherId: true,
   roomId: true,
+  periodId: true,
   dayOfWeek: true,
-  startTime: true,
-  endTime: true,
+  period: { select: { id: true, label: true, order: true, startTime: true, endTime: true } },
   classroom: { select: { name: true } },
   subject: { select: { name: true } },
   teacher: { select: { user: { select: { firstName: true, lastName: true } } } },
@@ -44,7 +45,7 @@ export async function getTimetableSlots(schoolId: string, classroomId?: string) 
   return prisma.timetableSlot.findMany({
     where: { schoolId, deletedAt: null, isActive: true, ...(classroomId ? { classroomId } : {}) },
     select: timetableSlotSelect,
-    orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+    orderBy: [{ dayOfWeek: 'asc' }, { period: { order: 'asc' } }],
   })
 }
 

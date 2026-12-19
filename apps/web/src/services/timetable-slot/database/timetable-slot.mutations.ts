@@ -5,6 +5,7 @@ import { AppError } from '@/utils/server/error'
 import { tryConstraint } from '@/utils/server/prisma'
 import { isClassroomActive } from '@/services/classroom/server'
 import { isTeacherActive } from '@/services/teacher/server'
+import { getTimePeriodForSlot } from '@/services/time-period/server'
 import { findSlotConflicts, isValidRange, type SlotShape } from '../policy'
 import type { CreateTimetableSlotOutput, UpdateTimetableSlotOutput } from '../validation'
 import type { Prisma } from '@/generated/prisma/client'
@@ -12,8 +13,8 @@ import type { Prisma } from '@/generated/prisma/client'
 const slotSelect = { id: true } as const
 const shapeSelect = {
   dayOfWeek: true,
-  startTime: true,
-  endTime: true,
+  periodId: true,
+  period: { select: { startTime: true, endTime: true } },
   classroomId: true,
   teacherId: true,
   roomId: true,
@@ -26,17 +27,27 @@ const conflictMessage = {
 } as const
 
 /**
- * Existence de la classe et de l'enseignant (non supprimés). À faire AVANT la transaction : sur le hub
- * (PGlite, une seule connexion) une requête hors `tx` lancée dans une transaction ouverte attend la fin
- * de cette transaction et bloque jusqu'au délai.
+ * Existence de la classe, de l'enseignant et de la période (non pause). À faire AVANT la transaction :
+ * sur le hub (PGlite, une seule connexion) une requête hors `tx` lancée dans une transaction ouverte
+ * attend la fin de cette transaction et bloque jusqu'au délai.
  */
-async function assertReferencesActive(schoolId: string, refs: { teacherId?: string; classroomId?: string }) {
+async function assertReferencesActive(
+  schoolId: string,
+  refs: { teacherId?: string; classroomId?: string; periodId?: string },
+) {
   if (refs.teacherId && !(await isTeacherActive(refs.teacherId, schoolId))) {
     throw new AppError({ message: 'Enseignant introuvable', code: ERROR_CODES.NOT_FOUND })
   }
   if (refs.classroomId && !(await isClassroomActive(refs.classroomId, schoolId))) {
     throw new AppError({ message: 'Classe introuvable', code: ERROR_CODES.NOT_FOUND })
   }
+  if (refs.periodId) {
+    const period = await getTimePeriodForSlot(refs.periodId, schoolId)
+    if (!period) throw new AppError({ message: ERRORS.TIMETABLE.PERIOD_NOT_FOUND, code: ERROR_CODES.NOT_FOUND })
+    if (period.isBreak) throw new AppError({ message: ERRORS.TIMETABLE.BREAK_PERIOD, code: ERROR_CODES.BAD_REQUEST })
+    return period
+  }
+  return null
 }
 
 /**
@@ -66,16 +77,32 @@ async function assertSlotAvailable(
     },
     select: shapeSelect,
   })
-  const [conflict] = findSlotConflicts(candidate, sameDay)
+  const existingShapes: SlotShape[] = sameDay.map((s) => ({
+    dayOfWeek: s.dayOfWeek,
+    startTime: s.period.startTime,
+    endTime: s.period.endTime,
+    classroomId: s.classroomId,
+    teacherId: s.teacherId,
+    roomId: s.roomId,
+  }))
+  const [conflict] = findSlotConflicts(candidate, existingShapes)
   if (conflict) throw new AppError({ message: conflictMessage[conflict], code: ERROR_CODES.CONFLICT })
 }
 
 export async function createTimetableSlot(data: CreateTimetableSlotOutput & { schoolId: string }) {
   const { schoolId } = data
-  await assertReferencesActive(schoolId, data)
+  const period = await assertReferencesActive(schoolId, data)
+  if (!period) throw new AppError({ message: ERRORS.TIMETABLE.PERIOD_NOT_FOUND, code: ERROR_CODES.NOT_FOUND })
 
   const slot = await prisma.$transaction(async (tx) => {
-    await assertSlotAvailable(tx, schoolId, { ...data, roomId: data.roomId ?? null })
+    await assertSlotAvailable(tx, schoolId, {
+      dayOfWeek: data.dayOfWeek,
+      startTime: period.startTime,
+      endTime: period.endTime,
+      classroomId: data.classroomId,
+      teacherId: data.teacherId,
+      roomId: data.roomId ?? null,
+    })
     return tryConstraint(tx.timetableSlot.create({ data, select: slotSelect }))
   })
 
@@ -84,7 +111,7 @@ export async function createTimetableSlot(data: CreateTimetableSlotOutput & { sc
 }
 
 export async function updateTimetableSlot(slotId: string, schoolId: string, data: UpdateTimetableSlotOutput['data']) {
-  await assertReferencesActive(schoolId, data)
+  const nextPeriod = await assertReferencesActive(schoolId, data)
 
   const slot = await prisma.$transaction(async (tx) => {
     const current = await tx.timetableSlot.findFirst({
@@ -93,7 +120,15 @@ export async function updateTimetableSlot(slotId: string, schoolId: string, data
     })
     if (!current) throw new AppError({ message: ERRORS.DB.NOT_FOUND, code: ERROR_CODES.NOT_FOUND })
 
-    const merged: SlotShape = { ...current, ...data, roomId: data.roomId === undefined ? current.roomId : data.roomId }
+    const period = nextPeriod ?? current.period
+    const merged: SlotShape = {
+      dayOfWeek: data.dayOfWeek ?? current.dayOfWeek,
+      startTime: period.startTime,
+      endTime: period.endTime,
+      classroomId: data.classroomId ?? current.classroomId,
+      teacherId: data.teacherId ?? current.teacherId,
+      roomId: data.roomId === undefined ? current.roomId : data.roomId,
+    }
     await assertSlotAvailable(tx, schoolId, merged, slotId)
     return tryConstraint(
       tx.timetableSlot.update({ where: { id: slotId, schoolId, deletedAt: null }, data, select: slotSelect }),

@@ -3,7 +3,9 @@ import { Badge, buttonClass, ConfirmDialog, dangerLinkClass, Drawer, Field, Form
 import type { createApi } from '../../lib/api'
 import { asIsoDate } from '../../lib/academicCalendar'
 import { describeClassroomChoice, formatStudentName, SEX_LABEL, STUDENT_STATUS_LABEL, type StudentStatus } from '../../lib/studentsView'
+import { STUDENT_EXIT_REASON_LABEL, type StudentExitReason } from '../../lib/peopleLot2'
 import { expectData, useActionRunner, type DataOf } from '../../lib/useApiData'
+import { StudentGuardiansSection } from './StudentGuardiansSection'
 
 type Api = ReturnType<typeof createApi>
 export type StudentDto = DataOf<Api['getStudentsAction']>[number]
@@ -44,6 +46,13 @@ export function StudentDrawer({
   )
   const [targetClass, setTargetClass] = useState(current?.classroom.id ?? '')
   const [confirm, setConfirm] = useState<'withdraw' | 'delete' | null>(null)
+  const [exitOpen, setExitOpen] = useState(false)
+  const [exitForm, setExitForm] = useState({
+    reason: 'TRANSFER' as StudentExitReason,
+    exitDate: new Date().toISOString().slice(0, 10),
+    destinationSchool: '',
+    note: '',
+  })
 
   const set = (key: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [key]: value }))
   const identity = () => ({
@@ -93,6 +102,28 @@ export function StudentDrawer({
     setConfirm(null)
     if (done) {
       setTargetClass('')
+      onChanged()
+    }
+  }
+
+  async function recordExit(event: FormEvent) {
+    event.preventDefault()
+    if (!student) return
+    const done = await writer.run(
+      async () =>
+        expectData(
+          await api.createStudentExitAction({
+            studentId: student.id,
+            reason: exitForm.reason,
+            exitDate: exitForm.exitDate,
+            destinationSchool: exitForm.destinationSchool.trim() || null,
+            note: exitForm.note.trim() || null,
+          }),
+        ),
+      'Sortie enregistrée',
+    )
+    if (done) {
+      setExitOpen(false)
       onChanged()
     }
   }
@@ -178,6 +209,70 @@ export function StudentDrawer({
                   </button>
                 )}
               </>
+            )}
+          </section>
+        )}
+
+        {student && <StudentGuardiansSection api={api} studentId={student.id} />}
+
+        {student && (
+          <section className="space-y-3 border-t border-[var(--border)] pt-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Sortie / radiation</h3>
+              {!exitOpen && (
+                <button type="button" className={dangerLinkClass} onClick={() => setExitOpen(true)} disabled={writer.busy}>
+                  Enregistrer une sortie
+                </button>
+              )}
+            </div>
+            {exitOpen && (
+              <form onSubmit={recordExit} className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Motif">
+                    <select
+                      className={selectClass}
+                      value={exitForm.reason}
+                      onChange={(e) => setExitForm((f) => ({ ...f, reason: e.target.value as StudentExitReason }))}
+                    >
+                      {Object.entries(STUDENT_EXIT_REASON_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Date de sortie">
+                    <input
+                      className={inputClass}
+                      type="date"
+                      value={exitForm.exitDate}
+                      onChange={(e) => setExitForm((f) => ({ ...f, exitDate: e.target.value }))}
+                      required
+                    />
+                  </Field>
+                </div>
+                <Field label="Établissement d’accueil">
+                  <input
+                    className={inputClass}
+                    value={exitForm.destinationSchool}
+                    onChange={(e) => setExitForm((f) => ({ ...f, destinationSchool: e.target.value }))}
+                  />
+                </Field>
+                <Field label="Note">
+                  <input
+                    className={inputClass}
+                    value={exitForm.note}
+                    onChange={(e) => setExitForm((f) => ({ ...f, note: e.target.value }))}
+                  />
+                </Field>
+                <div className="flex items-center gap-2">
+                  <button className={buttonClass} disabled={writer.busy}>
+                    {writer.busy ? <Spinner size={14} /> : <Icon name="check" />}
+                    Confirmer la sortie
+                  </button>
+                  <button type="button" className={secondaryButtonClass} onClick={() => setExitOpen(false)} disabled={writer.busy}>
+                    Annuler
+                  </button>
+                </div>
+              </form>
             )}
           </section>
         )}

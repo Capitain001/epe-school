@@ -1,5 +1,4 @@
-// ─── tenant.prisma ──────────────────────────────────────────────────────────
-// Socle multi-tenant & gouvernance
+// ─── Socle multi-tenant & gouvernance ────────────────────────────────────────
 // Organization ne connaît que ses écoles — aucune relation directe vers
 // Subscription. L'abonnement (billing.Subscription) est toujours ancré sur
 // School ; un achat groupé multi-écoles = plusieurs lignes Subscription
@@ -92,6 +91,8 @@ model School {
   calendarEvents    CalendarEvent[]
   teachers          Teacher[]
   students          Student[]
+  studentInfos      StudentInfo[]
+  contacts          Contact[] // contacts des personnes, détenus par cette école
   documents         Document[]
   feeStructures     FeeStructure[]
   studentFees       StudentFee[]
@@ -110,7 +111,7 @@ model School {
   attendances       Attendance[]
   evaluations       Evaluation[]
   grades            Grade[]
-  sessions          Session[] // sessions dont l'école active est celle-ci
+  sessions          Session[] // sessions (auth) dont l'école active est celle-ci
   functions         Function[]
   userFunctions     UserFunction[]
   permissions       Permission[]
@@ -120,6 +121,31 @@ model School {
   userSessions      UserSession[]
   notes             Note[]
   shares            Share[]
+
+  // ── Phase 3 ──
+  timePeriods            TimePeriod[]
+  absenceJustifications  AbsenceJustification[]
+  slotExceptions         SlotException[]
+  lessonLogs             LessonLog[]
+  applicants             Applicant[]
+  studentExits           StudentExit[]
+  feeInstallments        FeeInstallment[]
+  paymentAllocations     PaymentAllocation[]
+  discountPolicies       DiscountPolicy[]
+  paymentTransactions    PaymentTransaction[]
+  gradingScales          GradingScale[]
+  subjectAppreciations   SubjectAppreciation[]
+  classCouncils          ClassCouncil[]
+  councilDecisions       CouncilDecision[]
+  reportCards            ReportCard[]
+  importBatches          ImportBatch[]
+  importRows             ImportRow[]
+  numberRanges           NumberRange[]
+  syncReceipts           SyncReceipt[]
+  disciplineIncidents    DisciplineIncident[]
+  disciplineSanctions    DisciplineSanction[]
+  announcements          Announcement[]
+  announcementDeliveries AnnouncementDelivery[]
 
   @@unique([organizationId, name])
   @@index([organizationId])
@@ -153,7 +179,9 @@ model SchoolUsage {
 // Supprimer le compte (révocation) ne touche jamais la personne ni son
 // historique (présences, notes, paiements).
 // Sync à sens unique profil → auth : seule AuthUser.name est projetée, par UN
-// seul service (auth-user). L'avatar vit ici (avatarUrl) et nulle part ailleurs.
+// seul service. L'avatar vit ici (avatarUrl) et nulle part ailleurs.
+// L'identité est globale (la même personne partout) ; les CONTACTS ne le sont
+// pas : ils vivent dans Contact, scopés par école.
 model User {
   id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   firstName   String
@@ -161,6 +189,7 @@ model User {
   sex         Sex? // pas de défaut : une donnée absente reste absente
   dateOfBirth DateTime?
   birthPlace  String?
+  nationality String? // code pays, comme School.country ("TG", "BJ"…)
   // Chemin storage relatif (cohérent avec Document.path), jamais une URL.
   avatarUrl   String?
   settings    Json?
@@ -170,6 +199,7 @@ model User {
 
   authUser   AuthUser? // compte de connexion — absent si la personne ne se connecte pas
   superAdmin SuperAdmin?
+  contacts   Contact[] // un contact par école qui détient cette personne
 
   schools                   UserSchool[]
   guardian                  Guardian?
@@ -197,6 +227,35 @@ model User {
   userSessions              UserSession[]
   notes                     Note[]
 
+  // ── Phase 3 ──
+  studentExitsRecorded      StudentExit[]          @relation("StudentExitRecorder")
+  justificationsSubmitted   AbsenceJustification[] @relation("JustificationSubmitter")
+  justificationsReviewed    AbsenceJustification[] @relation("JustificationReviewer")
+  importBatches             ImportBatch[]          @relation("ImportCreator")
+  incidentsReported         DisciplineIncident[]   @relation("IncidentReporter")
+  announcementsAuthored     Announcement[]         @relation("AnnouncementAuthor")
+  announcementDeliveries    AnnouncementDelivery[] @relation("AnnouncementRecipient")
+
+  @@schema("public")
+}
+
+// Contact d'une personne PAR école : ce que cette école détient pour la joindre.
+// Jamais lu ni écrit depuis une autre école : pas de repli sur le contact d'une
+// autre école. Distinct de AuthUser.email / AuthUser.phoneNumber (identifiants
+// de connexion, propres aux personnes qui se connectent).
+model Contact {
+  id       String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId String  @db.Uuid
+  userId   String  @db.Uuid
+  phone    String?
+  email    String?
+  address  String? // quartier inclus, texte libre
+
+  school School @relation(fields: [schoolId], references: [id])
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, schoolId])
+  @@index([schoolId])
   @@schema("public")
 }
 
@@ -211,6 +270,7 @@ model UserSchool {
   isMain    Boolean    @default(false)
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
+
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
 
@@ -314,6 +374,14 @@ enum PermissionResource {
   APPROVAL
   SETTINGS
   FUNCTION
+  // ── Phase 3 ──
+  APPLICANT // admissions, sorties d'élèves
+  DISCIPLINE // incidents et sanctions (jamais couvert par le seul socle de propriété)
+  REPORT_CARD // génération, publication et révocation des bulletins
+  CLASS_COUNCIL // conseil de classe (décisions, clôture)
+  IMPORT // imports Excel/CSV (dry-run, application)
+  ANNOUNCEMENT // annonces et circulaires
+  DISCOUNT // politiques de remise
 
   @@schema("public")
 }
@@ -321,6 +389,8 @@ enum PermissionResource {
 // Journal IMMUABLE — SANS relations FK (refactor validé 2026-07-13,
 // docs/db/schema-draft-doc-audit.md) : un log survit à la suppression de
 // l'utilisateur/école et ne retient aucune cascade.
+// userId = la personne qui agit (User.id = AuthUser.id) : un SuperAdmin étant
+// aussi un User, tout acteur est couvert.
 // resource en String : historique durable, modules futurs libres.
 // Typage applicatif : AuditResource = Resource | (string & {}).
 model AuditLog {
@@ -475,6 +545,10 @@ enum Resource {
   PAYMENT
   ATTENDANCE
   EVENT
+  // ── Phase 3 ──
+  ATTENDANCE_JUSTIFICATION
+  DISCIPLINE_INCIDENT
+  APPLICANT
 
   @@schema("public")
 }

@@ -1,0 +1,60 @@
+// ─── Hors ligne / LAN : numérotation sans collision + idempotence ────────────
+// Un appareil hors ligne ne peut pas appeler un compteur central. Le hub (ou le
+// serveur) attribue à chaque appareil une PLAGE de numéros ; l'appareil la
+// consomme localement. Les chevauchements de plages sont interdits EN BASE
+// (contrainte d'exclusion GiST, post-migrate/60_sync.sql).
+// Complète le moteur `modules/attendance-sync` (appel) : même contrat
+// d'idempotence, généralisé à toutes les écritures synchronisées.
+
+model NumberRange {
+  id        String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId  String             @db.Uuid
+  sequence  NumberSequenceKind
+  // UserDevice.deviceId (appareil) ou identifiant du hub : texte applicatif, pas
+  // une FK (un hub n'est pas rattaché à un User).
+  deviceId  String
+  fromValue Int
+  toValue   Int
+  nextValue Int // prochain numéro à consommer ; > toValue = plage épuisée
+  issuedAt  DateTime           @default(now())
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@unique([schoolId, sequence, fromValue])
+  @@index([schoolId, sequence, deviceId])
+  @@schema("public")
+}
+
+enum NumberSequenceKind {
+  RECEIPT
+  MATRICULE
+
+  @@schema("public")
+}
+
+// Journal d'idempotence des écritures reçues d'un client hors ligne : un rejeu
+// (timeout, double synchro) retrouve la ligne et ne ré-applique rien.
+// Rétention bornée (purge des lignes anciennes, PLAN.md R4).
+model SyncReceipt {
+  id               String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId         String      @db.Uuid
+  deviceId         String
+  clientMutationId String      @db.Uuid // généré côté client, unique par mutation
+  resource         String // "ATTENDANCE", "GRADE"… (String : domaine ouvert, comme AuditLog)
+  outcome          SyncOutcome
+  appliedAt        DateTime    @default(now())
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@unique([schoolId, deviceId, clientMutationId])
+  @@index([schoolId, appliedAt])
+  @@schema("public")
+}
+
+enum SyncOutcome {
+  APPLIED
+  CONFLICT_SERVER_WINS
+  REJECTED
+
+  @@schema("public")
+}

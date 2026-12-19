@@ -34,7 +34,7 @@ Point de sauvegarde : à coller en début de nouvelle session, **à mettre à jo
 - **Découverte du hub** : balise UDP (reprise d'`attendancy`). La balise ne donne accès à rien : le jeton Better Auth reste obligatoire. Adresse du hub = adresse source du datagramme.
 
 ## 5. État du code
-Les étapes 1 à 10 sont appliquées et validées par le propriétaire. L'étape 11 (`teacher-app-step11`) est validée. L'étape 12 (`school-people-timetable-step12`) est validée. L'étape 13 (`access-tracking-step13`, mot de passe à choisir et suivi des connexions) est livrée en patch, à valider.
+Les étapes 1 à 16 et le lot A sont appliqués sur `main` (commit `e48e14f`). La modélisation **Phase 3** (`implementation/schema/`, `implementation/post-migrate/`, `docs/PLAN.md`) est validée sur PostgreSQL 16 et sur le DDL réel dans PGlite 0.6.3, prête pour l'étape A.
 
 Structure actuelle :
 
@@ -126,6 +126,65 @@ Fait et vérifié :
   - L'email d'une personne se lit par `authUser` et peut être `null` (liste des enseignants, historique des connexions après révocation d'un compte). La liste des comptes ne montre que les personnes qui en ont un.
   - Vérifié : `tsc` (web, desktop, teacher, packages), tests unitaires, migration rejouée dans PGlite sur des données de l'ancien schéma (colonnes identiques au schéma Prisma, hors `Share.roles`, non touché par cette étape), scénario de bout en bout sur hub PGlite (`next dev`, 52 contrôles). **Non vérifié** : Postgres réel, `prisma migrate dev`, `next build`, écrans dans un navigateur ou Tauri.
 
+- **Étape A Phase 3 (`phase3_schema`, bascule directe — 18 déc. 2026)** :
+  - Schéma `implementation/schema/*.prisma` (81 modèles, 48 enums) fusionné dans `apps/web/prisma/schemas/` ; 6 scripts `implementation/post-migrate/*.sql` (y compris `55_finance.sql`, bascule directe sans données à migrer) copiés dans `apps/web/prisma/post-migrate/`.
+  - Migration `20261218200000_phase3_schema` générée (`prisma migrate diff`), client Prisma 7.10.1 régénéré, `db-constraints.ts` régénéré (93 uniques, 183 FK), `generate:types --all` (27 services) et `generate:naming` verts.
+  - Service `time-period` ajouté (`CACHE.TIME_PERIOD`, RPC `get/create/update/deleteTimePeriodAction`), `timetable-slot` migré sur `periodId` (avec refus applicatif des périodes `isBreak = true`), `/api/sync/roster` projette `period.startTime`/`endTime`, `seedDemoSchool.ts` crée `TimePeriod` M1, `apps/desktop/src/screens/TimetableScreen.tsx` adapté à `periodId`.
+  - Vérifié sous Windows : `prisma validate` OK, `hub:db:prepare` sur PGlite vierge (5 migrations + 8 scripts `post-migrate` appliqués puis double passe « Base déjà à jour »), `turbo ts:check` 8/8 packages verts, tests unitaires (`timetable-rules`, `rpc`, `student-policy`, `enrollment-policy`, `restrict-violation`, `generators`) verts.
+  - **Lot 2 – Personnes (services + modules + RPC + tests — 18 déc. 2026)** :
+    - `teacher` enrichi (`hireDate`, `employmentType`, `EMPLOYMENT_TYPES`, `updateTeacherAction`).
+    - `teacher-subject` (habilitations matière, vérifie `isTeacherActive` avant création).
+    - `guardian` + `guardian-student` (+3 droits distincts : `isFinancialResponsible`, `canPickUp`, `hasLegalCustody` ; `modules/guardian/manageGuardian.ts` crée `User` + `Guardian` + `GuardianStudent` en une transaction, scoping strict via `student.schoolId`).
+    - `applicant` + `modules/admission/admitApplicant.ts` : admission atomique en 1 transaction (`User` + `Student` avec matricule séquentiel + `Enrollment` avec contrôle d'effectif max + `StudentFee` selon les `FeeStructure` applicables + `Applicant.status = ADMITTED` + audit), règles pures `applicant/policy.ts`.
+    - `student-exit` + `modules/admission/recordStudentExit.ts` : sortie en 1 transaction (`StudentExit` + clôture des `Enrollment` actives + mise à jour `Student.status` + audit), règles pures `student-exit/policy.ts`.
+    - `import-batch` + `import-row` + `modules/import/{policy,runImport}.ts` : dry-run (`previewImportBatchAction`) puis application atomique (`applyImportBatchAction`) ou annulation (`cancelImportBatchAction`) pour `STUDENTS`, `TEACHERS`, `GUARDIANS`.
+    - Couches `server.ts` minimales ajoutées pour `fee-structure` et `student-fee` (respect strict de 1 modèle = 1 service).
+    - 21 actions RPC ajoutées dans `apps/web/src/lib/rpc/actions.ts` ; `CACHE` et `CACHE_GRAPH` mis à jour (`TIME_PERIOD`, `APPLICANT`, `STUDENT_EXIT`, `IMPORT_BATCH`).
+    - Vérifié : `generate:types --all` (36 services), `generate:types-check` OK, `generate:naming` OK, `test:lot2-people` (6/6), `turbo ts:check` 8/8 packages verts.
+    - **Lot 2 UI (`apps/desktop` — 18 déc. 2026)** :
+      - `StudentsScreen` enrichi en 4 onglets plats (sans alourdir la barre latérale / `Alt+1…9` préservé) : **Dossiers** (`StudentDrawer` + `StudentGuardiansSection` avec les 3 droits distincts + formulaire de sortie/radiation), **Candidatures** (`ApplicantsTab` : création, mise en attente/refus, admission atomique affichant matricule et nombre de frais attribués), **Sorties** (`StudentExitsTab`), **Import CSV** (`ImportTab` : téléchargement modèle CSV, upload/collage, dry-run avec rapport d'erreurs par ligne/champ, confirmation ou annulation, historique des lots).
+      - `TeachersScreen` enrichi (`hireDate`, `employmentType`) + `TeacherDrawer` (édition contrat/embauche + habilitations matières `TeacherSubject`).
+      - Helpers purs `lib/peopleLot2.ts` (parseur CSV `,`/`;`, BOM UTF-8, en-têtes FR/EN, modèles CSV) + tests `lib/peopleLot2.test.ts`.
+      - Vérifié : `bun test src` (33/33), `vite build` OK, `ts:check` OK.
+  - **Lot 3 – Appel (services + modules + RPC + UI `apps/desktop` — 18 déc. 2026)** :
+    - `absence-justification` + `modules/attendance/reviewJustification.ts` (approbation = passage atomique des `Attendance` `ABSENT`/`LATE` de la plage `[fromDate, toDate]` à `justified = true` via `markAttendancesJustifiedInTx` + audit), règles pures `absence-justification/policy.ts`.
+    - `slot-exception` (`CANCELED`, `SUBSTITUTED` exigeant un remplaçant actif, `MOVED` exigeant salle ou période non pause `isBreak = false`), règles pures `slot-exception/policy.ts`.
+    - `lesson-log` (cahier de textes par créneau × date, auteur `Teacher` actif).
+    - 10 actions RPC ajoutées dans `lib/rpc/actions.ts` ; `CACHE` et `CACHE_GRAPH` mis à jour (`ABSENCE_JUSTIFICATION`, `SLOT_EXCEPTION`, `LESSON_LOG`).
+    - UI `apps/desktop` : `TimetableScreen` enrichi en 5 onglets plats (**Emploi du temps**, **Grille horaire** `TimePeriodsTab` avec modèle standard M1–M4/Récréation/S1–S2 en 1 clic, **Remplacements** `SlotExceptionsTab`, **Justifications** `JustificationsTab`, **Cahier de textes** `LessonLogsTab`) + helpers purs `lib/timetableLot3.ts`.
+    - Vérifié : `generate:types --all` (39 services), `generate:types-check`, `generate:naming`, `test:lot3-attendance` (3/3), `apps/web` `ts:check`, `apps/desktop` `bun test src` (35/35), `vite build` et `ts:check` verts.
+  - **Lot 5 – Notes (backend + RPC + tests — 18 déc. 2026)** :
+    - `grading-scale` (`GradingScale`, `policy.ts` : `validateGradingScale`, `resolveHonor` ; `findApplicableGradingScale` cycle sinon défaut).
+    - `evaluation` (`Evaluation`, soft delete, `lockEvaluationAction` / `unlockEvaluationAction` sous `GRADE`/`APPROVE` + audit, blocage modif/suppression si `isLocked`).
+    - `grade` (`Grade`, `status` + `score` nullable, vérification dans la MÊME transaction de `isLocked`, `0 <= score <= maxScore` et appartenance de `Enrollment` à la classe ; calcul pur à la volée `computeSubjectAverage` / `computeWeightedAverage`).
+    - `subject-appreciation` (`SubjectAppreciation`, upsert par `(enrollmentId, subjectId, termId)`).
+    - `class-council` (`ClassCouncil`, `closeClassCouncilAction` / `reopenClassCouncilAction` + audit) et `council-decision` (`CouncilDecision`, refusé si conseil clôturé).
+    - `report-card` + `modules/evaluation/publishReportCard.ts` : publication conditionnée à `ClassCouncil.isClosed = true`, snapshot JSON versionné (`schemaVersion: 1`), révocation (`revokeReportCardAction` avec motif obligatoire + audit) sans toucher à `data`, ré-émission en version `v + 1`.
+    - 24 actions RPC ajoutées dans `lib/rpc/actions.ts` ; `CACHE` et `CACHE_GRAPH` mis à jour (`GRADING_SCALE`, `SUBJECT_APPRECIATION`, `CLASS_COUNCIL`, `COUNCIL_DECISION`, `REPORT_CARD`).
+    - Vérifié : `generate:types --all` (46 services), `generate:types-check`, `generate:naming`, `test:lot5-evaluation` (4/4), `apps/web` `ts:check` verts.
+    - **Lot 5 UI (`apps/desktop` — 18 déc. 2026)** :
+      - `ClassroomsScreen` enrichi en 5 onglets plats (barre latérale / `Alt+1…9` préservés) : **Classes** (existant), **Évaluations & notes** (`EvaluationsTab` + `GradesDrawer` avec statuts `GRADED`/`ABSENT`/`EXCUSED`/`NOT_GRADED` et verrouillage), **Conseils de classe** (`CouncilsTab` + `CouncilDecisionsDrawer` + clôture/réouverture), **Bulletins** (`ReportCardsTab` : publication après clôture, aperçu snapshot figé en `ReusableDialog`, révocation avec motif obligatoire), **Barèmes** (`GradingScalesTab` + modèle standard `/20` en 1 clic).
+      - Helpers purs `lib/evaluationLot5.ts` + tests `lib/evaluationLot5.test.ts`.
+      - Vérifié : `bun test src` (38/38), `vite build` (199 modules) et `ts:check` verts.
+  - **Lot 6 – Finance (backend + RPC + tests — 18 déc. 2026)** :
+    - `discount-policy` (`DiscountPolicy`, soft delete, `policy.ts` : `validateDiscountPolicy` PERCENT ∈ [0..100] / FIXED ≥ 0, `computeEffectiveDiscount`).
+    - `fee-structure` (complet : CRUD + soft delete + `findApplicableFeeStructures`).
+    - `student-fee` (complet : solde calculé à la volée `amountDue - discount - Σ imputations actives`, trop-perçu négatif accepté = crédit D3, `applyStudentFeeDiscountAction` par politique ou ad hoc + audit).
+    - `fee-installment` (`setFeeInstallmentsAction` vérifiant Σ échéances = `amountDue - discount`, `getOverdueInstallmentsAction` pour les relances aux responsables financiers).
+    - `payment` + `payment-allocation` + `modules/finance/recordPayment.ts` : encaissement atomique en 1 transaction (`Payment` + `PaymentAllocation[]` respectant `ctrg_payment_fully_allocated` au COMMIT, numéro de reçu `REC-AAAA-00001` avec réessai sur P2002), annulation logique D2 (`cancelPaymentAction` + motif obligatoire + audit), report de crédit D3 (`transferPaymentAllocationAction` + audit sans toucher au `Payment`).
+    - `payment-transaction` + `modules/finance/reconcileTransaction.ts` : enregistrement idempotent sur `(schoolId, provider, providerRef)` et rapprochement manuel atomique (`Payment` + `PaymentAllocation` + `MATCHED` + audit).
+    - 21 actions RPC ajoutées dans `lib/rpc/actions.ts` ; `CACHE` et `CACHE_GRAPH` mis à jour (`DISCOUNT_POLICY`, `FEE_INSTALLMENT`, `PAYMENT_ALLOCATION`, `PAYMENT_TRANSACTION`).
+    - Vérifié : `generate:types --all` (51 services), `generate:types-check`, `generate:naming`, `test:lot6-finance` (3/3), `apps/web` `ts:check` verts.
+    - **Lot 6 UI (`apps/desktop` — 18 déc. 2026)** :
+      - Onglet **Scolarité & Finance** dans `StudentsScreen` (`FinanceTab`, 5 sous-onglets plats sans alourdir la barre latérale) : **Frais & soldes** (`StudentFeesPanel` + `StudentFeeDrawer` avec remises et générateur d'échéancier), **Encaissements** (`PaymentsPanel` : encaissement + reçu `REC-AAAA-00001`, annulation logique D2 en `ReusableDialog`), **Mobile Money** (`MobileMoneyPanel` : enregistrement idempotent + rapprochement manuel), **Relances** (`OverduePanel` : échéances échues + responsables financiers), **Tarifs & remises** (`FeeStructuresPanel`).
+      - Helpers purs `lib/financeLot6.ts` (`describeBalance`, `splitIntoInstallments`, `formatAmount`) + tests `lib/financeLot6.test.ts`.
+      - Vérifié : `bun test src` (40/40), `vite build` (206 modules) et `ts:check` verts.
+  - **Lot 7 – Production (18 déc. 2026)** :
+    - `number-range` (`NumberRange` : attribution de plages disjointes sous verrou consultatif + exclusion GiST `60_sync.sql`, `consumeNextFromRange` avec repli automatique en cas d'épuisement, 3 actions RPC `get/issue/consumeNumberRangeAction`).
+    - `sync-receipt` (`SyncReceipt` : journal d'idempotence par `(schoolId, deviceId, clientMutationId)`, intégré dans `POST /api/sync/attendance` pour court-circuiter les rejeux sans ré-application).
+    - Purges R4 (`modules/maintenance/{retentionPolicy,purgeRawData}.ts` + CLI `bun run maintenance:purge`) : `ImportRow` (30 j après application/annulation), `SyncReceipt` (90 j), vidage `PaymentTransaction.rawPayload` (90 j après rapprochement, ligne conservée).
+    - Vérifié : `generate:types --all` (53 services), `generate:types-check`, `generate:naming`, `test:lot7-production` (3/3), `test:attendance-rules` (2/2) et `apps/web` `ts:check` verts.
+
 ## 6. Pièges et limites connus
 - L'application enseignant garde l'adresse IP du hub : si elle change, il faut se déconnecter (en ligne) puis rechoisir le serveur.
 - La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).
@@ -152,8 +211,9 @@ Fait et vérifié :
 - Balise UDP : non testée sur de vrais appareils (point d'accès Android, Windows, pare-feu Windows qui peut bloquer l'écoute UDP).
 
 ## 7. Prochaines étapes
-1. **Valider l'étape 13 chez le propriétaire** (écrans Enseignants et Accès dans Tauri, première connexion avec changement de mot de passe sur l'application enseignant).
-2. **Lot 2, suite** : tuteurs (`guardian`, `guardian-student`), habilitations `teacher-subject`, professeur principal ; écrans de structure (classes, matières, salles) dans l'application école.
+1. **Phase 3 — P2 (`docs/PLAN.md`)** :
+   - `discipline` (`DisciplineIncident`, `DisciplineSanction`, isolation stricte R3), `announcement` (`Announcement`, `AnnouncementDelivery` + accusés de lecture).
+   - Vérification finale monorepo (`turbo ts:check`, `hub:prepare` + fenêtre Tauri Windows).
 3. **Application enseignant** : retrouver le hub par son identifiant quand son IP change ; chiffrement de la base locale.
 4. **Synchro, suite** : journal `seq` et pull par curseur, notes hors ligne, repli hub → cloud, tests de conflits.
 5. **Android** (après la version desktop) : stockage du jeton, permissions réseau.

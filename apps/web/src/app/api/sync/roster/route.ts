@@ -38,8 +38,12 @@ export async function GET(request: Request) {
   return res({
     schoolId,
     date,
-    slots: slots.map(({ classroom, subject, ...slot }) => ({
-      ...slot, classroomName: classroom.name, subjectName: subject.name,
+    slots: slots.map(({ classroom, subject, period, ...slot }) => ({
+      ...slot,
+      startTime: period.startTime,
+      endTime: period.endTime,
+      classroomName: classroom.name,
+      subjectName: subject.name,
     })),
     enrollments: enrollments.map(({ student, ...enrollment }) => ({ ...enrollment, ...student })),
     attendance: attendance.map((record) => ({

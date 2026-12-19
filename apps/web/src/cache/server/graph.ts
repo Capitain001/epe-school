@@ -13,7 +13,32 @@ import { CLASS_SUBJECT_GRAPH } from "@/services/class-subject/cache";
 import { STUDENT_GRAPH } from "@/services/student/cache";
 import { ENROLLMENT_GRAPH } from "@/services/enrollment/cache";
 import { TEACHER_GRAPH } from "@/services/teacher/cache";
+import { TEACHER_SUBJECT_GRAPH } from "@/services/teacher-subject/cache";
+import { GUARDIAN_GRAPH } from "@/services/guardian/cache";
+import { GUARDIAN_STUDENT_GRAPH } from "@/services/guardian-student/cache";
+import { APPLICANT_GRAPH } from "@/services/applicant/cache";
+import { STUDENT_EXIT_GRAPH } from "@/services/student-exit/cache";
+import { IMPORT_BATCH_GRAPH } from "@/services/import-batch/cache";
+import { TIME_PERIOD_GRAPH } from "@/services/time-period/cache";
 import { TIMETABLE_SLOT_GRAPH } from "@/services/timetable-slot/cache";
+import { ABSENCE_JUSTIFICATION_GRAPH } from "@/services/absence-justification/cache";
+import { SLOT_EXCEPTION_GRAPH } from "@/services/slot-exception/cache";
+import { LESSON_LOG_GRAPH } from "@/services/lesson-log/cache";
+import { GRADING_SCALE_GRAPH } from "@/services/grading-scale/cache";
+import { EVALUATION_GRAPH } from "@/services/evaluation/cache";
+import { GRADE_GRAPH } from "@/services/grade/cache";
+import { SUBJECT_APPRECIATION_GRAPH } from "@/services/subject-appreciation/cache";
+import { CLASS_COUNCIL_GRAPH } from "@/services/class-council/cache";
+import { COUNCIL_DECISION_GRAPH } from "@/services/council-decision/cache";
+import { REPORT_CARD_GRAPH } from "@/services/report-card/cache";
+import { DISCOUNT_POLICY_GRAPH } from "@/services/discount-policy/cache";
+import { FEE_STRUCTURE_GRAPH } from "@/services/fee-structure/cache";
+import { STUDENT_FEE_GRAPH } from "@/services/student-fee/cache";
+import { FEE_INSTALLMENT_GRAPH } from "@/services/fee-installment/cache";
+import { PAYMENT_GRAPH } from "@/services/payment/cache";
+import { PAYMENT_ALLOCATION_GRAPH } from "@/services/payment-allocation/cache";
+import { PAYMENT_TRANSACTION_GRAPH } from "@/services/payment-transaction/cache";
+import { NUMBER_RANGE_GRAPH } from "@/services/number-range/cache";
 
 export { CACHE };
 
@@ -30,7 +55,32 @@ export const CACHE_GRAPH = {
   ...STUDENT_GRAPH,
   ...ENROLLMENT_GRAPH,
   ...TEACHER_GRAPH,
+  ...TEACHER_SUBJECT_GRAPH,
+  ...GUARDIAN_GRAPH,
+  ...GUARDIAN_STUDENT_GRAPH,
+  ...APPLICANT_GRAPH,
+  ...STUDENT_EXIT_GRAPH,
+  ...IMPORT_BATCH_GRAPH,
+  ...TIME_PERIOD_GRAPH,
   ...TIMETABLE_SLOT_GRAPH,
+  ...ABSENCE_JUSTIFICATION_GRAPH,
+  ...SLOT_EXCEPTION_GRAPH,
+  ...LESSON_LOG_GRAPH,
+  ...GRADING_SCALE_GRAPH,
+  ...EVALUATION_GRAPH,
+  ...GRADE_GRAPH,
+  ...SUBJECT_APPRECIATION_GRAPH,
+  ...CLASS_COUNCIL_GRAPH,
+  ...COUNCIL_DECISION_GRAPH,
+  ...REPORT_CARD_GRAPH,
+  ...DISCOUNT_POLICY_GRAPH,
+  ...FEE_STRUCTURE_GRAPH,
+  ...STUDENT_FEE_GRAPH,
+  ...FEE_INSTALLMENT_GRAPH,
+  ...PAYMENT_GRAPH,
+  ...PAYMENT_ALLOCATION_GRAPH,
+  ...PAYMENT_TRANSACTION_GRAPH,
+  ...NUMBER_RANGE_GRAPH,
 } as const;
 
 export const { invalidateCache, invalidateEvent } = createInvalidators(

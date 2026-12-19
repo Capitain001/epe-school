@@ -122,3 +122,47 @@ export async function withdrawEnrollment(enrollmentId: string, schoolId: string)
   })
   return enrollment
 }
+
+/**
+ * Création d'inscription dans une transaction externe (ex. admission d'un candidat).
+ * Vérifie l'effectif max sous verrou de ligne. L'appelant invalide le cache après le commit.
+ */
+export async function createEnrollmentInTx(
+  tx: Tx,
+  data: { schoolId: string; studentId: string; classroomId: string; isRepeater?: boolean },
+) {
+  const classroom = await lockClassroom(tx, data.schoolId, data.classroomId)
+  const verdict = checkCreate({
+    studentStatus: 'ACTIVE',
+    hasActiveInYear: false,
+    target: { maxStudents: classroom.maxStudents, activeCount: classroom.activeCount },
+  })
+  if (!verdict.ok) throw refused(verdict.reason)
+
+  const enrollment = await tryConstraint(tx.enrollment.create({ data, select: enrollmentSelect }))
+  return { enrollment, academicYearId: classroom.academicYearId }
+}
+
+/**
+ * Clôture toutes les inscriptions actives d'un élève lors de sa sortie (`StudentExit`).
+ * L'appelant invalide le cache après le commit.
+ */
+export async function closeActiveEnrollmentsInTx(
+  tx: Tx,
+  schoolId: string,
+  studentId: string,
+  status: 'COMPLETED' | 'TRANSFERRED' | 'WITHDRAWN',
+  leftAt: Date,
+) {
+  const active = await tx.enrollment.findMany({
+    where: { schoolId, studentId, ...CURRENT_ENROLLMENT },
+    select: { id: true, classroomId: true },
+  })
+  if (active.length === 0) return []
+
+  await tx.enrollment.updateMany({
+    where: { id: { in: active.map((e) => e.id) }, schoolId },
+    data: { status, leftAt },
+  })
+  return active
+}

@@ -100,12 +100,18 @@ async function seedDemoSchool() {
     created.push(subject)
   }
 
+  const period = await prisma.timePeriod.upsert({
+    where: { schoolId_order: { schoolId, order: 1 } },
+    create: { schoolId, label: 'M1', order: 1, startTime: '07:30', endTime: '08:25', isBreak: false },
+    update: {},
+  })
+
   // Emploi du temps : une séance par jour, matières en rotation.
   for (const dayOfWeek of [1, 2, 3, 4, 5]) {
     const subject = created[(dayOfWeek - 1) % created.length]
     const slot = {
       schoolId, classroomId: classroom.id, subjectId: subject.id, teacherId: teacher.id,
-      roomId: room.id, dayOfWeek, startTime: '07:30', endTime: '08:25',
+      roomId: room.id, dayOfWeek, periodId: period.id,
     }
     if (!(await prisma.timetableSlot.findFirst({ where: { ...slot, deletedAt: null } }))) {
       await prisma.timetableSlot.create({ data: slot })

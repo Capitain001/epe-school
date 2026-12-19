@@ -1,0 +1,64 @@
+// ─── Vie scolaire : incidents et sanctions (P2) ──────────────────────────────
+// Données sensibles : lecture réservée par permission DISCIPLINE (jamais un
+// simple socle de propriété) ; tout accès en écriture est audité.
+// Pièces jointes : Document polymorphique (Resource.DISCIPLINE_INCIDENT).
+
+model DisciplineIncident {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId     String           @db.Uuid
+  enrollmentId String           @db.Uuid
+  occurredAt   DateTime
+  category     String // libellé issu d'un référentiel de l'école
+  severity     IncidentSeverity
+  description  String
+  reportedById String           @db.Uuid
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  deletedAt    DateTime?
+
+  school     School               @relation(fields: [schoolId], references: [id])
+  enrollment Enrollment           @relation(fields: [enrollmentId, schoolId], references: [id, schoolId])
+  reportedBy User                 @relation("IncidentReporter", fields: [reportedById], references: [id])
+  sanctions  DisciplineSanction[]
+
+  @@unique([id, schoolId]) // cible des FK composites (isolation tenant)
+  @@index([schoolId, enrollmentId, occurredAt])
+  @@schema("public")
+}
+
+model DisciplineSanction {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId           String       @db.Uuid
+  incidentId         String       @db.Uuid
+  type               SanctionType
+  startDate          DateTime?    @db.Date
+  endDate            DateTime?    @db.Date
+  note               String?
+  notifiedGuardianAt DateTime?
+  createdAt          DateTime     @default(now())
+
+  school   School             @relation(fields: [schoolId], references: [id])
+  incident DisciplineIncident @relation(fields: [incidentId, schoolId], references: [id, schoolId])
+
+  @@index([incidentId])
+  @@schema("public")
+}
+
+enum IncidentSeverity {
+  MINOR
+  MAJOR
+  CRITICAL
+
+  @@schema("public")
+}
+
+enum SanctionType {
+  WARNING
+  DETENTION
+  WRITTEN_WARNING
+  BLAME
+  TEMPORARY_EXCLUSION
+  PERMANENT_EXCLUSION
+
+  @@schema("public")
+}

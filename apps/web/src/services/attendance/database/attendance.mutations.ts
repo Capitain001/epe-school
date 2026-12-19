@@ -45,3 +45,24 @@ export async function updateAttendanceIfCurrent(input: {
     select: { id: true, updatedAt: true },
   })
 }
+
+/**
+ * Passe à `justified = true` tous les pointages ABSENT / LATE d'une inscription dans [fromDate, toDate].
+ * Appelé dans la transaction d'approbation d'une `AbsenceJustification`.
+ */
+export async function markAttendancesJustifiedInTx(
+  tx: Prisma.TransactionClient,
+  input: { schoolId: string; enrollmentId: string; fromDate: Date; toDate: Date },
+) {
+  const result = await tx.attendance.updateMany({
+    where: {
+      schoolId: input.schoolId,
+      enrollmentId: input.enrollmentId,
+      status: { in: ['ABSENT', 'LATE'] },
+      date: { gte: input.fromDate, lte: input.toDate },
+      justified: false,
+    },
+    data: { justified: true },
+  })
+  return result.count
+}

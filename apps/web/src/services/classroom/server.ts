@@ -1,3 +1,3 @@
 import 'server-only'
 
-export { isClassroomActive } from './database'
+export { getClassroomPlacementInfo, isClassroomActive } from './database'

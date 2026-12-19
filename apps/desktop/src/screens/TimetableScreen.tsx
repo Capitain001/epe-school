@@ -8,7 +8,6 @@ import {
   Field,
   FormError,
   Icon,
-  inputClass,
   selectClass,
   Spinner,
   toast,
@@ -18,10 +17,23 @@ import {
 import { Link } from '@tanstack/react-router'
 import { PATHS } from '../lib/views'
 import { WeekGrid, type WeekSlot } from './timetable/WeekGrid'
+import { TimePeriodsTab } from './timetable/TimePeriodsTab'
+import { SlotExceptionsTab } from './timetable/SlotExceptionsTab'
+import { JustificationsTab } from './timetable/JustificationsTab'
+import { LessonLogsTab } from './timetable/LessonLogsTab'
 import type { createApi } from '../lib/api'
 import { failureMessage, useApiData } from '../lib/useApiData'
 
 type Api = ReturnType<typeof createApi>
+type TimetableTab = 'slots' | 'periods' | 'exceptions' | 'justifications' | 'lessons'
+
+const TABS: { id: TimetableTab; label: string }[] = [
+  { id: 'slots', label: 'Emploi du temps' },
+  { id: 'periods', label: 'Grille horaire' },
+  { id: 'exceptions', label: 'Remplacements' },
+  { id: 'justifications', label: 'Justifications' },
+  { id: 'lessons', label: 'Cahier de textes' },
+]
 
 const DAYS = [
   { value: 1, label: 'Lundi' },
@@ -40,7 +52,9 @@ export function TimetableScreen({ api }: { api: Api }) {
   const subjects = useApiData(() => api.getSubjectsAction(), [api])
   const rooms = useApiData(() => api.getRoomsAction(), [api])
   const teachers = useApiData(() => api.getTeachersAction(), [api])
+  const periods = useApiData(() => api.getTimePeriodsAction(), [api])
 
+  const [tab, setTab] = useState<TimetableTab>('slots')
   const [classroomId, setClassroomId] = useState('')
   const slots = useApiData(
     () => (classroomId ? api.getTimetableSlotsAction(classroomId) : Promise.resolve(null)),
@@ -51,7 +65,7 @@ export function TimetableScreen({ api }: { api: Api }) {
     [api, classroomId],
   )
 
-  const [form, setForm] = useState({ dayOfWeek: 1, startTime: '', endTime: '', subjectId: '', teacherId: '', roomId: '' })
+  const [form, setForm] = useState({ dayOfWeek: 1, periodId: '', subjectId: '', teacherId: '', roomId: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [layout, setLayout] = useState<'grid' | 'list'>('grid')
@@ -62,6 +76,8 @@ export function TimetableScreen({ api }: { api: Api }) {
   const subjectRows = subjects.result && hasData(subjects.result) ? subjects.result.data : null
   const roomRows = rooms.result && hasData(rooms.result) ? rooms.result.data : null
   const teacherRows = teachers.result && hasData(teachers.result) ? teachers.result.data : null
+  const periodRows = periods.result && hasData(periods.result) ? periods.result.data : null
+  const coursePeriods = useMemo(() => (periodRows ?? []).filter((p) => !p.isBreak), [periodRows])
   const slotRows = slots.result && hasData(slots.result) ? slots.result.data : null
   const classSubjectRows = classSubjects.result && hasData(classSubjects.result) ? classSubjects.result.data : null
 
@@ -91,12 +107,12 @@ export function TimetableScreen({ api }: { api: Api }) {
         teacherId: form.teacherId,
         roomId: form.roomId || null,
         dayOfWeek: form.dayOfWeek,
-        startTime: form.startTime,
-        endTime: form.endTime,
+        periodId: form.periodId,
       })
       if (hasData(res)) {
-        // Le créneau suivant commence en général où celui-ci se termine.
-        setForm((current) => ({ ...current, startTime: current.endTime, endTime: '', subjectId: '' }))
+        const currentIdx = coursePeriods.findIndex((p) => p.id === form.periodId)
+        const nextPeriodId = currentIdx >= 0 && currentIdx + 1 < coursePeriods.length ? coursePeriods[currentIdx + 1].id : ''
+        setForm((current) => ({ ...current, periodId: nextPeriodId, subjectId: '' }))
         toast('Créneau ajouté')
         slots.reload()
       } else setError(res.error)
@@ -138,12 +154,35 @@ export function TimetableScreen({ api }: { api: Api }) {
   if (!classroomRows) return <LoadingList rows={4} />
 
   const missing =
+    periodRows?.length === 0 ? 'Aucune période horaire : configurez la grille horaire de l’école.' :
     teacherRows?.length === 0 ? 'Aucun enseignant : ajoutez-en dans l’écran Enseignants.' :
     subjectOptions.length === 0 ? 'Aucune matière : ajoutez-les dans l’écran Matières et salles.' : null
-  const canSubmit = !!classroomId && !!form.subjectId && !!form.teacherId && !!form.startTime && !!form.endTime
+  const canSubmit = !!classroomId && !!form.subjectId && !!form.teacherId && !!form.periodId
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
+      <div className="flex items-center gap-1 border-b border-[var(--border)]" role="tablist" aria-label="Sections emploi du temps">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className="-mb-px border-b-2 px-3 py-2 text-sm transition aria-selected:border-[var(--accent)] aria-selected:font-medium aria-selected:text-[var(--foreground)] border-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'periods' && <TimePeriodsTab api={api} onChanged={periods.reload} />}
+      {tab === 'exceptions' && <SlotExceptionsTab api={api} classroomId={classroomId} />}
+      {tab === 'justifications' && <JustificationsTab api={api} />}
+      {tab === 'lessons' && <LessonLogsTab api={api} classroomId={classroomId} />}
+
+      {tab === 'slots' && (
+        <div className="space-y-8">
       <div className="max-w-xs">
         <Field label="Classe">
           <select className={selectClass} value={classroomId} onChange={(e) => setClassroomId(e.target.value)}>
@@ -157,7 +196,7 @@ export function TimetableScreen({ api }: { api: Api }) {
       </div>
 
       <form onSubmit={submit} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
           <Field label="Jour">
             <select
               className={selectClass}
@@ -171,11 +210,15 @@ export function TimetableScreen({ api }: { api: Api }) {
               ))}
             </select>
           </Field>
-          <Field label="Début">
-            <input className={inputClass} type="time" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} required />
-          </Field>
-          <Field label="Fin">
-            <input className={inputClass} type="time" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} required />
+          <Field label="Période">
+            <select className={selectClass} value={form.periodId} onChange={(e) => setForm({ ...form, periodId: e.target.value })} required>
+              <option value="" />
+              {coursePeriods.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label} · {p.startTime}–{p.endTime}
+                </option>
+              ))}
+            </select>
           </Field>
           <Field label="Matière">
             <select className={selectClass} value={form.subjectId} onChange={(e) => pickSubject(e.target.value)} required>
@@ -244,8 +287,8 @@ export function TimetableScreen({ api }: { api: Api }) {
           slots={slotRows.map<WeekSlot>((slot) => ({
             id: slot.id,
             dayOfWeek: slot.dayOfWeek,
-            startTime: slot.startTime,
-            endTime: slot.endTime,
+            startTime: slot.period.startTime,
+            endTime: slot.period.endTime,
             subject: { id: slot.subjectId, name: slot.subject.name },
             teacherName: person(slot.teacher.user),
             roomName: slot.room?.name ?? null,
@@ -265,14 +308,14 @@ export function TimetableScreen({ api }: { api: Api }) {
                   <tbody>
                     {daySlots.map((slot) => (
                       <tr key={slot.id} className="border-t border-[var(--border)]">
-                        <td className="w-32 py-2 tabular-nums">
-                          {slot.startTime} – {slot.endTime}
+                        <td className="w-40 py-2 tabular-nums">
+                          {slot.period.label} · {slot.period.startTime} – {slot.period.endTime}
                         </td>
                         <td>{slot.subject.name}</td>
                         <td>{person(slot.teacher.user)}</td>
                         <td className="text-[var(--muted)]">{slot.room?.name ?? ''}</td>
                         <td className="text-right">
-                          <button className={dangerLinkClass} onClick={() => setToRemove({ id: slot.id, label: `${slot.subject.name}, ${day.label.toLowerCase()} ${slot.startTime}–${slot.endTime}` })}>
+                          <button className={dangerLinkClass} onClick={() => setToRemove({ id: slot.id, label: `${slot.subject.name}, ${day.label.toLowerCase()} ${slot.period.startTime}–${slot.period.endTime}` })}>
                             Retirer
                           </button>
                         </td>
@@ -295,6 +338,8 @@ export function TimetableScreen({ api }: { api: Api }) {
           onConfirm={() => remove(toRemove.id)}
           onCancel={() => setToRemove(null)}
         />
+      )}
+        </div>
       )}
     </div>
   )

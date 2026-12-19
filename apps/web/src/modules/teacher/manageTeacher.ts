@@ -17,7 +17,7 @@ import type { CreateTeacherOutput } from '@/services/teacher/validation'
  * en silence (ce serait ouvrir l'école à un compte tiers) : il passe par une invitation.
  */
 export async function registerTeacher(schoolId: string, input: CreateTeacherOutput) {
-  const { passwordMode, password: fixedPassword, ...person } = input
+  const { passwordMode, password: fixedPassword, hireDate, employmentType, ...person } = input
   let password: string
   if (passwordMode === 'FIXED') {
     const problem = validatePasswordShape(fixedPassword ?? '')
@@ -40,7 +40,7 @@ export async function registerTeacher(schoolId: string, input: CreateTeacherOutp
   try {
     teacherId = await prisma.$transaction(async (tx) => {
       await activateUserSchool(tx, { userId: created.userId, schoolId, role: 'TEACHER' })
-      return (await activateTeacher(tx, created.userId, schoolId)).id
+      return (await activateTeacher(tx, created.userId, schoolId, { hireDate, employmentType })).id
     })
   } catch (error) {
     await rollbackCreatedAccount(created)

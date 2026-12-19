@@ -78,6 +78,8 @@ export const ERRORS = {
 
   TIMETABLE: {
     INVALID_RANGE: "L'heure de fin doit suivre l'heure de début",
+    PERIOD_NOT_FOUND: "Période horaire introuvable",
+    BREAK_PERIOD: "Impossible de placer un cours sur une période de pause",
     OVERLAP_CLASS: "La classe a déjà cours sur ce créneau",
     OVERLAP_TEACHER: "L'enseignant a déjà cours sur ce créneau",
     OVERLAP_ROOM: "La salle est déjà occupée sur ce créneau",

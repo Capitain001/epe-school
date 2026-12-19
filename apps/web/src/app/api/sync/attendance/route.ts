@@ -4,6 +4,8 @@ import { handleCorsPreflight, withCorsHeaders } from '@/lib/cors'
 import { getSchoolTimezone } from '@/services/school/server'
 import { getTodayInTimezone } from '@/services/attendance/policy'
 import { recordAttendanceSchema, syncAttendanceBatchSchema } from '@/services/attendance/validation'
+import { mapAttendanceResultToOutcome, replayResponseFromReceipt } from '@/services/sync-receipt/policy'
+import { findSyncReceipt, recordSyncReceipt } from '@/services/sync-receipt/server'
 import { applyAttendanceOperation } from '@/modules/attendance-sync/applyAttendanceOperation'
 
 const cors = { methods: 'POST, OPTIONS' }
@@ -30,17 +32,32 @@ export async function POST(request: Request) {
   }
 
   const today = getTodayInTimezone(await getSchoolTimezone(schoolId))
+  const deviceId = request.headers.get('x-device-id')?.trim() || `user:${user.id}`
   const actor = { schoolId, userId: user.id, isOwnershipScoped, today }
   const results = []
 
   for (const { operationId, payload } of batch.output.operations) {
+    const existingReceipt = await findSyncReceipt(schoolId, deviceId, operationId)
+    if (existingReceipt) {
+      results.push({ operationId, ...replayResponseFromReceipt(existingReceipt.outcome) })
+      continue
+    }
+
     const parsed = v.safeParse(recordAttendanceSchema, payload)
     if (!parsed.success) {
       results.push({ operationId, rejectedReason: 'Données invalides' })
       continue
     }
     try {
-      results.push({ operationId, ...(await applyAttendanceOperation(actor, parsed.output)) })
+      const outcomeResult = await applyAttendanceOperation(actor, parsed.output)
+      await recordSyncReceipt({
+        schoolId,
+        deviceId,
+        clientMutationId: operationId,
+        resource: 'ATTENDANCE',
+        outcome: mapAttendanceResultToOutcome(outcomeResult),
+      })
+      results.push({ operationId, ...outcomeResult })
     } catch (error) {
       // Panne technique : pas de résultat, l'app renverra l'opération.
       console.error('sync attendance', error)
