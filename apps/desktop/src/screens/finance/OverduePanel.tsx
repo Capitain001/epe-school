@@ -1,6 +1,7 @@
-import { Badge, EmptyState, LoadingList, OfflineNotice } from '@epe/ui'
+import { Badge, EmptyState, LoadingList, OfflineNotice, secondaryButtonClass } from '@epe/ui'
 import type { createApi } from '../../lib/api'
 import { formatIsoDate } from '../../lib/academicCalendar'
+import { downloadCsv } from '../../lib/exportTable'
 import { formatAmount } from '../../lib/financeLot6'
 import { dataOf, useApiData } from '../../lib/useApiData'
 
@@ -24,8 +25,43 @@ export function OverduePanel({ api }: { api: Api }) {
     )
   }
 
+  function exportOverdue() {
+    if (!rows) return
+    downloadCsv(
+      `impayes-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Élève', 'Classe', 'Frais', 'Échéance', 'Date limite', 'Responsable financier', 'Reste dû'],
+      rows.map((item) => {
+        const studentName = [
+          item.studentFee.enrollment.student.user.lastName?.toUpperCase(),
+          item.studentFee.enrollment.student.user.firstName,
+        ]
+          .filter(Boolean)
+          .join(' ')
+        const payers = item.studentFee.enrollment.student.guardians
+          .map((g) => [g.guardian.user.lastName, g.guardian.user.firstName].filter(Boolean).join(' '))
+          .filter(Boolean)
+          .join(', ')
+        return [
+          studentName,
+          item.studentFee.enrollment.classroom.name,
+          item.studentFee.feeStructure.name,
+          item.label,
+          formatIsoDate(item.dueDate),
+          payers || 'Non renseigné',
+          item.remaining,
+        ]
+      }),
+    )
+  }
+
   return (
-    <table className="w-full text-sm">
+    <div className="space-y-3">
+      <div className="flex justify-end">
+        <button type="button" className={secondaryButtonClass} onClick={exportOverdue}>
+          Exporter CSV
+        </button>
+      </div>
+      <table className="w-full text-sm">
       <thead>
         <tr className="text-left text-[var(--muted)]">
           <th className="py-2 font-normal">Élève</th>
@@ -59,5 +95,6 @@ export function OverduePanel({ api }: { api: Api }) {
         })}
       </tbody>
     </table>
+    </div>
   )
 }

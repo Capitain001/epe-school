@@ -18,6 +18,7 @@ import {
 } from '@epe/ui'
 import type { createApi } from '../../lib/api'
 import { formatIsoDate } from '../../lib/academicCalendar'
+import { downloadCsv } from '../../lib/exportTable'
 import { formatAmount, PAYMENT_METHOD_LABEL, type PaymentMethod } from '../../lib/financeLot6'
 import { dataOf, expectData, useActionRunner, useApiData, type DataOf } from '../../lib/useApiData'
 
@@ -159,10 +160,34 @@ export function PaymentsPanel({ api }: { api: Api }) {
 
         {!canceling && <FormError message={writer.error} />}
 
-        <button className={buttonClass} disabled={writer.busy || !form.studentFeeId || !form.amount}>
-          {writer.busy ? <Spinner size={14} /> : <Icon name="plus" />}
-          Encaisser et émettre le reçu
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button className={buttonClass} disabled={writer.busy || !form.studentFeeId || !form.amount}>
+            {writer.busy ? <Spinner size={14} /> : <Icon name="plus" />}
+            Encaisser et émettre le reçu
+          </button>
+          {rows.length > 0 && (
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              onClick={() =>
+                downloadCsv(
+                  `encaissements-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ['Reçu', 'Date', 'Mode', 'Montant', 'Statut', 'Référence'],
+                  rows.map((p) => [
+                    p.receiptNumber,
+                    formatIsoDate(p.paidAt),
+                    PAYMENT_METHOD_LABEL[p.method as PaymentMethod] ?? p.method,
+                    p.amount,
+                    p.canceledAt ? 'Annulé' : 'Valide',
+                    p.reference ?? '',
+                  ]),
+                )
+              }
+            >
+              Exporter CSV
+            </button>
+          )}
+        </div>
       </form>
 
       {rows.length === 0 ? (

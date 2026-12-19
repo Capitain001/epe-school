@@ -179,7 +179,7 @@ export async function promoteClassroom(schoolId: string, input: PromoteClassroom
   }
 
   const result = await prisma.$transaction(async (tx) => {
-    const feesCache = new Map<string, { id: string; amount: unknown }[]>()
+    const feesCache = new Map<string, Awaited<ReturnType<typeof findApplicableFeeStructures>>>()
     const getTargetFees = async (classroomId: string) => {
       let cached = feesCache.get(classroomId)
       if (!cached) {
@@ -226,7 +226,7 @@ export async function promoteClassroom(schoolId: string, input: PromoteClassroom
             schoolId,
             enrollmentId: createdEnrollment.id,
             feeStructureId: fs.id,
-            amountDue: Number(fs.amount),
+            amountDue: fs.amount,
           })),
         )
         createdFeesCount += structures.length

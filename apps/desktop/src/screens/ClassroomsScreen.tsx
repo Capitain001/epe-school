@@ -13,9 +13,10 @@ import { EvaluationsTab } from './evaluation/EvaluationsTab'
 import { CouncilsTab } from './evaluation/CouncilsTab'
 import { ReportCardsTab } from './evaluation/ReportCardsTab'
 import { GradingScalesTab } from './evaluation/GradingScalesTab'
+import { PromotionTab } from './evaluation/PromotionTab'
 
 type Api = ReturnType<typeof createApi>
-type ClassroomsTab = 'structure' | 'evaluations' | 'councils' | 'reports' | 'scales'
+type ClassroomsTab = 'structure' | 'evaluations' | 'councils' | 'reports' | 'scales' | 'promotion'
 
 const TABS: { id: ClassroomsTab; label: string }[] = [
   { id: 'structure', label: 'Classes' },
@@ -23,6 +24,7 @@ const TABS: { id: ClassroomsTab; label: string }[] = [
   { id: 'councils', label: 'Conseils de classe' },
   { id: 'reports', label: 'Bulletins' },
   { id: 'scales', label: 'Barèmes' },
+  { id: 'promotion', label: 'Réinscription' },
 ]
 
 /** Niveaux, classes de l'année en cours, et pour chaque classe ses matières et enseignants. */
@@ -90,6 +92,7 @@ export function ClassroomsScreen({
         <ReportCardsTab api={api} academicYearId={current?.id ?? null} classrooms={classRows} />
       )}
       {tab === 'scales' && <GradingScalesTab api={api} />}
+      {tab === 'promotion' && <PromotionTab api={api} />}
 
       {tab === 'structure' && (
         <div className="space-y-10">

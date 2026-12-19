@@ -18,6 +18,7 @@ import {
 } from '@epe/ui'
 import type { createApi } from '../../lib/api'
 import { formatIsoDate } from '../../lib/academicCalendar'
+import { downloadCsv } from '../../lib/exportTable'
 import {
   csvTemplateFor,
   IMPORT_KIND_LABEL,
@@ -220,6 +221,23 @@ export function ImportTab({ api, onApplied }: { api: Api; onApplied: () => void 
             >
               Annuler ce lot
             </button>
+            {preview.errors.length > 0 && (
+              <button
+                type="button"
+                className={secondaryButtonClass}
+                onClick={() =>
+                  downloadCsv(
+                    `erreurs-${preview.fileName}`,
+                    ['Ligne', 'Champ', 'Motif'],
+                    preview.errors.flatMap((row) =>
+                      row.errors.map((err) => [row.rowNumber, err.field, err.message]),
+                    ),
+                  )
+                }
+              >
+                Télécharger les erreurs (CSV)
+              </button>
+            )}
           </div>
         </section>
       )}
