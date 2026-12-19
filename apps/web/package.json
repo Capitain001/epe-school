@@ -32,6 +32,7 @@
     "test:timetable-rules": "node --experimental-strip-types --test tests/timetableRules.test.ts",
     "test:document-storage": "node --experimental-strip-types --test tests/documentStoragePolicy.test.ts",
     "test:document-storage-db": "node --experimental-strip-types --test tests/documentStorageDb.test.ts",
+    "test:document-modules": "bun test tests/documentModulesDb.test.ts --timeout 60000",
     "test:avatar": "node --experimental-strip-types --test tests/avatarPolicy.test.ts",
     "test:student-policy": "node --experimental-strip-types --test tests/studentPolicy.test.ts",
     "test:lot2-people": "node --experimental-strip-types --test tests/lot2PeopleRules.test.ts",
@@ -81,6 +82,7 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/bun": "^1.5.0",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.20.0",
     "@types/react": "^19",

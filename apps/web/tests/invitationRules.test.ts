@@ -19,10 +19,13 @@ test('lien et slug', () => {
 test('envoie le compte dans le format attendu par l’API d’acceptation', async () => {
   const originalFetch = globalThis.fetch
   let requestBody: unknown
-  globalThis.fetch = async (_input, init) => {
+  globalThis.fetch = (async (
+    _input: Parameters<typeof fetch>[0],
+    init?: Parameters<typeof fetch>[1],
+  ) => {
     requestBody = JSON.parse(String(init?.body))
     return Response.json({ schoolId: 'school-1' })
-  }
+  }) as typeof fetch
 
   try {
     await acceptInvitationRequest('token', {
