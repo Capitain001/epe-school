@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+getrandom = { version = "0.2", features = ["std"] }
 keyring = { workspace = true }
 lan-discovery = { path = "../lan-discovery" }
 tauri = { workspace = true }

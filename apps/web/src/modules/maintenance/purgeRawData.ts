@@ -2,6 +2,7 @@ import 'server-only'
 import { purgeOldImportRows } from '@/services/import-row/server'
 import { purgeOldTransactionPayloads } from '@/services/payment-transaction/server'
 import { purgeOldSyncReceipts } from '@/services/sync-receipt/server'
+import { purgeDocumentFiles } from './purgeDocumentFiles'
 import { computePurgeCutoffs } from './retentionPolicy'
 
 /**
@@ -15,15 +16,19 @@ export async function purgeRawData(now: Date = new Date()) {
   const deletedSyncReceipts = await purgeOldSyncReceipts(cutoffs.syncReceiptsBefore)
   const clearedPaymentTxPayloads = await purgeOldTransactionPayloads(cutoffs.paymentTxPayloadsBefore)
 
+  const documentFiles = await purgeDocumentFiles(now, cutoffs.deletedDocumentFilesBefore)
+
   return {
     executedAt: now.toISOString(),
     cutoffs: {
       importRowsBefore: cutoffs.importRowsBefore.toISOString(),
       syncReceiptsBefore: cutoffs.syncReceiptsBefore.toISOString(),
       paymentTxPayloadsBefore: cutoffs.paymentTxPayloadsBefore.toISOString(),
+      deletedDocumentFilesBefore: cutoffs.deletedDocumentFilesBefore.toISOString(),
     },
     deletedImportRows,
     deletedSyncReceipts,
     clearedPaymentTxPayloads,
+    documentFiles,
   }
 }

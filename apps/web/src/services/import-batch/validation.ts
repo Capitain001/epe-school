@@ -4,13 +4,14 @@ import type { ApplyImportBatchData, CancelImportBatchData, PreviewImportBatchDat
 const id = v.pipe(v.string(), v.uuid('Identifiant invalide'))
 
 export const previewImportBatchSchema = v.object({
-  kind: v.picklist(['STUDENTS', 'TEACHERS', 'GUARDIANS'] as const, 'Type d’import invalide'),
+  kind: v.picklist(['STUDENTS', 'TEACHERS', 'GUARDIANS', 'GRADES'] as const, 'Type d’import invalide'),
   fileName: v.pipe(v.string(), v.trim(), v.minLength(1, 'Nom de fichier requis'), v.maxLength(255)),
   rows: v.pipe(
     v.array(v.record(v.string(), v.unknown())),
     v.minLength(1, 'Le fichier ne contient aucune ligne'),
     v.maxLength(2000, 'Maximum 2000 lignes par lot'),
   ),
+  evaluationId: v.optional(id),
 } satisfies Record<keyof PreviewImportBatchData, unknown>)
 
 export type PreviewImportBatchInput = v.InferInput<typeof previewImportBatchSchema>
@@ -18,6 +19,7 @@ export type PreviewImportBatchOutput = v.InferOutput<typeof previewImportBatchSc
 
 export const applyImportBatchSchema = v.object({
   batchId: id,
+  skipErrorRows: v.optional(v.boolean()),
 } satisfies Record<keyof ApplyImportBatchData, unknown>)
 
 export type ApplyImportBatchInput = v.InferInput<typeof applyImportBatchSchema>

@@ -59,3 +59,11 @@ export async function getExpenses(
   })
   return rows.map((r) => ({ ...r, amount: Number(r.amount) }))
 }
+
+/** Rattachement d'une pièce jointe (T2a) : l'objet existe-t-il dans l'école ? Non caché : sert à écrire. */
+export async function findExpenseForDocument(id: string, schoolId: string) {
+  return prisma.expense.findFirst({
+    where: { id, schoolId, deletedAt: null },
+    select: { id: true, status: true },
+  })
+}

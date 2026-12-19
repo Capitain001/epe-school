@@ -140,3 +140,8 @@ export async function getUserMembershipStatuses(userId: string) {
   const rows = await prisma.userSchool.findMany({ where: { userId }, select: { status: true } })
   return rows.map((row) => row.status)
 }
+
+/** Rattachement d'une pièce jointe (T2a) : la personne est-elle membre de l'école ? Non caché : sert à écrire. */
+export async function findUserForDocument(id: string, schoolId: string) {
+  return prisma.userSchool.findFirst({ where: { userId: id, schoolId }, select: { userId: true } }).then((row) => (row ? { id: row.userId } : null))
+}

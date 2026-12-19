@@ -42,3 +42,11 @@ export async function findClassCouncilStatus(
     select: { id: true, isClosed: true, classroomId: true, termId: true },
   })
 }
+
+/** Rattachement d'une pièce jointe (T2a) : l'objet existe-t-il dans l'école ? Non caché : sert à écrire. */
+export async function findClassCouncilForDocument(id: string, schoolId: string) {
+  return prisma.classCouncil.findFirst({
+    where: { id, schoolId },
+    select: { id: true },
+  })
+}

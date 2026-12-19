@@ -144,6 +144,7 @@ model School {
   syncReceipts           SyncReceipt[]
   syncCursor             SyncCursor?
   syncChanges            SyncChange[]
+  replicationCursors     ReplicationCursor[]
   disciplineIncidents    DisciplineIncident[]
   disciplineSanctions    DisciplineSanction[]
   announcements          Announcement[]
@@ -371,6 +372,7 @@ enum PermissionResource {
   CASH_SESSION
   EXPENSE
   DOCUMENT
+  DOCUMENT_MEDICAL // pièces de type MEDICAL (droit dédié, en plus de DOCUMENT)
   USER
   INVITATION
   APPROVAL
@@ -460,6 +462,9 @@ model Document {
   name         String // nom original affiché à l'utilisateur
   path         String // chemin du fichier dans le storage
   type         DocumentType @default(GENERAL)
+  mimeType     String // détecté d'après les octets, jamais d'après le client
+  sizeBytes    Int // 1 octet à 10 Mo (CHECK dans post-migrate/90_document.sql)
+  contentSha256 String // empreinte hexadécimale : intégrité et clé de réplication (T2b)
   createdAt    DateTime     @default(now())
   deletedAt    DateTime?
 
@@ -551,6 +556,10 @@ enum Resource {
   ATTENDANCE_JUSTIFICATION
   DISCIPLINE_INCIDENT
   APPLICANT
+  // ── T2 (pièces jointes) ──
+  CLASS_COUNCIL
+  EXPENSE
+  ANNOUNCEMENT
 
   @@schema("public")
 }

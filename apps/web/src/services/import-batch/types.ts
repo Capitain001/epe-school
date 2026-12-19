@@ -1,15 +1,17 @@
 export * from './generated.types'
 
-import type { PeopleImportKind } from '@/modules/import/policy'
+import type { SupportedImportKind } from '@/modules/import/policy'
 
 export type PreviewImportBatchData = {
-  kind: PeopleImportKind
+  kind: SupportedImportKind
   fileName: string
   rows: Record<string, unknown>[]
+  evaluationId?: string
 }
 
 export type ApplyImportBatchData = {
   batchId: string
+  skipErrorRows?: boolean
 }
 
 export type CancelImportBatchData = {

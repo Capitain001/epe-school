@@ -53,3 +53,11 @@ export async function findStudentPerson(studentId: string, schoolId: string) {
   })
   return student?.user ?? null
 }
+
+/** Rattachement d'une pièce jointe (T2a) : l'objet existe-t-il dans l'école ? Non caché : sert à écrire. */
+export async function findStudentForDocument(id: string, schoolId: string) {
+  return prisma.student.findFirst({
+    where: { id, schoolId, deletedAt: null },
+    select: { id: true },
+  })
+}

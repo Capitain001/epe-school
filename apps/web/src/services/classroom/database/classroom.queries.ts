@@ -56,3 +56,11 @@ export async function getClassroomPlacementInfo(classroomId: string, schoolId: s
     select: { id: true, academicYearId: true, gradeLevelId: true, seriesId: true },
   })
 }
+
+/** Rattachement d'une pièce jointe (T2a) : l'objet existe-t-il dans l'école ? Non caché : sert à écrire. */
+export async function findClassroomForDocument(id: string, schoolId: string) {
+  return prisma.classroom.findFirst({
+    where: { id, schoolId, deletedAt: null },
+    select: { id: true },
+  })
+}

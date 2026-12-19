@@ -38,3 +38,11 @@ export async function findAnnouncementForPublish(
     select: { id: true, audience: true, classroomId: true, publishedAt: true },
   })
 }
+
+/** Rattachement d'une pièce jointe (T2a) : l'objet existe-t-il dans l'école ? Non caché : sert à écrire. */
+export async function findAnnouncementForDocument(id: string, schoolId: string) {
+  return prisma.announcement.findFirst({
+    where: { id, schoolId },
+    select: { id: true },
+  })
+}

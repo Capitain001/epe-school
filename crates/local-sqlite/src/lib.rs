@@ -22,12 +22,18 @@ pub type SqlRow = Map<String, Value>;
 
 pub struct LocalSqlite {
     directory: PathBuf,
+    key_hex: String,
     connections: Mutex<HashMap<String, Connection>>,
 }
 
 impl LocalSqlite {
-    pub fn new(directory: PathBuf) -> Self {
-        Self { directory, connections: Mutex::default() }
+    /// Ouvre un magasin SQLCipher chiffré avec une clé aléatoire de 256 bits (64 caractères hex, D15).
+    /// Aucun repli en clair : une clé invalide est refusée explicitement.
+    pub fn new(directory: PathBuf, key_hex: String) -> Result<Self, String> {
+        if !is_valid_key_hex(&key_hex) {
+            return Err("Base locale : clé de chiffrement 256 bits invalide".into());
+        }
+        Ok(Self { directory, key_hex, connections: Mutex::default() })
     }
 
     pub fn query(&self, database: &str, statement: &SqlStatement) -> Result<Vec<SqlRow>, String> {
@@ -67,8 +73,20 @@ impl LocalSqlite {
         std::fs::create_dir_all(&self.directory).map_err(|e| e.to_string())?;
         let connection = Connection::open(self.directory.join(format!("{database}.sqlite"))).map_err(to_message)?;
         connection.busy_timeout(Duration::from_secs(5)).map_err(to_message)?;
+        // D15 : clé brute 256 bits via SQLCipher ; la lecture de sqlite_master échoue immédiatement
+        // si la clé est mauvaise, sans jamais écraser le fichier existant.
+        connection
+            .execute_batch(&format!("PRAGMA key = \"x'{}'\";", self.key_hex))
+            .map_err(to_message)?;
+        connection
+            .query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
+            .map_err(|_| "Base locale : clé de chiffrement invalide ou base corrompue".to_string())?;
         Ok(connection)
     }
+}
+
+pub fn is_valid_key_hex(key: &str) -> bool {
+    key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Le nom vient de l'interface : il ne doit jamais pouvoir sortir du dossier des bases.
@@ -130,10 +148,13 @@ mod tests {
         SqlStatement { sql: sql.into(), values: values.to_vec() }
     }
 
+    const TEST_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const WRONG_KEY: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
     fn temporary_store(label: &str) -> LocalSqlite {
         let directory = std::env::temp_dir().join(format!("local-sqlite-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
-        LocalSqlite::new(directory)
+        LocalSqlite::new(directory, TEST_KEY.into()).unwrap()
     }
 
     #[test]
@@ -169,5 +190,34 @@ mod tests {
         for name in ["", "../x", "a/b", "a\\b", "a.b"] {
             assert!(!is_valid_database_name(name), "{name}");
         }
+    }
+
+    #[test]
+    fn database_is_encrypted_and_rejects_wrong_key_without_overwriting() {
+        let directory = std::env::temp_dir().join(format!("local-sqlite-cipher-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+
+        {
+            let store = LocalSqlite::new(directory.clone(), TEST_KEY.into()).unwrap();
+            store
+                .run_in_transaction("secret_db", &[
+                    statement("CREATE TABLE notes (val TEXT)", &[]),
+                    statement("INSERT INTO notes VALUES (?)", &[json!("confidentiel")]),
+                ])
+                .unwrap();
+        }
+
+        // Le fichier sur disque ne commence pas par l'en-tête SQLite en clair
+        let raw = std::fs::read(directory.join("secret_db.sqlite")).unwrap();
+        assert!(!raw.starts_with(b"SQLite format 3\0"));
+
+        // Mauvaise clé refusée explicitement
+        let wrong = LocalSqlite::new(directory.clone(), WRONG_KEY.into()).unwrap();
+        assert!(wrong.query("secret_db", &statement("SELECT * FROM notes", &[])).is_err());
+
+        // La base n'a pas été écrasée : la bonne clé relit toujours les données
+        let reopened = LocalSqlite::new(directory.clone(), TEST_KEY.into()).unwrap();
+        let rows = reopened.query("secret_db", &statement("SELECT val FROM notes", &[])).unwrap();
+        assert_eq!(Value::Object(rows[0].clone()), json!({"val": "confidentiel"}));
     }
 }

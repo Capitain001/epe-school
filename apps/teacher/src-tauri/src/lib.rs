@@ -15,7 +15,11 @@ pub fn run() {
         .manage(hub_discovery::HubDiscovery::default())
         .setup(|app| {
             let directory = app.path().app_data_dir()?.join("local");
-            app.manage(local_database::LocalDatabases(Arc::new(LocalSqlite::new(directory))));
+            let key_hex = session_token::load_or_create_local_db_key(&app.config().identifier)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            let store = LocalSqlite::new(directory, key_hex)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            app.manage(local_database::LocalDatabases(Arc::new(store)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

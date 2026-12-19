@@ -4,6 +4,11 @@ import * as v from 'valibot'
 import { authAccess } from '@/services/auth'
 import { logAuditAsync } from '@/services/audit-log/server'
 import { buildError } from '@/utils/server/error'
+import {
+  promoteClassroom,
+  promoteClassroomSchema,
+  type PromoteClassroomInput,
+} from '@/modules/admission/promoteClassroom'
 import { changeEnrollmentClass, createEnrollment, withdrawEnrollment } from '../database'
 import {
   changeEnrollmentClassSchema,
@@ -66,6 +71,37 @@ export async function withdrawEnrollmentAction(input: WithdrawEnrollmentInput) {
       resource: 'ENROLLMENT',
       resourceId: data.id,
     })
+    return { data }
+  } catch (error) {
+    return buildError(error)
+  }
+}
+
+export async function promoteClassroomAction(input: PromoteClassroomInput) {
+  const auth = await authAccess({ permission: { resource: 'ENROLLMENT', action: 'CREATE' } })
+  if (!auth.data) return { error: auth.error }
+
+  const parsed = v.safeParse(promoteClassroomSchema, input)
+  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Paramètres de réinscription invalides' }
+
+  try {
+    const data = await promoteClassroom(auth.data.schoolId, parsed.output)
+    if (!data.dryRun) {
+      logAuditAsync({
+        userId: auth.data.user.id,
+        schoolId: auth.data.schoolId,
+        action: 'CREATE',
+        resource: 'ENROLLMENT',
+        resourceId: parsed.output.sourceClassroomId,
+        details: {
+          action: 'PROMOTE_CLASSROOM',
+          targetAcademicYearId: parsed.output.targetAcademicYearId,
+          createdEnrollmentsCount: data.createdEnrollmentsCount,
+          closedEnrollmentsCount: data.closedEnrollmentsCount,
+          createdFeesCount: data.createdFeesCount,
+        },
+      })
+    }
     return { data }
   } catch (error) {
     return buildError(error)

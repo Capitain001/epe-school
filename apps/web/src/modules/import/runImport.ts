@@ -23,7 +23,9 @@ import { activateUserSchool } from '@/services/user-school/server'
 import { createPerson } from '@/services/user/server'
 import type { PreviewImportBatchOutput } from '@/services/import-batch/validation'
 import {
+  validateGradeImportRows,
   validateImportRows,
+  type NormalizedGradeRow,
   type NormalizedGuardianRow,
   type NormalizedStudentRow,
   type NormalizedTeacherRow,
@@ -35,7 +37,52 @@ export async function previewImportBatch(
   createdById: string,
   input: PreviewImportBatchOutput,
 ) {
-  const evaluated = validateImportRows(input.kind, input.rows)
+  let evaluated
+  if (input.kind === 'GRADES') {
+    const evalIds = new Set<string>()
+    if (input.evaluationId) evalIds.add(input.evaluationId)
+    for (const r of input.rows) {
+      if (typeof r.evaluationId === 'string' && r.evaluationId.trim()) {
+        evalIds.add(r.evaluationId.trim())
+      }
+    }
+
+    const evaluations =
+      evalIds.size > 0
+        ? await prisma.evaluation.findMany({
+            where: { schoolId, id: { in: [...evalIds] }, deletedAt: null },
+            select: { id: true, classroomId: true, maxScore: true, isLocked: true },
+          })
+        : []
+    const evaluationsById = new Map(evaluations.map((e) => [e.id, e]))
+    const classroomIds = [...new Set(evaluations.map((e) => e.classroomId))]
+
+    const enrollments =
+      classroomIds.length > 0
+        ? await prisma.enrollment.findMany({
+            where: {
+              schoolId,
+              classroomId: { in: classroomIds },
+              status: 'ACTIVE',
+              deletedAt: null,
+              student: { deletedAt: null },
+            },
+            select: { id: true, classroomId: true, student: { select: { matricule: true } } },
+          })
+        : []
+    const activeEnrollmentsByKey = new Map<string, string>()
+    for (const enr of enrollments) {
+      activeEnrollmentsByKey.set(`${enr.student.matricule.toUpperCase()}::${enr.classroomId}`, enr.id)
+    }
+
+    evaluated = validateGradeImportRows(input.rows, {
+      defaultEvaluationId: input.evaluationId,
+      evaluationsById,
+      activeEnrollmentsByKey,
+    })
+  } else {
+    evaluated = validateImportRows(input.kind, input.rows)
+  }
 
   const batch = await prisma.$transaction(async (tx) => {
     const created = await createImportBatchInTx(tx, {
@@ -73,7 +120,11 @@ export async function previewImportBatch(
 }
 
 /** Applique toutes les lignes `VALID` d'un lot `PREVIEW` en UNE transaction. */
-export async function applyImportBatch(schoolId: string, batchId: string) {
+export async function applyImportBatch(
+  schoolId: string,
+  batchId: string,
+  options: { skipErrorRows?: boolean } = {},
+) {
   const batch = await findImportBatchForAction(prisma, batchId, schoolId)
   if (!batch) {
     throw new AppError({ message: 'Lot d’import introuvable dans cette école', code: ERROR_CODES.NOT_FOUND })
@@ -84,8 +135,11 @@ export async function applyImportBatch(schoolId: string, batchId: string) {
   if (batch.validRows === 0) {
     throw new AppError({ message: 'Aucune ligne valide à importer dans ce lot', code: ERROR_CODES.BAD_REQUEST })
   }
-  if (batch.kind === 'GRADES') {
-    throw new AppError({ message: 'L’import de notes sera disponible au lot 5', code: ERROR_CODES.BAD_REQUEST })
+  if (batch.kind === 'GRADES' && batch.errorRows > 0 && !options.skipErrorRows) {
+    throw new AppError({
+      message: `${batch.errorRows} ligne(s) en erreur bloquent l’import. Corrigez le fichier ou activez « Ignorer les lignes en erreur ».`,
+      code: ERROR_CODES.BAD_REQUEST,
+    })
   }
 
   const year = new Date().getFullYear()
@@ -134,6 +188,41 @@ export async function applyImportBatch(schoolId: string, batchId: string) {
         })
         const guardian = await createGuardianRecord(tx, { userId: person.id, occupation: data.occupation })
         await markImportRowAppliedInTx(tx, row.id, schoolId, guardian.id)
+      } else if (fresh.kind === 'GRADES') {
+        const data = row.data as unknown as NormalizedGradeRow
+        const evalRow = await tx.evaluation.findFirst({
+          where: { id: data.evaluationId, schoolId, deletedAt: null },
+          select: { id: true, isLocked: true },
+        })
+        if (!evalRow) {
+          throw new AppError({ message: 'Évaluation introuvable lors de l’application du lot', code: ERROR_CODES.NOT_FOUND })
+        }
+        if (evalRow.isLocked) {
+          throw new AppError({ message: 'Évaluation verrouillée entre-temps : import annulé', code: ERROR_CODES.CONFLICT })
+        }
+        const saved = await tx.grade.upsert({
+          where: {
+            evaluationId_enrollmentId: {
+              evaluationId: data.evaluationId,
+              enrollmentId: data.enrollmentId,
+            },
+          },
+          create: {
+            schoolId,
+            evaluationId: data.evaluationId,
+            enrollmentId: data.enrollmentId,
+            status: data.status,
+            score: data.status === 'GRADED' ? data.score : null,
+            remark: data.remark,
+          },
+          update: {
+            status: data.status,
+            score: data.status === 'GRADED' ? data.score : null,
+            remark: data.remark,
+          },
+          select: { id: true },
+        })
+        await markImportRowAppliedInTx(tx, row.id, schoolId, saved.id)
       }
     }
 
@@ -142,6 +231,9 @@ export async function applyImportBatch(schoolId: string, batchId: string) {
   })
 
   await invalidateEvent('IMPORT_BATCH_APPLIED', schoolId, batchId)
+  if (batch.kind === 'GRADES') {
+    await invalidateEvent('GRADE_SAVED', schoolId)
+  }
   return { batchId, appliedCount }
 }
 

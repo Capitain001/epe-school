@@ -6,7 +6,7 @@ import { createAcademicYearAction, updateAcademicYearAction, setCurrentAcademicY
 import { createClassSubjectAction, updateClassSubjectAction, deleteClassSubjectAction, getClassSubjectsAction } from '@/services/class-subject/actions'
 import { createClassroomAction, updateClassroomAction, removeClassroomAction, getClassroomsAction } from '@/services/classroom/actions'
 import { createCycleAction, updateCycleAction, deleteCycleAction, getCyclesAction } from '@/services/cycle/actions'
-import { createEnrollmentAction, changeEnrollmentClassAction, withdrawEnrollmentAction, getEnrollmentsAction } from '@/services/enrollment/actions'
+import { createEnrollmentAction, changeEnrollmentClassAction, withdrawEnrollmentAction, promoteClassroomAction, getEnrollmentsAction } from '@/services/enrollment/actions'
 import { createGradeLevelAction, updateGradeLevelAction, deleteGradeLevelAction, getGradeLevelsAction } from '@/services/grade-level/actions'
 import { createRoomAction, updateRoomAction, deleteRoomAction, getRoomsAction } from '@/services/room/actions'
 import { createSeriesAction, updateSeriesAction, deleteSeriesAction, getSeriesListAction } from '@/services/series/actions'
@@ -48,6 +48,7 @@ import { createAnnouncementAction, publishAnnouncementAction, getAnnouncementsAc
 import { markAnnouncementDeliveryReadAction, getAnnouncementDeliveriesAction } from '@/services/announcement-delivery/actions'
 import { openCashSessionAction, closeCashSessionAction, getCashSessionsAction, getOpenCashSessionAction } from '@/services/cash-session/actions'
 import { createExpenseCategoryAction, updateExpenseCategoryAction, removeExpenseCategoryAction, getExpenseCategoriesAction } from '@/services/expense-category/actions'
+import { listDocumentsAction, removeDocumentAction } from '@/services/document/actions'
 import { createExpenseAction, approveExpenseAction, rejectExpenseAction, markExpensePaidAction, removeExpenseAction, getExpensesAction, getTreasurySummaryAction } from '@/services/expense/actions'
 import { createTermAction, updateTermAction, deleteTermAction, getTermsAction } from '@/services/term/actions'
 
@@ -76,6 +77,7 @@ export const ACTIONS = {
   createEnrollmentAction,
   changeEnrollmentClassAction,
   withdrawEnrollmentAction,
+  promoteClassroomAction,
   getEnrollmentsAction,
   // grade-level
   createGradeLevelAction,
@@ -234,6 +236,9 @@ export const ACTIONS = {
   updateExpenseCategoryAction,
   removeExpenseCategoryAction,
   getExpenseCategoriesAction,
+  // document (l'envoi est une route HTTP multipart : POST /api/documents)
+  listDocumentsAction,
+  removeDocumentAction,
   // expense & treasury
   createExpenseAction,
   approveExpenseAction,

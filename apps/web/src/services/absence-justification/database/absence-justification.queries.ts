@@ -52,3 +52,11 @@ export async function findJustificationForReview(
     select: { id: true, enrollmentId: true, fromDate: true, toDate: true, status: true },
   })
 }
+
+/** Rattachement d'une pièce jointe (T2a) : l'objet existe-t-il dans l'école ? Non caché : sert à écrire. */
+export async function findAbsenceJustificationForDocument(id: string, schoolId: string) {
+  return prisma.absenceJustification.findFirst({
+    where: { id, schoolId },
+    select: { id: true },
+  })
+}

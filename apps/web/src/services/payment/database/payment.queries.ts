@@ -60,3 +60,11 @@ export async function getLastReceiptNumber(schoolId: string, prefix: string) {
   })
   return last?.receiptNumber ?? null
 }
+
+/** Rattachement d'une pièce jointe (T2a) : l'objet existe-t-il dans l'école ? Non caché : sert à écrire. */
+export async function findPaymentForDocument(id: string, schoolId: string) {
+  return prisma.payment.findFirst({
+    where: { id, schoolId },
+    select: { id: true },
+  })
+}

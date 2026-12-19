@@ -49,3 +49,11 @@ export async function isDisciplineIncidentActive(incidentId: string, schoolId: s
   })
   return row !== null
 }
+
+/** Rattachement d'une pièce jointe (T2a) : l'objet existe-t-il dans l'école ? Non caché : sert à écrire. */
+export async function findDisciplineIncidentForDocument(id: string, schoolId: string) {
+  return prisma.disciplineIncident.findFirst({
+    where: { id, schoolId, deletedAt: null },
+    select: { id: true },
+  })
+}

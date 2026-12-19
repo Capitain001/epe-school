@@ -5,6 +5,28 @@ use tauri::async_runtime::spawn_blocking;
 use tauri::AppHandle;
 
 const ACCOUNT: &str = "session-token";
+const LOCAL_DB_KEY_ACCOUNT: &str = "local-db-key";
+
+/// Charge ou génère une clé aléatoire 256 bits (64 hex) dans le coffre OS pour SQLCipher (D15).
+/// Jamais dérivée du mot de passe utilisateur.
+pub fn load_or_create_local_db_key(service: &str) -> Result<String, String> {
+    let entry = Entry::new(service, LOCAL_DB_KEY_ACCOUNT)
+        .map_err(|e| format!("Coffre du système (clé locale) : {e}"))?;
+    match entry.get_password() {
+        Ok(key) if key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()) => Ok(key),
+        Ok(_) => Err("Coffre du système : clé de base locale corrompue".into()),
+        Err(Error::NoEntry) => {
+            let mut bytes = [0u8; 32];
+            getrandom::getrandom(&mut bytes).map_err(|e| format!("Génération clé locale : {e}"))?;
+            let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            entry
+                .set_password(&hex)
+                .map_err(|e| format!("Coffre du système (enregistrement clé locale) : {e}"))?;
+            Ok(hex)
+        }
+        Err(e) => Err(format!("Coffre du système (clé locale) : {e}")),
+    }
+}
 
 /// Les accès au coffre sont bloquants : ils sortent du fil de l'interface.
 /// Une entrée par application (son identifiant) : les deux applications installées sur le même

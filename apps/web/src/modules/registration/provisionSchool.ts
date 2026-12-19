@@ -60,6 +60,7 @@ export const SYSTEM_FUNCTIONS: SystemFunction[] = [
       FEE: [READ],
       PAYMENT: [READ, CREATE],
       CASH_SESSION: [READ, CREATE, UPDATE],
+      DOCUMENT: [READ, CREATE],
     },
   },
   {
@@ -70,6 +71,7 @@ export const SYSTEM_FUNCTIONS: SystemFunction[] = [
       PAYMENT: [READ, UPDATE, EXPORT],
       CASH_SESSION: [READ],
       EXPENSE: [READ, CREATE, UPDATE, APPROVE, EXPORT],
+      DOCUMENT: [READ, CREATE], // justificatifs de dépenses ; pas de DELETE pour le personnel (invariant testé)
     },
   },
   {

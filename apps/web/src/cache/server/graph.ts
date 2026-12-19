@@ -46,6 +46,7 @@ import { ANNOUNCEMENT_DELIVERY_GRAPH } from "@/services/announcement-delivery/ca
 import { CASH_SESSION_GRAPH } from "@/services/cash-session/cache";
 import { EXPENSE_CATEGORY_GRAPH } from "@/services/expense-category/cache";
 import { EXPENSE_GRAPH } from "@/services/expense/cache";
+import { DOCUMENT_GRAPH } from "@/services/document/cache";
 
 export { CACHE };
 
@@ -95,6 +96,7 @@ export const CACHE_GRAPH = {
   ...CASH_SESSION_GRAPH,
   ...EXPENSE_CATEGORY_GRAPH,
   ...EXPENSE_GRAPH,
+  ...DOCUMENT_GRAPH,
 } as const;
 
 export const { invalidateCache, invalidateEvent } = createInvalidators(

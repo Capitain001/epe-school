@@ -96,3 +96,24 @@ model SyncChange {
   @@index([schoolId, seq])
   @@schema("public")
 }
+
+// ─── T1d : Curseur de réplication hub ↔ cloud (D17, D18) ─────────────────────
+// Côté hub : mémorise jusqu'à quel `seq` local le cloud a accusé réception.
+// Côté cloud : mémorise le dernier `seq` reçu par `(schoolId, hubId)` et sert
+// d'indicateur de hub actif (D16) ainsi que de détecteur de `RESET` (D18).
+model ReplicationCursor {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId          String    @db.Uuid
+  hubId             String
+  target            String // URL cloud côté hub, ou "cloud" côté serveur cloud
+  lastReplicatedSeq BigInt    @default(0)
+  lastAckAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, hubId, target])
+  @@index([schoolId])
+  @@schema("public")
+}

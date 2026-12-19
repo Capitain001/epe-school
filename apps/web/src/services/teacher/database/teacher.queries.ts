@@ -34,3 +34,11 @@ export async function isTeacherActive(teacherId: string, schoolId: string) {
   })
   return teacher !== null
 }
+
+/** Rattachement d'une pièce jointe (T2a) : l'objet existe-t-il dans l'école ? Non caché : sert à écrire. */
+export async function findTeacherForDocument(id: string, schoolId: string) {
+  return prisma.teacher.findFirst({
+    where: { id, schoolId, deletedAt: null },
+    select: { id: true },
+  })
+}

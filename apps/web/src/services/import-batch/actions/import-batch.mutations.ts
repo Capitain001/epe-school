@@ -36,7 +36,9 @@ export async function applyImportBatchAction(input: ApplyImportBatchInput) {
   if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
 
   try {
-    const data = await applyImportBatch(auth.data.schoolId, parsed.output.batchId)
+    const data = await applyImportBatch(auth.data.schoolId, parsed.output.batchId, {
+      skipErrorRows: parsed.output.skipErrorRows,
+    })
     logAuditAsync({
       userId: auth.data.user.id,
       schoolId: auth.data.schoolId,

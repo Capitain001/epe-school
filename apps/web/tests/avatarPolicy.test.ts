@@ -10,7 +10,7 @@ import {
   validateAvatarBytes,
 } from '../src/services/user/avatar.policy.ts'
 import { cloudinaryConfig, signCloudinaryParams } from '../src/lib/avatars/cloudinary.ts'
-import { avatarsRoot } from '../src/lib/avatars/files.ts'
+import { resolveStorageRoot } from '../src/lib/storage/storedFiles.ts'
 
 const SCHOOL = '0b0c6b0e-3a4c-4f7a-9a52-6d1f0f6f4a10'
 const USER = '7f2d9a54-1c3e-4b8d-8f0a-2a9d5e6b7c11'
@@ -62,7 +62,7 @@ test('Cloudinary n’est actif que si les trois variables sont posées', () => {
   assert.deepEqual(cloudinaryConfig({ CLOUDINARY_CLOUD_NAME: 'c', CLOUDINARY_API_KEY: 'k', CLOUDINARY_API_SECRET: 's' }), { cloudName: 'c', apiKey: 'k', apiSecret: 's' })
 })
 
-test('dossier des photos : AVATAR_DIR, sinon à côté de la base du hub', () => {
-  assert.match(avatarsRoot({ AVATAR_DIR: '/data/photos' }).replaceAll('\\', '/'), /\/data\/photos$/)
-  assert.match(avatarsRoot({ PGLITE_DATA_DIR: '/hub/db' }).replaceAll('\\', '/'), /\/hub\/avatars$/)
+test('dossier de stockage : STORAGE_DIR, sinon à côté de la base du hub', () => {
+  assert.match(resolveStorageRoot({ STORAGE_DIR: '/data/files' }).replaceAll('\\', '/'), /\/data\/files$/)
+  assert.match(resolveStorageRoot({ PGLITE_DATA_DIR: '/hub/db' }).replaceAll('\\', '/'), /\/hub\/storage$/)
 })

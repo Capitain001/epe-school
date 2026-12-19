@@ -66,3 +66,11 @@ export async function findApplicantForDecision(
     },
   })
 }
+
+/** Rattachement d'une pièce jointe (T2a) : l'objet existe-t-il dans l'école ? Non caché : sert à écrire. */
+export async function findApplicantForDocument(id: string, schoolId: string) {
+  return prisma.applicant.findFirst({
+    where: { id, schoolId },
+    select: { id: true },
+  })
+}
