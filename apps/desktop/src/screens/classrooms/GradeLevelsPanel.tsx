@@ -1,43 +1,65 @@
 import { useState, type FormEvent } from 'react'
-import { EmptyState, Field, FormError, Icon, buttonClass, inputClass, selectClass } from '@epe/ui'
+import { Badge, Field, FormError, Icon, SectionTitle, buttonClass, inputClass, linkButtonClass, secondaryButtonClass, selectClass } from '@epe/ui'
 import type { createApi } from '../../lib/api'
+import { countPlannedLevels, describeAddLevelsLabel, groupLevelsByCycle, planPresetAdditions } from '../../lib/classroomsLayout'
 import { CYCLE_PRESETS } from '../../lib/schoolStructure'
 import { dataOf, expectData, useActionRunner, useApiData, type DataOf } from '../../lib/useApiData'
 
 type Api = ReturnType<typeof createApi>
 type GradeLevel = DataOf<Api['getGradeLevelsAction']>[number]
 
-/** Niveaux de l'école (primaire, collège, lycée) : modèles en un clic, ajout libre, suppression. */
-export function GradeLevelsPanel({ api, levels, onChanged }: { api: Api; levels: GradeLevel[]; onChanged: () => void }) {
+type Props = {
+  api: Api
+  levels: GradeLevel[]
+  /** Déplié : cycles standard, niveau personnalisé et suppression. Replié : simple récapitulatif par cycle. */
+  expanded: boolean
+  onToggleExpanded: () => void
+  onChanged: () => void
+}
+
+/** Niveaux de l'école (primaire, collège, lycée) : récapitulatif par cycle, et en mode déplié ajout et suppression. */
+export function GradeLevelsPanel({ api, levels, expanded, onToggleExpanded, onChanged }: Props) {
   const cycles = useApiData(() => api.getCyclesAction(), [api, levels.length])
   const cycleRows = dataOf(cycles.result) ?? []
-  const writer = useActionRunner()
-  const [picked, setPicked] = useState<string[]>(['Primaire', 'Collège', 'Lycée'])
+  const presetWriter = useActionRunner()
+  const customWriter = useActionRunner()
+  const removeWriter = useActionRunner()
+  const [skippedCycleNames, setSkippedCycleNames] = useState<string[]>([])
   const [custom, setCustom] = useState({ cycleId: '', name: '' })
 
-  async function ensureCycle(name: string, order: number) {
-    const found = cycleRows.find((cycle) => cycle.name === name)
-    return found ?? expectData(await api.createCycleAction({ name, order }))
+  const pendingAdditions = planPresetAdditions(CYCLE_PRESETS, levels)
+  const pickedAdditions = pendingAdditions.filter((addition) => !skippedCycleNames.includes(addition.cycleName))
+  const groups = groupLevelsByCycle(levels)
+  const hasLevels = levels.length > 0
+
+  /** Relit les cycles à chaque appel : après un échec en cours de route, un cycle créé peut ne pas encore figurer dans la liste affichée. */
+  async function findOrCreateCycle(name: string, order: number) {
+    const current = dataOf(await api.getCyclesAction()) ?? []
+    return current.find((cycle) => cycle.name === name) ?? expectData(await api.createCycleAction({ name, order }))
   }
 
-  async function addPresets() {
-    await writer.run(async () => {
-      for (const [index, preset] of CYCLE_PRESETS.entries()) {
-        if (!picked.includes(preset.name)) continue
-        const cycle = await ensureCycle(preset.name, index)
-        const taken = new Set(levels.filter((l) => l.cycleId === cycle.id).map((l) => l.name))
-        for (const [order, name] of preset.levels.entries()) {
-          if (!taken.has(name)) expectData(await api.createGradeLevelAction({ cycleId: cycle.id, name, order }))
+  function togglePresetCycle(cycleName: string, checked: boolean) {
+    setSkippedCycleNames((skipped) => (checked ? skipped.filter((name) => name !== cycleName) : [...skipped, cycleName]))
+  }
+
+  async function addPickedPresets() {
+    await presetWriter.run(async () => {
+      for (const addition of pickedAdditions) {
+        const cycle = await findOrCreateCycle(addition.cycleName, addition.cycleOrder)
+        for (const level of addition.levels) {
+          expectData(await api.createGradeLevelAction({ cycleId: cycle.id, name: level.name, order: level.order }))
         }
       }
     }, 'Niveaux ajoutés')
+    // Relecture même après un échec : les niveaux déjà créés doivent apparaître, et « Réessayer » ne propose que le reste.
+    cycles.reload()
     onChanged()
   }
 
-  async function addCustom(event: FormEvent) {
+  async function addCustomLevel(event: FormEvent) {
     event.preventDefault()
-    const ok = await writer.run(async () => {
-      const cycleId = custom.cycleId || (await ensureCycle('Autres niveaux', 9)).id
+    const ok = await customWriter.run(async () => {
+      const cycleId = custom.cycleId || (await findOrCreateCycle('Autres niveaux', 9)).id
       expectData(await api.createGradeLevelAction({ cycleId, name: custom.name }))
     }, 'Niveau ajouté')
     if (ok) setCustom({ ...custom, name: '' })
@@ -45,65 +67,106 @@ export function GradeLevelsPanel({ api, levels, onChanged }: { api: Api; levels:
     onChanged()
   }
 
-  async function remove(gradeLevelId: string) {
-    if (await writer.run(async () => expectData(await api.deleteGradeLevelAction({ gradeLevelId })), 'Niveau supprimé')) onChanged()
+  async function removeLevel(gradeLevelId: string) {
+    if (await removeWriter.run(async () => expectData(await api.deleteGradeLevelAction({ gradeLevelId })), 'Niveau supprimé')) onChanged()
   }
 
-  const byCycle = new Map<string, GradeLevel[]>()
-  for (const level of levels) byCycle.set(level.cycle.name, [...(byCycle.get(level.cycle.name) ?? []), level])
-
   return (
-    <section className="space-y-3">
-      <h2 className="text-sm font-semibold">Niveaux</h2>
-      <FormError message={writer.error} />
-      <fieldset className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-        {CYCLE_PRESETS.map((preset) => (
-          <label key={preset.name} className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={picked.includes(preset.name)}
-              onChange={(e) => setPicked(e.target.checked ? [...picked, preset.name] : picked.filter((n) => n !== preset.name))}
-            />
-            {preset.name} <span className="text-xs text-[var(--muted)]">({preset.levels.join(', ')})</span>
-          </label>
-        ))}
-        <button className={buttonClass} disabled={writer.busy || picked.length === 0} onClick={addPresets} type="button">
-          Ajouter ces niveaux
-        </button>
-      </fieldset>
-      <form onSubmit={addCustom} className="flex flex-wrap items-end gap-4">
-        <Field label="Autre niveau">
-          <input className={inputClass} value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} required />
-        </Field>
-        <Field label="Cycle">
-          <select className={selectClass} value={custom.cycleId} onChange={(e) => setCustom({ ...custom, cycleId: e.target.value })}>
-            <option value="">Autres niveaux</option>
-            {cycleRows.map((cycle) => <option key={cycle.id} value={cycle.id}>{cycle.name}</option>)}
-          </select>
-        </Field>
-        <button className={buttonClass} disabled={writer.busy}>Ajouter</button>
-      </form>
-      {levels.length === 0 && <EmptyState icon="classes" title="Aucun niveau" hint="Cochez vos cycles ci-dessus puis ajoutez-les : les classes s’appuient dessus." />}
-      <div className="space-y-2 text-sm">
-        {[...byCycle.entries()].map(([cycle, list]) => (
-          <div key={cycle} className="flex flex-wrap items-center gap-2">
-            <span className="w-28 shrink-0 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">{cycle}</span>
-            {list.map((level) => (
-              <span key={level.id} className="inline-flex h-6 items-center gap-1 rounded-xs bg-[var(--surface-hover)] pl-2 pr-1">
-                {level.name}
+    <section className="space-y-4">
+      <SectionTitle
+        actions={hasLevels && (
+          <button type="button" className={`${linkButtonClass} inline-flex items-center gap-1`} aria-expanded={expanded} onClick={onToggleExpanded}>
+            {expanded ? 'Réduire' : 'Gérer les niveaux'}
+            <Icon name="chevronDown" size={13} className={expanded ? 'rotate-180' : ''} />
+          </button>
+        )}
+      >
+        <span className="flex items-center gap-2">Niveaux {hasLevels && <Badge>{levels.length}</Badge>}</span>
+      </SectionTitle>
+
+      {!hasLevels && <p className="text-sm text-[var(--muted)]">Choisissez les cycles de votre école : les classes s’appuient sur ces niveaux.</p>}
+
+      {hasLevels && (
+        <div className="space-y-2 text-sm">
+          {groups.map((group) => (
+            <div key={group.cycleName} className="flex flex-wrap items-center gap-2">
+              <span className="w-28 shrink-0 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">{group.cycleName}</span>
+              {group.levels.map((level) => (
+                <span key={level.id} className={`inline-flex h-6 items-center gap-1 rounded-xs bg-[var(--surface-hover)] ${expanded ? 'pl-2 pr-1' : 'px-2'}`}>
+                  {level.name}
+                  {expanded && (
+                    <button
+                      type="button"
+                      className="rounded-xs p-0.5 text-[var(--muted)] hover:text-[var(--danger)] disabled:opacity-50"
+                      disabled={removeWriter.busy}
+                      onClick={() => removeLevel(level.id)}
+                      aria-label={`Supprimer ${level.name}`}
+                    >
+                      <Icon name="x" size={12} />
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+          ))}
+          {expanded && <FormError message={removeWriter.error} />}
+        </div>
+      )}
+
+      {expanded && (
+        <div className="space-y-6 border-l-2 border-[var(--border)] pl-4">
+          <fieldset className="space-y-3">
+            <legend className="mb-2 text-sm text-[var(--muted)]">Cycles standard</legend>
+            {pendingAdditions.length === 0 ? (
+              <p className="text-sm text-[var(--muted)]">Tous les niveaux standard sont déjà ajoutés.</p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+                {pendingAdditions.map((addition) => (
+                  <label key={addition.cycleName} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={!skippedCycleNames.includes(addition.cycleName)}
+                      onChange={(event) => togglePresetCycle(addition.cycleName, event.target.checked)}
+                    />
+                    {addition.cycleName}
+                    <span className="text-xs text-[var(--muted)]">({addition.levels.map((level) => level.name).join(', ')})</span>
+                  </label>
+                ))}
                 <button
-                  className="rounded-xs p-0.5 text-[var(--muted)] hover:text-[var(--danger)] disabled:opacity-50"
-                  disabled={writer.busy}
-                  onClick={() => remove(level.id)}
-                  aria-label={`Supprimer ${level.name}`}
+                  type="button"
+                  className={buttonClass}
+                  disabled={presetWriter.busy || pickedAdditions.length === 0}
+                  onClick={addPickedPresets}
                 >
-                  <Icon name="x" size={12} />
+                  {describeAddLevelsLabel(countPlannedLevels(pickedAdditions))}
                 </button>
-              </span>
-            ))}
-          </div>
-        ))}
-      </div>
+              </div>
+            )}
+            <FormError message={presetWriter.error} />
+          </fieldset>
+
+          <form onSubmit={addCustomLevel} className="space-y-3">
+            <p className="text-sm text-[var(--muted)]">Niveau personnalisé</p>
+            <div className="flex flex-wrap items-end gap-4">
+              <div className="w-52">
+                <Field label="Nom">
+                  <input className={inputClass} value={custom.name} onChange={(event) => setCustom({ ...custom, name: event.target.value })} required />
+                </Field>
+              </div>
+              <div className="w-52">
+                <Field label="Cycle">
+                  <select className={selectClass} value={custom.cycleId} onChange={(event) => setCustom({ ...custom, cycleId: event.target.value })}>
+                    <option value="">Autres niveaux</option>
+                    {cycleRows.map((cycle) => <option key={cycle.id} value={cycle.id}>{cycle.name}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <button className={secondaryButtonClass} disabled={customWriter.busy}>Ajouter</button>
+            </div>
+            <FormError message={customWriter.error} />
+          </form>
+        </div>
+      )}
     </section>
   )
 }
