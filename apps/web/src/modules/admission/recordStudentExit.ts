@@ -22,7 +22,7 @@ export async function recordStudentExit(
 ) {
   const existing = await findStudentRecord(prisma, input.studentId, schoolId)
   if (!existing) {
-    throw new AppError({ message: 'Élève introuvable dans cette école', code: ERROR_CODES.NOT_FOUND })
+    throw new AppError({ message: 'Élève introuvable dans cette école', code: ERROR_CODES.NOT_FOUND, reason: 'STUDENT_NOT_FOUND' })
   }
 
   const studentStatus = exitReasonToStudentStatus(input.reason)

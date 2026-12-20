@@ -4,16 +4,24 @@ import { prisma } from '@/lib/prisma'
 import { AppError } from '@/utils/server/error'
 import { tryConstraint } from '@/utils/server/prisma'
 import { CURRENT_ENROLLMENT } from '../scope'
-import { checkChange, checkCreate, ENROLLMENT_REFUSAL_MESSAGE, type EnrollmentRefusal } from '../policy'
+import { checkChange, checkCreate, ENROLLMENT_REFUSAL_CODE, ENROLLMENT_REFUSAL_MESSAGE, type EnrollmentRefusal } from '../policy'
 import type { CreateEnrollmentOutput } from '../validation'
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
 
 const enrollmentSelect = { id: true, studentId: true, classroomId: true, status: true, enrolledAt: true } as const
 
-const notFound = (what: string) => new AppError({ message: `${what} introuvable dans cette école.`, code: ERROR_CODES.NOT_FOUND })
-const refused = (reason: EnrollmentRefusal) =>
-  new AppError({ message: ENROLLMENT_REFUSAL_MESSAGE[reason], code: ERROR_CODES.CONFLICT })
+const NOT_FOUND_REASON = { Élève: 'STUDENT_NOT_FOUND', Classe: 'CLASSROOM_NOT_FOUND', 'Inscription en cours': 'ENROLLMENT_NOT_FOUND' } as const
+const notFound = (what: keyof typeof NOT_FOUND_REASON) =>
+  new AppError({ message: `${what} introuvable dans cette école.`, code: ERROR_CODES.NOT_FOUND, reason: NOT_FOUND_REASON[what] })
+const refused = (reason: EnrollmentRefusal, maxStudents?: number | null) =>
+  new AppError({
+    message: ENROLLMENT_REFUSAL_MESSAGE[reason],
+    code: ERROR_CODES.CONFLICT,
+    reason: ENROLLMENT_REFUSAL_CODE[reason],
+    // L'effectif max aide à écrire « la classe accepte N élèves » ; absent, la phrase reste correcte sans le chiffre.
+    ...(reason === 'CLASSROOM_FULL' && maxStudents != null ? { params: { maxStudents } } : {}),
+  })
 
 // Gardes applicatives : verrou de ligne pour que deux admissions simultanées se suivent
 // (une seule inscription ACTIVE par élève et par année, effectif max respecté).
@@ -53,7 +61,7 @@ export async function createEnrollment(data: CreateEnrollmentOutput & { schoolId
         hasActiveInYear,
         target: { maxStudents: classroom.maxStudents, activeCount: classroom.activeCount },
       })
-      if (!verdict.ok) throw refused(verdict.reason)
+      if (!verdict.ok) throw refused(verdict.reason, classroom.maxStudents)
 
       // Ids parents en scalaires + schoolId (FK composites) — jamais de connect.
       return tx.enrollment.create({ data, select: enrollmentSelect })
@@ -81,7 +89,7 @@ export async function changeEnrollmentClass(enrollmentId: string, schoolId: stri
         current: { classroomId: current.classroomId, academicYearId: current.classroom.academicYearId },
         target: { classroomId, academicYearId: target.academicYearId, maxStudents: target.maxStudents, activeCount: target.activeCount },
       })
-      if (!verdict.ok) throw refused(verdict.reason)
+      if (!verdict.ok) throw refused(verdict.reason, target.maxStudents)
 
       const now = new Date()
       await tx.enrollment.update({
@@ -137,7 +145,7 @@ export async function createEnrollmentInTx(
     hasActiveInYear: false,
     target: { maxStudents: classroom.maxStudents, activeCount: classroom.activeCount },
   })
-  if (!verdict.ok) throw refused(verdict.reason)
+  if (!verdict.ok) throw refused(verdict.reason, classroom.maxStudents)
 
   const enrollment = await tryConstraint(tx.enrollment.create({ data, select: enrollmentSelect }))
   return { enrollment, academicYearId: classroom.academicYearId }

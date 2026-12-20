@@ -3,11 +3,12 @@ import { Link } from '@tanstack/react-router'
 import { Badge, Banner, EmptyState, Icon, SearchInput, SectionTitle, buttonClass, linkButtonClass, secondaryButtonClass } from '@epe/ui'
 import type { createApi } from '../../lib/api'
 import { resolveStructureLayout, shouldShowClassroomSearch } from '../../lib/classroomsLayout'
-import type { DataOf } from '../../lib/useApiData'
+import { dataOf, useApiData, type DataOf } from '../../lib/useApiData'
 import { PATHS } from '../../lib/views'
 import { ClassroomForm } from './ClassroomForm'
 import { ClassroomsTable } from './ClassroomsTable'
 import { GradeLevelsPanel } from './GradeLevelsPanel'
+import { SeriesPanel } from './SeriesPanel'
 
 type Api = ReturnType<typeof createApi>
 type AcademicYear = DataOf<Api['getAcademicYearsAction']>[number]
@@ -32,6 +33,8 @@ type Props = {
  * Tant qu'il n'y a aucun niveau, ceux-ci passent en premier ; les formulaires ne sont dépliés que lorsqu'ils sont la prochaine étape.
  */
 export function ClassroomsStructureTab({ api, academicYear, levels, classrooms, teachers, onLevelsChanged, onClassroomsChanged, onOpenClassroom }: Props) {
+  const series = useApiData(() => api.getSeriesListAction(), [api])
+  const seriesRows = dataOf(series.result) ?? []
   const layout = resolveStructureLayout({ hasCurrentYear: academicYear !== null, levelCount: levels.length, classroomCount: classrooms.length })
   // null = suivre la disposition proposée ; true/false = choix de la personne.
   const [levelsChoice, setLevelsChoice] = useState<boolean | null>(null)
@@ -76,7 +79,7 @@ export function ClassroomsStructureTab({ api, academicYear, levels, classrooms, 
 
         {canCreateClassrooms && academicYear && classFormExpanded && (
           <div className="border-l-2 border-[var(--accent)] pl-4">
-            <ClassroomForm api={api} academicYearId={academicYear.id} levels={levels} classrooms={classrooms} onChanged={onClassroomsChanged} onCreated={closeClassForm} />
+            <ClassroomForm api={api} academicYearId={academicYear.id} levels={levels} series={seriesRows} classrooms={classrooms} onChanged={onClassroomsChanged} onCreated={closeClassForm} />
           </div>
         )}
 
@@ -99,6 +102,11 @@ export function ClassroomsStructureTab({ api, academicYear, levels, classrooms, 
     <div className="space-y-8">
       {sections[first]}
       <div className="border-t border-[var(--border)] pt-8">{sections[second]}</div>
+      {levels.length > 0 && (
+        <div className="border-t border-[var(--border)] pt-8">
+          <SeriesPanel api={api} series={seriesRows} onChanged={series.reload} />
+        </div>
+      )}
     </div>
   )
 }

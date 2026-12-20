@@ -2,7 +2,7 @@
 
 import * as v from 'valibot'
 import { authAccess } from '@/services/auth'
-import { buildError } from '@/utils/server/error'
+import { buildError, validationError } from '@/utils/server/error'
 import { getImportBatch, getImportBatches } from '../database'
 import { importBatchIdSchema } from '../validation'
 
@@ -22,7 +22,7 @@ export async function getImportBatchAction(batchId: string) {
   if (!auth.data) return { error: auth.error }
 
   const parsed = v.safeParse(importBatchIdSchema, batchId)
-  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Identifiant invalide' }
+  if (!parsed.success) return validationError(parsed.issues[0]?.message, 'Identifiant invalide')
 
   try {
     return { data: await getImportBatch(parsed.output, auth.data.schoolId) }

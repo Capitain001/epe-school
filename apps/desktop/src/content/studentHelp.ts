@@ -1,0 +1,35 @@
+// Contenu des aides de l'espace élèves (popover, panneau, dialogue plein écran).
+// Seul endroit où ces textes sont écrits : les composants de @epe/ui les lisent par clé via `getHelpEntry`.
+import type { HelpCatalog } from '@epe/ui'
+
+export const STUDENT_HELP = {
+  'student.status': {
+    title: 'Statut de l’élève',
+    short: 'Le statut dit où en est l’élève dans l’école. Seul un élève actif peut être inscrit dans une classe.',
+    paragraphs: [
+      'Le statut décrit la situation de l’élève dans l’école. Il est modifié par les mouvements : sortie, transfert, réadmission.',
+      'Seul un élève actif peut être inscrit dans une classe. Les autres dossiers restent consultables avec leur historique.',
+    ],
+    items: [
+      'Actif : l’élève fait partie de l’école et peut être inscrit.',
+      'Transféré : l’élève a quitté l’école pour un autre établissement.',
+      'Ancien élève : l’élève a terminé sa scolarité dans l’école.',
+      'Inactif : le dossier est conservé, sans suivi en cours.',
+    ],
+  },
+  'student.birthPlace': {
+    title: 'Lieu de naissance',
+    short: 'Commune ou ville de naissance, comme sur l’acte de naissance (120 caractères au plus).',
+    paragraphs: [
+      'Recopiez le lieu tel qu’il figure sur l’acte de naissance. Il est repris dans les documents et dans l’export des candidats aux examens.',
+      'Le champ accepte jusqu’à 120 caractères, à la saisie comme à l’import d’un fichier.',
+    ],
+  },
+  'enrollment.repeater': {
+    title: 'Redoublant',
+    short: 'L’élève refait le même niveau que l’année précédente.',
+    paragraphs: [
+      'Cochez « redoublant » quand l’élève est inscrit une seconde fois dans le même niveau. L’information suit l’inscription : elle ne change pas le dossier de l’élève.',
+    ],
+  },
+} as const satisfies HelpCatalog

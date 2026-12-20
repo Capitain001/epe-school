@@ -3,7 +3,7 @@
 import * as v from 'valibot'
 import { authAccess } from '@/services/auth'
 import { logAuditAsync } from '@/services/audit-log/server'
-import { buildError } from '@/utils/server/error'
+import { buildError, validationError } from '@/utils/server/error'
 import { editStudent, registerStudent } from '@/modules/student/manageStudent'
 import { removeStudent } from '../database'
 import {
@@ -20,7 +20,7 @@ export async function createStudentAction(input: CreateStudentInput) {
   if (!auth.data) return { error: auth.error }
 
   const parsed = v.safeParse(createStudentSchema, input)
-  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+  if (!parsed.success) return validationError(parsed.issues[0]?.message, 'Données invalides')
 
   try {
     return { data: await registerStudent(auth.data.schoolId, parsed.output) }
@@ -34,7 +34,7 @@ export async function updateStudentAction(input: UpdateStudentInput) {
   if (!auth.data) return { error: auth.error }
 
   const parsed = v.safeParse(updateStudentSchema, input)
-  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+  if (!parsed.success) return validationError(parsed.issues[0]?.message, 'Données invalides')
 
   try {
     return { data: await editStudent(parsed.output.studentId, auth.data.schoolId, parsed.output.data) }
@@ -48,7 +48,7 @@ export async function removeStudentAction(input: RemoveStudentInput) {
   if (!auth.data) return { error: auth.error }
 
   const parsed = v.safeParse(removeStudentSchema, input)
-  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+  if (!parsed.success) return validationError(parsed.issues[0]?.message, 'Données invalides')
 
   try {
     const data = await removeStudent(parsed.output.studentId, auth.data.schoolId)

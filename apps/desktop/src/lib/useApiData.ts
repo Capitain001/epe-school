@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { NetworkError } from '@epe/rpc'
 import { hasData } from '@epe/types'
 import { toast } from '@epe/ui'
+import { describeStudentOperationError, formatStudentOperationError, type OperationFailure } from './describeStudentOperationError'
 
 /** Données `{ data }` d'un retour d'action (hors branche `{ error }`). */
 export type DataOf<F extends (...args: never[]) => Promise<unknown>> = Extract<Awaited<ReturnType<F>>, { data: unknown }>['data']
@@ -44,10 +45,14 @@ export function dataOf<R>(result: R | null): Extract<R, { data: unknown }>['data
 /** Le serveur a refusé une écriture : le message est destiné à l'utilisateur. */
 export class ActionRefused extends Error {}
 
-/** Données d'un retour d'action ; lève `ActionRefused` (message du serveur) si l'action a été refusée. */
+/**
+ * Données d'un retour d'action ; lève `ActionRefused` si l'action a été refusée.
+ * Le message vient du code stable (catalogue des erreurs) ; sans code connu, c'est le texte du serveur.
+ */
 export function expectData<R>(result: R): Extract<R, { data: unknown }>['data'] {
   if (hasData(result as { data?: unknown })) return (result as { data: never }).data
-  throw new ActionRefused((result as { error?: string }).error ?? 'Une erreur est survenue.')
+  const failure = (result && typeof result === 'object' ? result : {}) as OperationFailure
+  throw new ActionRefused(formatStudentOperationError(describeStudentOperationError(failure)))
 }
 
 /**

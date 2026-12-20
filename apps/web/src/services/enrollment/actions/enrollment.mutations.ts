@@ -3,7 +3,7 @@
 import * as v from 'valibot'
 import { authAccess } from '@/services/auth'
 import { logAuditAsync } from '@/services/audit-log/server'
-import { buildError } from '@/utils/server/error'
+import { buildError, validationError } from '@/utils/server/error'
 import {
   promoteClassroom,
   promoteClassroomSchema,
@@ -24,7 +24,7 @@ export async function createEnrollmentAction(input: CreateEnrollmentInput) {
   if (!auth.data) return { error: auth.error }
 
   const parsed = v.safeParse(createEnrollmentSchema, input)
-  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+  if (!parsed.success) return validationError(parsed.issues[0]?.message, 'Données invalides')
 
   try {
     return { data: await createEnrollment({ ...parsed.output, schoolId: auth.data.schoolId }) }
@@ -38,7 +38,7 @@ export async function changeEnrollmentClassAction(input: ChangeEnrollmentClassIn
   if (!auth.data) return { error: auth.error }
 
   const parsed = v.safeParse(changeEnrollmentClassSchema, input)
-  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+  if (!parsed.success) return validationError(parsed.issues[0]?.message, 'Données invalides')
 
   try {
     const data = await changeEnrollmentClass(parsed.output.enrollmentId, auth.data.schoolId, parsed.output.data.classroomId)
@@ -60,7 +60,7 @@ export async function withdrawEnrollmentAction(input: WithdrawEnrollmentInput) {
   if (!auth.data) return { error: auth.error }
 
   const parsed = v.safeParse(withdrawEnrollmentSchema, input)
-  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+  if (!parsed.success) return validationError(parsed.issues[0]?.message, 'Données invalides')
 
   try {
     const data = await withdrawEnrollment(parsed.output.enrollmentId, auth.data.schoolId)
@@ -82,7 +82,7 @@ export async function promoteClassroomAction(input: PromoteClassroomInput) {
   if (!auth.data) return { error: auth.error }
 
   const parsed = v.safeParse(promoteClassroomSchema, input)
-  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Paramètres de réinscription invalides' }
+  if (!parsed.success) return validationError(parsed.issues[0]?.message, 'Paramètres de réinscription invalides')
 
   try {
     const data = await promoteClassroom(auth.data.schoolId, parsed.output)

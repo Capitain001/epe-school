@@ -2,15 +2,17 @@ import { expect, test } from 'bun:test'
 import {
   countPlannedLevels,
   describeAddLevelsLabel,
+  describeAddSeriesLabel,
   describeClassroomCapacity,
   describeCreateClassesLabel,
   groupLevelsByCycle,
   planClassCreation,
   planPresetAdditions,
+  planSeriesAdditions,
   resolveStructureLayout,
   shouldShowClassroomSearch,
 } from './classroomsLayout'
-import { CYCLE_PRESETS } from './schoolStructure'
+import { CYCLE_PRESETS, SERIES_PRESETS } from './schoolStructure'
 
 test('école neuve : année manquante bloque, niveaux d’abord et dépliés', () => {
   const layout = resolveStructureLayout({ hasCurrentYear: false, levelCount: 0, classroomCount: 0 })
@@ -112,4 +114,25 @@ test('effectif : sans maximum pas de jauge ; plein à 100 % ; jauge plafonnée',
   expect(describeClassroomCapacity(10, 40)).toMatchObject({ isFull: false, barWidth: '25%' })
   expect(describeClassroomCapacity(40, 40)).toMatchObject({ isFull: true, barWidth: '100%' })
   expect(describeClassroomCapacity(45, 40).barWidth).toBe('100%')
+})
+
+test('séries de départ : A4, C et D proposées sur une école neuve', () => {
+  expect(SERIES_PRESETS.map((series) => series.name)).toEqual(['A4', 'C', 'D'])
+  expect(planSeriesAdditions(SERIES_PRESETS, []).map((series) => series.name)).toEqual(['A4', 'C', 'D'])
+})
+
+test('séries de départ : celles déjà créées (casse et espaces ignorés) ne sont pas reproposées', () => {
+  expect(planSeriesAdditions(SERIES_PRESETS, [{ name: 'c' }, { name: ' A4 ' }]).map((series) => series.name)).toEqual(['D'])
+  expect(planSeriesAdditions(SERIES_PRESETS, [{ name: 'A4' }, { name: 'C' }, { name: 'D' }])).toEqual([])
+})
+
+test('séries propres à l’école : une série ajoutée ne change pas la proposition de départ', () => {
+  const school = [{ name: 'F3' }, { name: 'G2' }]
+  expect(planSeriesAdditions(SERIES_PRESETS, school)).toHaveLength(3)
+})
+
+test('libellé du bouton d’ajout de séries', () => {
+  expect(describeAddSeriesLabel(0)).toBe('Ajouter des séries')
+  expect(describeAddSeriesLabel(1)).toBe('Ajouter 1 série')
+  expect(describeAddSeriesLabel(3)).toBe('Ajouter 3 séries')
 })

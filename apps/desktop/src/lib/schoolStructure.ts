@@ -6,6 +6,13 @@ export const CYCLE_PRESETS = [
   { name: 'Lycée', levels: ['2nde', '1ère', 'Tle'] },
 ] as const
 
+/** Séries du lycée proposées au départ ; l'école les modifie, en retire ou en ajoute (une série appartient à l'école, pas à un niveau). */
+export const SERIES_PRESETS = [
+  { name: 'A4', description: 'Lettres et langues' },
+  { name: 'C', description: 'Mathématiques et sciences physiques' },
+  { name: 'D', description: 'Mathématiques et sciences de la vie et de la Terre' },
+] as const
+
 export const SUBJECT_PRESETS = [
   'Français', 'Mathématiques', 'Anglais', 'Histoire-Géographie', 'Sciences de la vie et de la Terre',
   'Physique-Chimie', 'Éducation civique et morale', 'Éducation physique et sportive', 'Arts plastiques', 'Informatique',

@@ -1,4 +1,5 @@
 // Règles pures de validation / normalisation des lignes d'import (dry-run, testables sans DB).
+import { BIRTH_PLACE_MAX_LENGTH } from '../../services/student/policy.ts'
 
 export type PeopleImportKind = 'STUDENTS' | 'TEACHERS' | 'GUARDIANS'
 export type SupportedImportKind = PeopleImportKind | 'GRADES'
@@ -105,8 +106,8 @@ export function validateImportRows(kind: PeopleImportKind, rawRows: readonly Rec
       if (dob.error) errors.push({ field: 'dateOfBirth', message: dob.error })
 
       const birthPlace = cleanText(row.birthPlace) || null
-      if (birthPlace && birthPlace.length > 120) {
-        errors.push({ field: 'birthPlace', message: 'Lieu de naissance trop long (120 max)' })
+      if (birthPlace && birthPlace.length > BIRTH_PLACE_MAX_LENGTH) {
+        errors.push({ field: 'birthPlace', message: `Lieu de naissance trop long (${BIRTH_PLACE_MAX_LENGTH} max)` })
       }
 
       const normalized: NormalizedStudentRow = {

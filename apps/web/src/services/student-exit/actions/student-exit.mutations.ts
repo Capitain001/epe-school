@@ -3,7 +3,7 @@
 import * as v from 'valibot'
 import { authAccess } from '@/services/auth'
 import { logAuditAsync } from '@/services/audit-log/server'
-import { buildError } from '@/utils/server/error'
+import { buildError, validationError } from '@/utils/server/error'
 import { recordStudentExit } from '@/modules/admission/recordStudentExit'
 import { createStudentExitSchema, type CreateStudentExitInput } from '../validation'
 
@@ -12,7 +12,7 @@ export async function createStudentExitAction(input: CreateStudentExitInput) {
   if (!auth.data) return { error: auth.error }
 
   const parsed = v.safeParse(createStudentExitSchema, input)
-  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+  if (!parsed.success) return validationError(parsed.issues[0]?.message, 'Données invalides')
 
   try {
     const data = await recordStudentExit(auth.data.schoolId, auth.data.user.id, parsed.output)

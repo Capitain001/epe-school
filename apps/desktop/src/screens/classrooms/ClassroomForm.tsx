@@ -3,18 +3,21 @@ import { buttonClass, Field, FormError, inputClass, selectClass } from '@epe/ui'
 import type { createApi } from '../../lib/api'
 import { describeCreateClassesLabel, groupLevelsByCycle, planClassCreation } from '../../lib/classroomsLayout'
 import { expectData, useActionRunner, type DataOf } from '../../lib/useApiData'
+import type { SeriesRow } from './SeriesPanel'
 
 type Api = ReturnType<typeof createApi>
 type GradeLevel = DataOf<Api['getGradeLevelsAction']>[number]
 type Classroom = DataOf<Api['getClassroomsAction']>[number]
 type NamingStyle = 'LETTERS' | 'NUMBERS'
 
-const EMPTY_FORM = { gradeLevelId: '', count: '1', style: 'LETTERS' as NamingStyle, maxStudents: '' }
+const EMPTY_FORM = { gradeLevelId: '', seriesId: '', count: '1', style: 'LETTERS' as NamingStyle, maxStudents: '' }
 
 type Props = {
   api: Api
   academicYearId: string
   levels: GradeLevel[]
+  /** Séries de l'école : choix facultatif, jamais imposé. */
+  series: SeriesRow[]
   classrooms: Classroom[]
   onChanged: () => void
   /** Appelé après une création réussie (l'écran peut alors replier le formulaire). */
@@ -22,7 +25,7 @@ type Props = {
 }
 
 /** Création de classes en lot : un niveau, un nombre de divisions (6e A, 6e B…), effectif maximum commun. */
-export function ClassroomForm({ api, academicYearId, levels, classrooms, onChanged, onCreated }: Props) {
+export function ClassroomForm({ api, academicYearId, levels, series, classrooms, onChanged, onCreated }: Props) {
   const writer = useActionRunner()
   const [form, setForm] = useState(EMPTY_FORM)
   const level = levels.find((l) => l.id === form.gradeLevelId)
@@ -40,7 +43,7 @@ export function ClassroomForm({ api, academicYearId, levels, classrooms, onChang
     const maxStudents = form.maxStudents ? Number(form.maxStudents) : null
     const ok = await writer.run(async () => {
       for (const name of plan.names) {
-        expectData(await api.createClassroomAction({ academicYearId, gradeLevelId: level.id, name, maxStudents }))
+        expectData(await api.createClassroomAction({ academicYearId, gradeLevelId: level.id, seriesId: form.seriesId || null, name, maxStudents }))
       }
     }, plan.names.length > 1 ? `${plan.names.length} classes créées` : 'Classe créée')
     onChanged()
@@ -65,6 +68,16 @@ export function ClassroomForm({ api, academicYearId, levels, classrooms, onChang
             </select>
           </Field>
         </div>
+        {series.length > 0 && (
+          <div className="w-36">
+            <Field label="Série">
+              <select className={selectClass} value={form.seriesId} onChange={(e) => setForm({ ...form, seriesId: e.target.value })}>
+                <option value="">Aucune</option>
+                {series.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </Field>
+          </div>
+        )}
         <div className="w-28">
           <Field label="Nombre">
             <input className={inputClass} type="number" min={1} max={26} value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} required />

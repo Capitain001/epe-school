@@ -127,18 +127,20 @@ export async function applyImportBatch(
 ) {
   const batch = await findImportBatchForAction(prisma, batchId, schoolId)
   if (!batch) {
-    throw new AppError({ message: 'Lot d’import introuvable dans cette école', code: ERROR_CODES.NOT_FOUND })
+    throw new AppError({ message: 'Lot d’import introuvable dans cette école', code: ERROR_CODES.NOT_FOUND, reason: 'IMPORT_BATCH_NOT_FOUND' })
   }
   if (batch.status !== 'PREVIEW') {
-    throw new AppError({ message: 'Ce lot d’import a déjà été traité ou annulé', code: ERROR_CODES.CONFLICT })
+    throw new AppError({ message: 'Ce lot d’import a déjà été traité ou annulé', code: ERROR_CODES.CONFLICT, reason: 'IMPORT_BATCH_ALREADY_PROCESSED' })
   }
   if (batch.validRows === 0) {
-    throw new AppError({ message: 'Aucune ligne valide à importer dans ce lot', code: ERROR_CODES.BAD_REQUEST })
+    throw new AppError({ message: 'Aucune ligne valide à importer dans ce lot', code: ERROR_CODES.BAD_REQUEST, reason: 'IMPORT_NO_VALID_ROWS' })
   }
   if (batch.kind === 'GRADES' && batch.errorRows > 0 && !options.skipErrorRows) {
     throw new AppError({
       message: `${batch.errorRows} ligne(s) en erreur bloquent l’import. Corrigez le fichier ou activez « Ignorer les lignes en erreur ».`,
       code: ERROR_CODES.BAD_REQUEST,
+      reason: 'IMPORT_ERROR_ROWS_BLOCK',
+      params: { count: batch.errorRows },
     })
   }
 
@@ -150,7 +152,7 @@ export async function applyImportBatch(
   const appliedCount = await prisma.$transaction(async (tx) => {
     const fresh = await findImportBatchForAction(tx, batchId, schoolId)
     if (!fresh || fresh.status !== 'PREVIEW') {
-      throw new AppError({ message: 'Ce lot d’import a déjà été traité ou annulé', code: ERROR_CODES.CONFLICT })
+      throw new AppError({ message: 'Ce lot d’import a déjà été traité ou annulé', code: ERROR_CODES.CONFLICT, reason: 'IMPORT_BATCH_ALREADY_PROCESSED' })
     }
 
     const validRows = await getValidImportRowsInTx(tx, schoolId, batchId)
@@ -241,10 +243,10 @@ export async function applyImportBatch(
 export async function cancelImportBatch(schoolId: string, batchId: string) {
   const batch = await findImportBatchForAction(prisma, batchId, schoolId)
   if (!batch) {
-    throw new AppError({ message: 'Lot d’import introuvable dans cette école', code: ERROR_CODES.NOT_FOUND })
+    throw new AppError({ message: 'Lot d’import introuvable dans cette école', code: ERROR_CODES.NOT_FOUND, reason: 'IMPORT_BATCH_NOT_FOUND' })
   }
   if (batch.status !== 'PREVIEW') {
-    throw new AppError({ message: 'Seul un lot en prévisualisation peut être annulé', code: ERROR_CODES.CONFLICT })
+    throw new AppError({ message: 'Seul un lot en prévisualisation peut être annulé', code: ERROR_CODES.CONFLICT, reason: 'IMPORT_BATCH_NOT_PREVIEW' })
   }
 
   const canceled = await prisma.$transaction((tx) => markImportBatchCanceledInTx(tx, batchId, schoolId))

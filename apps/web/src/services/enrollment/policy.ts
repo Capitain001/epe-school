@@ -1,6 +1,8 @@
 // Règles pures du domaine inscription (testables sans base de données).
 // « Courante » = sans date de sortie (`leftAt`) — voir ./scope.ts.
 
+import type { StudentOperationErrorCode } from '@epe/types'
+
 export type EnrollmentRefusal =
   | 'STUDENT_INACTIVE'
   | 'ALREADY_ENROLLED_IN_YEAR'
@@ -14,6 +16,15 @@ export const ENROLLMENT_REFUSAL_MESSAGE: Record<EnrollmentRefusal, string> = {
   SAME_CLASSROOM: 'Cet élève est déjà dans cette classe.',
   YEAR_MISMATCH: 'Le changement de classe se fait dans la même année scolaire.',
   CLASSROOM_FULL: 'Cette classe a atteint son effectif maximum.',
+}
+
+/** Code stable envoyé au client pour chaque refus (le bureau en tire sa phrase). */
+export const ENROLLMENT_REFUSAL_CODE: Record<EnrollmentRefusal, StudentOperationErrorCode> = {
+  STUDENT_INACTIVE: 'ENROLLMENT_STUDENT_INACTIVE',
+  ALREADY_ENROLLED_IN_YEAR: 'ENROLLMENT_ALREADY_ENROLLED_IN_YEAR',
+  SAME_CLASSROOM: 'ENROLLMENT_SAME_CLASSROOM',
+  YEAR_MISMATCH: 'ENROLLMENT_YEAR_MISMATCH',
+  CLASSROOM_FULL: 'ENROLLMENT_CLASSROOM_FULL',
 }
 
 type Target = { maxStudents: number | null; activeCount: number }

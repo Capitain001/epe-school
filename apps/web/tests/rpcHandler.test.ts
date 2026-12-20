@@ -94,3 +94,13 @@ test('CORS auth/sync : preflight et expose-headers pour origine dev configurée'
     else process.env.RPC_ALLOWED_ORIGINS = previous
   }
 })
+
+test('les refus du transport portent un code stable ; l’exception ne fuit que le code SERVER', async () => {
+  const auth = { authorization: 'Bearer ok' }
+  assert.equal(((await (await handleRpc(post(), 'nope', options())).json()) as { code: string }).code, 'NOT_FOUND')
+  assert.equal(((await (await handleRpc(post('{}'), 'echoAction', options())).json()) as { code: string }).code, 'UNAUTHORIZED')
+  assert.equal(((await (await handleRpc(post('{', auth), 'echoAction', options())).json()) as { code: string }).code, 'BAD_REQUEST')
+  const boom = (await (await handleRpc(post(undefined, auth), 'boomAction', options())).json()) as { code: string; error: string }
+  assert.equal(boom.code, 'SERVER')
+  assert.equal(boom.error.includes('secret'), false)
+})

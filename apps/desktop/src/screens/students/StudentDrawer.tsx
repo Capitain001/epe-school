@@ -187,7 +187,7 @@ export function StudentDrawer({
             </Field>
             <Field label="Date de naissance"><input className={inputClass} type="date" value={form.dateOfBirth} onChange={(e) => set('dateOfBirth')(e.target.value)} /></Field>
           </div>
-          <Field label="Lieu de naissance"><input className={inputClass} value={form.birthPlace} onChange={(e) => set('birthPlace')(e.target.value)} /></Field>
+          <Field label="Lieu de naissance"><input className={inputClass} value={form.birthPlace} maxLength={120} onChange={(e) => set('birthPlace')(e.target.value)} /></Field>
           {student && (
             <Field label="Statut">
               <select className={selectClass} value={form.status} onChange={(e) => set('status')(e.target.value)}>

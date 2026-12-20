@@ -2,6 +2,9 @@
 
 const MATRICULE_SEQUENCE_LENGTH = 4
 
+/** Longueur max du lieu de naissance : la même en saisie directe et à l'import, pour ne jamais tronquer une donnée importée. */
+export const BIRTH_PLACE_MAX_LENGTH = 120
+
 /** Préfixe de matricule d'une année d'admission : « 2026 » → matricules « 20260001 »… */
 export function matriculePrefix(year: number) {
   return String(year)

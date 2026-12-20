@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import { Sex, StudentStatus } from '@/generated/prisma/browser'
 import { validateWithId } from '@/utils/server/validation'
+import { BIRTH_PLACE_MAX_LENGTH } from './policy'
 import type { CreateStudentData, UpdateStudentData } from './types'
 
 const name = v.pipe(v.string(), v.trim(), v.minLength(1, 'Requis'), v.maxLength(100))
@@ -12,7 +13,7 @@ export const createStudentSchema = v.object({
   dateOfBirth: v.optional(
     v.nullable(v.pipe(v.string(), v.isoDate('Date invalide'), v.transform((d) => new Date(`${d}T00:00:00.000Z`)))),
   ),
-  birthPlace: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(100)))),
+  birthPlace: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(BIRTH_PLACE_MAX_LENGTH, `Lieu de naissance trop long (${BIRTH_PLACE_MAX_LENGTH} max)`)))),
 } satisfies Record<keyof CreateStudentData, unknown>)
 
 export type CreateStudentInput = v.InferInput<typeof createStudentSchema>

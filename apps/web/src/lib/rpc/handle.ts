@@ -54,10 +54,10 @@ export async function handleRpc(request: Request, action: string, options: RpcOp
   const cors = corsHeaders(request, options.allowedOrigins)
 
   // hasOwn : « constructor », « toString »… ne doivent jamais être routables.
-  if (!Object.hasOwn(options.registry, action)) return json({ error: 'Action inconnue' }, 404, cors)
+  if (!Object.hasOwn(options.registry, action)) return json({ error: 'Action inconnue', code: 'NOT_FOUND' }, 404, cors)
 
   if (!options.publicActions.has(action) && !(await options.authenticate(request))) {
-    return json({ error: 'Non authentifié' }, 401, cors)
+    return json({ error: 'Non authentifié', code: 'UNAUTHORIZED' }, 401, cors)
   }
 
   let input: unknown
@@ -66,7 +66,7 @@ export async function handleRpc(request: Request, action: string, options: RpcOp
     try {
       input = JSON.parse(text)
     } catch {
-      return json({ error: 'JSON invalide' }, 400, cors)
+      return json({ error: 'JSON invalide', code: 'BAD_REQUEST' }, 400, cors)
     }
   }
 
@@ -76,6 +76,6 @@ export async function handleRpc(request: Request, action: string, options: RpcOp
     return json(result ?? null, failed ? 400 : 200, cors)
   } catch (error) {
     console.error('rpc', action, error)
-    return json({ error: SERVER_ERROR }, 500, cors)
+    return json({ error: SERVER_ERROR, code: 'SERVER' }, 500, cors)
   }
 }

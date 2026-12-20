@@ -64,6 +64,19 @@ export function planPresetAdditions(presets: readonly CyclePreset[], existingLev
     .filter((addition) => addition.levels.length > 0)
 }
 
+export type SeriesPreset = { readonly name: string; readonly description: string }
+
+/** Séries du modèle qui manquent encore (le nom d'une série est unique dans l'école ; casse et espaces ignorés). */
+export function planSeriesAdditions(presets: readonly SeriesPreset[], existingSeries: { name: string }[]): SeriesPreset[] {
+  const taken = new Set(existingSeries.map((series) => series.name.trim().toLowerCase()))
+  return presets.filter((preset) => !taken.has(preset.name.trim().toLowerCase()))
+}
+
+export function describeAddSeriesLabel(count: number) {
+  if (count <= 0) return 'Ajouter des séries'
+  return count === 1 ? 'Ajouter 1 série' : `Ajouter ${count} séries`
+}
+
 export const countPlannedLevels = (additions: PresetAddition[]) => additions.reduce((total, addition) => total + addition.levels.length, 0)
 
 export function describeAddLevelsLabel(levelCount: number) {

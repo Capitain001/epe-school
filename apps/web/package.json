@@ -28,6 +28,7 @@
     "test:personnel-functions": "node --experimental-strip-types --test tests/personnelFunctions.test.ts",
     "test:structure-rules": "node --experimental-strip-types --test tests/structureRules.test.ts",
     "test:academic-year": "node --experimental-strip-types --test tests/academicYear.test.ts",
+    "test:student-error-codes": "node --experimental-strip-types --test tests/studentErrorCodes.test.ts",
     "test:enrollment-policy": "node --experimental-strip-types --test tests/enrollmentPolicy.test.ts",
     "test:login-tracking": "node --experimental-strip-types --test tests/loginTracking.test.ts",
     "test:timetable-rules": "node --experimental-strip-types --test tests/timetableRules.test.ts",

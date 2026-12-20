@@ -1,7 +1,7 @@
 # Phase 0 : Socle
 
 Plan : `docs/plans/ELEVE.md` · Progression générale : `docs/plans/ELEVE-progression.md`
-Statut : **En cours : audit terminé, livrables B1 à B8 à coder**
+Statut : **En cours : B1 à B8 codés et testés ; recette manuelle à passer**
 Dernière mise à jour : 2026-12-20
 
 ## Objectif
@@ -35,22 +35,22 @@ Poser ce dont toutes les autres phases dépendent : aides à trois niveaux, erre
 
 | # | Tâche | Détail | Statut |
 | --- | --- | --- | --- |
-| B1 | `FullScreenInfoDialogButton` | Enveloppe de `ReusableDialog` (A1) avec l'icône `info` existante ; contenu lu depuis un fichier de contenu séparé ; `aria-label` obligatoire | À faire |
-| B2 | Panneau latéral d'aide | Réutiliser `Drawer` (A2) ; ne créer qu'un enrobage d'aide si `Drawer` ne convient pas | À faire |
-| B3 | Popover d'aide courte | **À créer** dans `@epe/ui` (A2) : définition d'un champ ou d'un statut, fermeture par Échap | À faire |
-| B4 | Codes d'erreur stables | Renseigner `code` dans `RpcResult` (A3) en généralisant le patron `EnrollmentRefusal` ; commencer par import, inscription et élève | À faire |
-| B5 | `describeStudentOperationError` | Fonction pure desktop : code et paramètres vers une phrase ; repli sur le texte serveur pour une action non migrée ; dit si quelque chose a été écrit | À faire |
-| B6 | Fichier unique des messages | Catalogue du plan, réutilise `ENROLLMENT_REFUSAL_MESSAGE` comme point de départ | À faire |
-| B7 | Séries de départ | Proposer A4, C, D dans la structure de départ du desktop (A4) ; sous-cycles et règles de passage reportés au lot 8 | À faire |
-| B8 | Lieu de naissance à 120 | Saisie directe (`services/student/validation.ts`) alignée sur l'import (A11) | À faire |
+| B1 | `FullScreenInfoDialogButton` | Enveloppe de `ReusableDialog` (A1) avec l'icône `info` existante ; contenu lu depuis un fichier de contenu séparé ; `aria-label` obligatoire — Fait : `FullScreenInfoDialogButton` dans `packages/ui/src/help.tsx` (enveloppe de `ReusableDialog`, `label` obligatoire, focus rendu au déclencheur). Contenu : `apps/desktop/src/content/studentHelp.ts` | Fait |
+| B2 | Panneau latéral d'aide | Réutiliser `Drawer` (A2) ; ne créer qu'un enrobage d'aide si `Drawer` ne convient pas — Fait : `Drawer` conservé tel quel ; seul l'enrobage `HelpDrawerButton` est ajouté (bouton d'aide + focus rendu). Limite : `Drawer` est modal (fond cliquable pour fermer), donc adapté à la lecture, pas à une aide consultée en remplissant le formulaire | Fait |
+| B3 | Popover d'aide courte | **À créer** dans `@epe/ui` (A2) : définition d'un champ ou d'un statut, fermeture par Échap — Fait : `Popover` et `HelpPopover` dans `@epe/ui` (Échap, clic à côté, focus rendu, `aria-expanded`) | Fait |
+| B4 | Codes d'erreur stables | Renseigner `code` dans `RpcResult` (A3) en généralisant le patron `EnrollmentRefusal` ; commencer par import, inscription et élève — Fait : `AppError.reason` + `params` → `buildError` renvoie le code stable ; contrat partagé `packages/types/src/errors.ts`. Migrés : inscription, import, sortie, élève (validation et introuvable). `handleRpc` renvoie `NOT_FOUND`, `UNAUTHORIZED`, `BAD_REQUEST`, `SERVER` | Fait |
+| B5 | `describeStudentOperationError` | Fonction pure desktop : code et paramètres vers une phrase ; repli sur le texte serveur pour une action non migrée ; dit si quelque chose a été écrit — Fait : `describeStudentOperationError` (`apps/desktop/src/lib/`), branchée dans `expectData` : tous les écrans qui l'utilisent affichent la phrase du catalogue | Fait |
+| B6 | Fichier unique des messages | Catalogue du plan, réutilise `ENROLLMENT_REFUSAL_MESSAGE` comme point de départ — Fait : `studentErrorMessages.ts`, un code du contrat = une entrée (le type `Record` interdit un code sans phrase) | Fait |
+| B7 | Séries de départ | Proposer A4, C, D dans la structure de départ du desktop (A4) ; sous-cycles et règles de passage reportés au lot 8 — Fait : `SERIES_PRESETS` (A4, C, D), `SeriesPanel` (ajout des séries de départ, série propre à l'école, suppression) et choix facultatif de la série à la création de classe | Fait |
+| B8 | Lieu de naissance à 120 | Saisie directe (`services/student/validation.ts`) alignée sur l'import (A11) — Fait : `BIRTH_PLACE_MAX_LENGTH = 120` partagée par la saisie directe et l'import ; `maxLength` sur le champ du bureau | Fait |
 
 ## Tests prévus
 
 | Fichier | Cas |
 | --- | --- |
-| `describeStudentOperationError.test.ts` | Chaque code du catalogue donne la bonne phrase ; code inconnu donne le message d'erreur imprévue avec code de référence ; le message dit si quelque chose a été écrit |
-| Composants d'aide | Échap ferme le dialogue ; le focus revient au déclencheur ; le contenu vient du fichier de contenu |
-| Paramètres | Un niveau ou une série ajoutés par l'école apparaissent partout sans modifier le code ; deux années ont des périodes différentes |
+| `describeStudentOperationError.test.ts` (**fait, vert**) ; côté serveur `apps/web/tests/studentErrorCodes.test.ts` et `rpcHandler.test.ts` (**faits, verts**) | Chaque code du catalogue donne la bonne phrase ; code inconnu donne le message d'erreur imprévue avec code de référence ; le message dit si quelque chose a été écrit |
+| Composants d'aide (`packages/ui/src/help.test.ts`, `apps/desktop/src/content/studentHelp.test.ts`) | Échap ferme le dialogue ; le focus revient au déclencheur ; le contenu vient du fichier de contenu — **faits, verts** |
+| Paramètres (`classroomsLayout.test.ts`, `academicCalendar.test.ts`) | Un niveau ou une série ajoutés par l'école apparaissent partout sans modifier le code ; deux années ont des périodes différentes — **faits, verts** |
 
 ## Recette manuelle
 
@@ -71,3 +71,4 @@ Poser ce dont toutes les autres phases dépendent : aides à trois niveaux, erre
 | --- | --- | --- |
 | 2026-12-20 | Fichier créé ; dépôt non accessible dans la session de rédaction | Audit |
 | 2026-12-20 | Audit A1 à A11 fait sur le dépôt cloné (commit `62e5b67`) ; livrables B réduits (dialogue, panneau et séries déjà là) | Coder B1 à B8, tests, recette |
+| 2026-12-20 | B1 à B8 codés ; tests : desktop 93, ui 13, serveur (`studentErrorCodes`, `rpcHandler`, `studentPolicy`, `enrollmentPolicy`, `lot2PeopleRules`) verts, `tsc` propre sur web, desktop, ui et types | Recette manuelle (4 points) ; migrer les autres actions élève vers des codes (tuteurs, sorties) au fil des lots ; ajouter `params.written` côté serveur pour les écritures partielles |

@@ -1,7 +1,12 @@
 // Contrat RPC partagé : aucun import Prisma ni serveur ici.
+import type { RpcErrorParams } from './errors.ts'
 
-/** Forme de retour conventionnelle des actions : { data } ou { error }. */
-export type RpcResult<T> = { data: T } | { error: string; code?: string }
+/**
+ * Forme de retour conventionnelle des actions : { data } ou { error }.
+ * `code` est stable (voir errors.ts) ; `params` porte ce dont la phrase a besoin (nom, effectif…).
+ * `error` reste un texte français lisible : repli pour les clients qui ne connaissent pas le code.
+ */
+export type RpcResult<T> = { data: T } | { error: string; code?: string; params?: RpcErrorParams }
 
 /** Registre d'actions : chaque action reçoit au plus un argument (objet d'entrée). */
 export type RpcActionMap = Record<string, (input?: never) => Promise<unknown>>
