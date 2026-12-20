@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import {
   Badge,
   buttonClass,
@@ -36,9 +36,15 @@ export function TeacherDrawer({
   const qualifications = useApiData(() => api.getTeacherSubjectsAction(teacher.id), [api, teacher.id])
   const writer = useActionRunner()
 
-  const [hireDate, setHireDate] = useState(teacher.hireDate ? asIsoDate(teacher.hireDate) : '')
-  const [employmentType, setEmploymentType] = useState<string>(teacher.employmentType ?? '')
+  const formId = useId()
+  const initialHireDate = teacher.hireDate ? asIsoDate(teacher.hireDate) : ''
+  const initialEmploymentType = teacher.employmentType ?? ''
+
+  const [hireDate, setHireDate] = useState(initialHireDate)
+  const [employmentType, setEmploymentType] = useState<string>(initialEmploymentType)
   const [subjectId, setSubjectId] = useState('')
+
+  const hasDetailsChanges = hireDate !== initialHireDate || employmentType !== initialEmploymentType
 
   const allSubjects = dataOf(subjects.result) ?? []
   const qualRows = dataOf(qualifications.result) ?? []
@@ -88,7 +94,7 @@ export function TeacherDrawer({
       onClose={onClose}
     >
       <div className="space-y-8">
-        <form onSubmit={saveDetails} className="space-y-4">
+        <form id={formId} onSubmit={saveDetails} className="space-y-4">
           <h3 className="text-sm font-semibold">Contrat</h3>
           <div className="grid grid-cols-2 gap-4">
             <Field label="Type de contrat">
@@ -103,10 +109,6 @@ export function TeacherDrawer({
               <input className={inputClass} type="date" value={hireDate} onChange={(e) => setHireDate(e.target.value)} />
             </Field>
           </div>
-          <button className={buttonClass} disabled={writer.busy}>
-            {writer.busy ? <Spinner size={14} /> : <Icon name="check" />}
-            Enregistrer
-          </button>
         </form>
 
         <section className="space-y-3 border-t border-[var(--border)] pt-6">
@@ -163,6 +165,15 @@ export function TeacherDrawer({
         </section>
 
         <FormError message={writer.error} />
+
+        {hasDetailsChanges && (
+          <div className="flex justify-end pt-4">
+            <button type="submit" form={formId} className={buttonClass} disabled={writer.busy}>
+              {writer.busy ? <Spinner size={14} /> : <Icon name="check" />}
+              Enregistrer
+            </button>
+          </div>
+        )}
       </div>
     </Drawer>
   )

@@ -18,6 +18,7 @@
     "generate:context": "tsx scripts/generate/context/context.ts",
     "generate:context-check": "tsx scripts/generate/context/check.ts",
     "seed:demo": "tsx --env-file-if-exists=.env scripts/seed/seedDemoSchool.ts",
+    "seed:test-account": "tsx --env-file-if-exists=.env scripts/seed/seedTestAccount.ts",
     "test:generators": "node --experimental-strip-types --test tests/generateDb.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
