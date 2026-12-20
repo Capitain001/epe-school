@@ -127,9 +127,9 @@ export function Shell({
                     to={item.to}
                     activeOptions={{ exact: true }}
                     title={collapsed ? `${item.label} (Alt+${index + 1})` : undefined}
-                    className={`group relative flex h-9 w-full items-center gap-3 rounded-xs text-sm text-[var(--muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] aria-[current=page]:bg-[var(--accent-soft)] aria-[current=page]:font-medium aria-[current=page]:text-[var(--accent)] ${collapsed ? 'justify-center' : 'px-2.5'}`}
+                    className={`group relative flex h-9 w-full items-center gap-3 rounded-xs text-sm text-[var(--muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] aria-[current=page]:bg-[var(--surface-hover)] aria-[current=page]:font-medium aria-[current=page]:text-[var(--foreground)] ${collapsed ? 'justify-center' : 'px-2.5'}`}
                   >
-                    {item.id === current.id && <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-xs bg-[var(--accent)]" />}
+                    {item.id === current.id && <span className="absolute inset-y-0 left-0 w-0.5 rounded-l-xs bg-[var(--muted)]" />}
                     <Icon name={item.icon} size={17} />
                     {!collapsed && <span className="flex-1 truncate text-left">{item.label}</span>}
                     {!collapsed && <kbd className="hidden text-[10px] opacity-0 transition group-hover:opacity-60 lg:inline">Alt+{index + 1}</kbd>}

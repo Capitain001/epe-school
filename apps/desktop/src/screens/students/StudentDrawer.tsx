@@ -50,6 +50,7 @@ export function StudentDrawer({
   const [pendingPhoto, setPendingPhoto] = useState<File | null>(null) // admission : envoyée une fois l'élève créé
   const [targetClass, setTargetClass] = useState(current?.classroom.id ?? '')
   const [confirm, setConfirm] = useState<'withdraw' | 'delete' | null>(null)
+  const [view, setView] = useState<'details' | 'documents'>('details')
   const [exitOpen, setExitOpen] = useState(false)
   const [exitForm, setExitForm] = useState({
     reason: 'TRANSFER' as StudentExitReason,
@@ -166,6 +167,28 @@ export function StudentDrawer({
       subtitle={student ? <span className="flex items-center gap-2">{student.matricule}{student.status !== 'ACTIVE' && <Badge tone="warning">{STUDENT_STATUS_LABEL[student.status as StudentStatus]}</Badge>}</span> : 'Le matricule est attribué automatiquement.'}
       onClose={onClose}
     >
+      {student && view === 'documents' ? (
+        <div className="space-y-5">
+          <div className="flex items-center justify-between  pb-3">
+            <button
+              type="button"
+              onClick={() => setView('details')}
+              className="inline-flex items-center gap-1.5 text-sm text-[var(--muted)] transition hover:text-[var(--foreground)]"
+            >
+              <Icon name="chevronLeft" size={16} />
+              Retour à la fiche
+            </button>
+            <h3 className="text-sm font-semibold">Pièces jointes</h3>
+          </div>
+          <DocumentAttachmentsPanel
+            api={api}
+            resourceType="STUDENT"
+            resourceId={student.id}
+            types={['GENERAL', 'PROFILE', 'MEDICAL', 'DISCIPLINE']}
+            title="Documents du dossier"
+          />
+        </div>
+      ) : (
       <div className="space-y-8">
         <form onSubmit={submit} className="space-y-4">
           <PhotoField
@@ -232,9 +255,19 @@ export function StudentDrawer({
         {student && <StudentGuardiansSection api={api} studentId={student.id} />}
 
         {student && (
-          <div className="border-t border-[var(--border)] pt-6">
-            <DocumentAttachmentsPanel api={api} resourceType="STUDENT" resourceId={student.id} types={['GENERAL', 'PROFILE', 'MEDICAL', 'DISCIPLINE']} />
-          </div>
+          <section className="border-t border-[var(--border)] pt-6">
+            <button
+              type="button"
+              onClick={() => setView('documents')}
+              className="flex w-full items-center justify-between rounded-xs border border-[var(--border)] px-3.5 py-3 text-left transition hover:bg-[var(--surface-hover)]"
+            >
+              <div className="space-y-0.5">
+                <p className="text-sm font-semibold">Pièces jointes</p>
+                <p className="text-xs text-[var(--muted)]">Consulter</p>
+              </div>
+              <Icon name="chevronRight" className="text-[var(--muted)]" />
+            </button>
+          </section>
         )}
 
         {student && (
@@ -307,6 +340,7 @@ export function StudentDrawer({
           </section>
         )}
       </div>
+      )}
 
       {confirm === 'withdraw' && student && (
         <ConfirmDialog title="Retirer de la classe ?" message={`${formatStudentName(student)} quitte ${current?.classroom.name}. L’historique est conservé.`} confirmLabel="Retirer" busy={writer.busy} onConfirm={withdraw} onCancel={() => setConfirm(null)} />

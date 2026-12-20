@@ -1,8 +1,3 @@
-Je commence par lire le plan d'origine pour pouvoir produire la version révisée.
-
-Le plan révisé est ci-dessous, en texte et sans artefact. Je suis parti du fichier d'origine (316 lignes) et j'y ai intégré la liste de modifications validée, ainsi que les neuf ajouts issus de l'observation des écrans. Les passages **(révisé)** et **(nouveau)** sont signalés. Les lots 1, 2 et 5 sont inchangés, sauf une précision de cohérence au lot 1 (voir Lots de travail). Je n'ai pas accès au dépôt : les points marqués « à auditer » n'ont pas été vérifiés dans le code.
-
----
 
 # Plan : import d'amorçage et inscription des élèves (révision 2)
 
@@ -462,11 +457,11 @@ Toute la logique métier est dans des fonctions pures, testées sans base ; la t
 
 ### Restent à trancher pour l'adaptation à EPE
 
-1. Import `GRADES` (constat 11) : conservé ou retiré.
-2. Import enseignants (lot 5) : déplacé ou abandonné.
-3. Longueur du lieu de naissance : aligner 120 et 100.
-4. Santé et notes de l'élève : saisies dans l'application avec accès restreint, ou hors périmètre.
-5. Contact d'urgence : obligatoire à l'inscription ou non.
+1. Import `GRADES` (constat 11) : conservé .
+2. Import enseignants (lot 5) : retirer pas supprimer la logique,deplacement hors tache actuelle .
+3. Longueur du lieu de naissance : aligner 120 et 100. decision strictement sans importance a juger par l agent ia 
+4. Santé et notes de l'élève : saisies dans l'application avec accès restreint, ou hors périmètre. prevus dans l app , j ignore si le plan le couvre ce n est pas obliger que ce sois gerer dans cette phase
+5. Contact d'urgence : obligatoire à l'inscription ou non. : a juger via les besoin du contexte metier
 6. Pièces justificatives : stockées dans l'application, donc après le chantier de stockage de fichiers.
 7. Résultats de l'audit du dépôt (liste « Points à auditer »).
 

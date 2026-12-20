@@ -40,6 +40,25 @@ export function downloadFileName(name: string) {
   return name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim() || 'document'
 }
 
+export type DocumentFileKind = 'pdf' | 'image' | 'word' | 'other'
+
+/** Extension en minuscules sans le point (ou chaîne vide si absente). */
+export function getDocumentExtension(name: string): string {
+  const clean = name.trim()
+  const dot = clean.lastIndexOf('.')
+  if (dot <= 0 || dot === clean.length - 1) return ''
+  return clean.slice(dot + 1).toLowerCase()
+}
+
+/** Famille visuelle d'un fichier d'après son extension (icône dédiée). */
+export function getDocumentKind(name: string): DocumentFileKind {
+  const ext = getDocumentExtension(name)
+  if (ext === 'pdf') return 'pdf'
+  if (ext === 'jpg' || ext === 'jpeg' || ext === 'png' || ext === 'webp' || ext === 'gif') return 'image'
+  if (ext === 'doc' || ext === 'docx') return 'word'
+  return 'other'
+}
+
 export const DOCUMENT_TYPE_LABEL: Record<DocumentType, string> = {
   GENERAL: 'Général',
   PROFILE: 'Dossier',

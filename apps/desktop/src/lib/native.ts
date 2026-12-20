@@ -17,6 +17,10 @@ export function openExternalUrl(url: string): Promise<void> {
   return invoke('open_external_url', { url })
 }
 
+export function openDocumentFile(fileName: string, bytes: Uint8Array): Promise<void> {
+  return invoke('open_document_file', { fileName, bytes: Array.from(bytes) })
+}
+
 export function onAuthDeepLink(handler: (url: string) => void): Promise<UnlistenFn> {
   return listen<string>('auth-deep-link', (event) => handler(event.payload))
 }
