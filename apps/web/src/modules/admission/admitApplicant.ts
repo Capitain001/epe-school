@@ -25,7 +25,7 @@ export async function admitApplicant(schoolId: string, input: AdmitApplicantOutp
   // Contrôles en lecture AVANT la transaction (PGlite = une seule connexion).
   const applicant = await findApplicantForDecision(prisma, input.applicantId, schoolId)
   if (!applicant) {
-    throw new AppError({ message: 'Candidat introuvable dans cette école', code: ERROR_CODES.NOT_FOUND })
+    throw new AppError({ message: 'Candidat introuvable dans cette école', code: ERROR_CODES.NOT_FOUND, reason: 'APPLICANT_NOT_FOUND' })
   }
 
   const verdict = canAdmitApplicant(applicant.status)
@@ -35,12 +35,13 @@ export async function admitApplicant(schoolId: string, input: AdmitApplicantOutp
 
   const classroom = await getClassroomPlacementInfo(input.classroomId, schoolId)
   if (!classroom) {
-    throw new AppError({ message: 'Classe introuvable dans cette école', code: ERROR_CODES.NOT_FOUND })
+    throw new AppError({ message: 'Classe introuvable dans cette école', code: ERROR_CODES.NOT_FOUND, reason: 'CLASSROOM_NOT_FOUND' })
   }
   if (classroom.academicYearId !== applicant.academicYearId) {
     throw new AppError({
       message: 'La classe choisie n’appartient pas à l’année scolaire de la candidature',
       code: ERROR_CODES.BAD_REQUEST,
+      reason: 'ADMISSION_CLASSROOM_YEAR_MISMATCH',
     })
   }
 
@@ -51,7 +52,7 @@ export async function admitApplicant(schoolId: string, input: AdmitApplicantOutp
       const result = await prisma.$transaction(async (tx) => {
         const fresh = await findApplicantForDecision(tx, input.applicantId, schoolId)
         if (!fresh) {
-          throw new AppError({ message: 'Candidat introuvable dans cette école', code: ERROR_CODES.NOT_FOUND })
+          throw new AppError({ message: 'Candidat introuvable dans cette école', code: ERROR_CODES.NOT_FOUND, reason: 'APPLICANT_NOT_FOUND' })
         }
         const freshVerdict = canAdmitApplicant(fresh.status)
         if (!freshVerdict.ok) {

@@ -32,7 +32,7 @@ export async function updateApplicantStatus(
 ) {
   const current = await findApplicantForDecision(prisma, applicantId, schoolId)
   if (!current) {
-    throw new AppError({ message: 'Candidat introuvable dans cette école', code: ERROR_CODES.NOT_FOUND })
+    throw new AppError({ message: 'Candidat introuvable dans cette école', code: ERROR_CODES.NOT_FOUND, reason: 'APPLICANT_NOT_FOUND' })
   }
 
   const verdict = canChangeApplicantStatus(current.status, data.status)

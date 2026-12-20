@@ -54,42 +54,46 @@ export async function promoteClassroom(schoolId: string, input: PromoteClassroom
   ])
 
   if (!sourceClassroom) {
-    throw new AppError({ message: 'Classe source introuvable.', code: ERROR_CODES.NOT_FOUND })
+    throw new AppError({ message: 'Classe source introuvable.', code: ERROR_CODES.NOT_FOUND, reason: 'CLASSROOM_NOT_FOUND' })
   }
   if (!targetYear) {
-    throw new AppError({ message: 'Année scolaire cible introuvable.', code: ERROR_CODES.NOT_FOUND })
+    throw new AppError({ message: 'Année scolaire cible introuvable.', code: ERROR_CODES.NOT_FOUND, reason: 'ACADEMIC_YEAR_NOT_FOUND' })
   }
   if (sourceClassroom.academicYearId === targetYear.id) {
     throw new AppError({
       message: 'L’année cible doit être différente de l’année de la classe source.',
       code: ERROR_CODES.BAD_REQUEST,
+      reason: 'PROMOTION_SAME_YEAR',
     })
   }
   if (input.promotedClassroomId) {
     if (!promotedClassroom) {
-      throw new AppError({ message: 'Classe cible des admis introuvable.', code: ERROR_CODES.NOT_FOUND })
+      throw new AppError({ message: 'Classe cible des admis introuvable.', code: ERROR_CODES.NOT_FOUND, reason: 'CLASSROOM_NOT_FOUND' })
     }
     if (promotedClassroom.academicYearId !== targetYear.id) {
       throw new AppError({
         message: 'La classe cible des admis n’appartient pas à l’année cible.',
         code: ERROR_CODES.BAD_REQUEST,
+        reason: 'PROMOTION_TARGET_YEAR_MISMATCH',
       })
     }
   }
   if (input.repeatClassroomId) {
     if (!repeatClassroom) {
-      throw new AppError({ message: 'Classe cible des redoublants introuvable.', code: ERROR_CODES.NOT_FOUND })
+      throw new AppError({ message: 'Classe cible des redoublants introuvable.', code: ERROR_CODES.NOT_FOUND, reason: 'CLASSROOM_NOT_FOUND' })
     }
     if (repeatClassroom.academicYearId !== targetYear.id) {
       throw new AppError({
         message: 'La classe cible des redoublants n’appartient pas à l’année cible.',
         code: ERROR_CODES.BAD_REQUEST,
+        reason: 'PROMOTION_TARGET_YEAR_MISMATCH',
       })
     }
     if (repeatClassroom.gradeLevelId !== sourceClassroom.gradeLevelId) {
       throw new AppError({
         message: 'La classe de redoublement doit être du même niveau que la classe source.',
         code: ERROR_CODES.BAD_REQUEST,
+        reason: 'PROMOTION_REPEAT_LEVEL_MISMATCH',
       })
     }
   }
@@ -158,6 +162,8 @@ export async function promoteClassroom(schoolId: string, input: PromoteClassroom
     throw new AppError({
       message: `${plan.errors.length} élève(s) sans classe cible configurée. Complétez le mapping avant de confirmer.`,
       code: ERROR_CODES.BAD_REQUEST,
+      reason: 'PROMOTION_MISSING_TARGETS',
+      params: { count: plan.errors.length },
     })
   }
 

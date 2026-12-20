@@ -1,7 +1,7 @@
 import { ERROR_CODES } from '@/config'
 import { invalidateEvent } from '@/cache/server/graph'
 import { prisma } from '@/lib/prisma'
-import { AppError } from '@/utils/server/error'
+import { AppError, afterCommit } from '@/utils/server/error'
 import { tryConstraint } from '@/utils/server/prisma'
 import { CURRENT_ENROLLMENT } from '../scope'
 import { checkChange, checkCreate, ENROLLMENT_REFUSAL_CODE, ENROLLMENT_REFUSAL_MESSAGE, type EnrollmentRefusal } from '../policy'
@@ -68,7 +68,7 @@ export async function createEnrollment(data: CreateEnrollmentOutput & { schoolId
     }),
   )
 
-  await invalidateEvent('ENROLLMENT_CREATED', schoolId, { enrollmentId: enrollment.id, studentId, classroomIds: [classroomId] })
+  await afterCommit(() => invalidateEvent('ENROLLMENT_CREATED', schoolId, { enrollmentId: enrollment.id, studentId, classroomIds: [classroomId] }))
   return enrollment
 }
 
@@ -105,11 +105,11 @@ export async function changeEnrollmentClass(enrollmentId: string, schoolId: stri
     }),
   )
 
-  await invalidateEvent('ENROLLMENT_CLASS_CHANGED', schoolId, {
+  await afterCommit(() => invalidateEvent('ENROLLMENT_CLASS_CHANGED', schoolId, {
     enrollmentId,
     studentId: result.studentId,
     classroomIds: [result.previousClassroomId, classroomId],
-  })
+  }))
   return result.created
 }
 
@@ -123,11 +123,11 @@ export async function withdrawEnrollment(enrollmentId: string, schoolId: string)
     }),
   )
 
-  await invalidateEvent('ENROLLMENT_WITHDRAWN', schoolId, {
+  await afterCommit(() => invalidateEvent('ENROLLMENT_WITHDRAWN', schoolId, {
     enrollmentId,
     studentId: enrollment.studentId,
     classroomIds: [enrollment.classroomId],
-  })
+  }))
   return enrollment
 }
 

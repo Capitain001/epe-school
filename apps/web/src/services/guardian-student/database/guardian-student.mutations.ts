@@ -29,7 +29,7 @@ export async function createGuardianStudentRecord(
 export async function createGuardianStudent(schoolId: string, data: CreateGuardianStudentOutput) {
   const student = await findStudentRecord(prisma, data.studentId, schoolId)
   if (!student) {
-    throw new AppError({ message: 'Élève introuvable dans cette école', code: ERROR_CODES.NOT_FOUND })
+    throw new AppError({ message: 'Élève introuvable dans cette école', code: ERROR_CODES.NOT_FOUND, reason: 'STUDENT_NOT_FOUND' })
   }
 
   const link = await tryConstraint(
@@ -50,7 +50,7 @@ export async function updateGuardianStudent(
     select: { id: true },
   })
   if (!existing) {
-    throw new AppError({ message: 'Lien tuteur-élève introuvable dans cette école', code: ERROR_CODES.NOT_FOUND })
+    throw new AppError({ message: 'Lien tuteur-élève introuvable dans cette école', code: ERROR_CODES.NOT_FOUND, reason: 'GUARDIAN_LINK_NOT_FOUND' })
   }
 
   const link = await tryConstraint(
@@ -71,7 +71,7 @@ export async function deleteGuardianStudent(guardianStudentId: string, schoolId:
     select: { id: true },
   })
   if (!existing) {
-    throw new AppError({ message: 'Lien tuteur-élève introuvable dans cette école', code: ERROR_CODES.NOT_FOUND })
+    throw new AppError({ message: 'Lien tuteur-élève introuvable dans cette école', code: ERROR_CODES.NOT_FOUND, reason: 'GUARDIAN_LINK_NOT_FOUND' })
   }
 
   await tryConstraint(

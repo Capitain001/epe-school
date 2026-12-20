@@ -52,6 +52,43 @@ export const STUDENT_ERROR_MESSAGES: Record<StudentOperationErrorCode, ErrorEntr
     message: () => 'Cet élève n’a pas d’inscription en cours.',
     action: 'Actualisez la liste, puis recommencez.',
   },
+  GUARDIAN_LINK_NOT_FOUND: {
+    message: () => 'Ce lien entre l’élève et son tuteur est introuvable.',
+    action: 'Actualisez la fiche de l’élève, puis recommencez.',
+  },
+  APPLICANT_NOT_FOUND: {
+    message: () => 'Cette candidature est introuvable dans cette école.',
+    action: 'Actualisez la liste des candidatures, puis recommencez.',
+  },
+  ACADEMIC_YEAR_NOT_FOUND: {
+    message: () => 'Cette année scolaire est introuvable.',
+    action: 'Vérifiez l’année choisie dans l’écran Année scolaire.',
+  },
+  ADMISSION_CLASSROOM_YEAR_MISMATCH: {
+    message: () => 'La classe choisie n’appartient pas à l’année scolaire de la candidature.',
+    action: 'Choisissez une classe de la même année que la candidature.',
+  },
+  PROMOTION_SAME_YEAR: {
+    message: () => 'L’année cible doit être différente de l’année de la classe de départ.',
+    action: 'Choisissez l’année suivante comme année cible.',
+  },
+  PROMOTION_TARGET_YEAR_MISMATCH: {
+    message: () => 'Une classe cible n’appartient pas à l’année cible.',
+    action: 'Choisissez des classes cibles de l’année cible.',
+  },
+  PROMOTION_REPEAT_LEVEL_MISMATCH: {
+    message: () => 'La classe de redoublement doit être du même niveau que la classe de départ.',
+    action: 'Choisissez une classe du même niveau pour les redoublants.',
+  },
+  PROMOTION_MISSING_TARGETS: {
+    message: ({ count: n }) => {
+      const total = count(n)
+      return total === null
+        ? 'Des élèves n’ont pas de classe cible.'
+        : `${total} ${plural(total, 'élève n’a pas de classe cible', 'élèves n’ont pas de classe cible')}.`
+    },
+    action: 'Complétez la classe cible de chaque élève avant de confirmer.',
+  },
   IMPORT_BATCH_NOT_FOUND: {
     message: () => 'Ce lot d’import est introuvable.',
     action: 'Envoyez à nouveau le fichier.',

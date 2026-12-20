@@ -76,4 +76,9 @@ describe('describeStudentOperationError', () => {
     const known = formatStudentOperationError(describeStudentOperationError({ error: 'x', code: 'ENROLLMENT_SAME_CLASSROOM' }))
     expect(known).toBe('Cet élève est déjà dans cette classe. Rien n’a été modifié. Choisissez une autre classe.')
   })
+
+  test('passage d’année : élèves sans classe cible au singulier et au pluriel', () => {
+    expect(describeStudentOperationError({ error: 'x', code: 'PROMOTION_MISSING_TARGETS', params: { count: 1 } }).message).toContain('1 élève n’a pas de classe cible.')
+    expect(describeStudentOperationError({ error: 'x', code: 'PROMOTION_MISSING_TARGETS', params: { count: 4 } }).message).toContain('4 élèves n’ont pas de classe cible.')
+  })
 })

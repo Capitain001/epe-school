@@ -72,3 +72,4 @@ Poser ce dont toutes les autres phases dépendent : aides à trois niveaux, erre
 | 2026-12-20 | Fichier créé ; dépôt non accessible dans la session de rédaction | Audit |
 | 2026-12-20 | Audit A1 à A11 fait sur le dépôt cloné (commit `62e5b67`) ; livrables B réduits (dialogue, panneau et séries déjà là) | Coder B1 à B8, tests, recette |
 | 2026-12-20 | B1 à B8 codés ; tests : desktop 93, ui 13, serveur (`studentErrorCodes`, `rpcHandler`, `studentPolicy`, `enrollmentPolicy`, `lot2PeopleRules`) verts, `tsc` propre sur web, desktop, ui et types | Recette manuelle (4 points) ; migrer les autres actions élève vers des codes (tuteurs, sorties) au fil des lots ; ajouter `params.written` côté serveur pour les écritures partielles |
+| 2026-12-20 | Codes stables étendus : tuteurs, candidatures, admission, passage d'année ; `afterCommit` (`params.written`) sur les trois mutations d'inscription | Recette manuelle ; `afterCommit` sur les autres mutations au fil des lots |

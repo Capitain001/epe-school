@@ -48,3 +48,16 @@ export function validationError(detail: string | undefined, fallback = 'Données
   const message = detail ?? fallback
   return { error: message, code: 'VALIDATION_FAILED', params: { detail: message } }
 }
+
+/**
+ * Travail exécuté APRÈS la validation d'une écriture (invalidation de cache…). S'il échoue, les données sont déjà
+ * enregistrées : l'erreur déclare `written: true` pour que le client ne dise pas « rien n'a été modifié ».
+ */
+export async function afterCommit<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work()
+  } catch (error) {
+    console.error('[after-commit]', error)
+    throw new AppError({ message: ERRORS.SERVER, code: ERROR_CODES.SERVER, params: { written: true } })
+  }
+}
