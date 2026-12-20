@@ -60,6 +60,16 @@ L'import crée toujours de nouvelles personnes sans jamais détecter un doublon,
 - Présence d'un modèle de niveaux, séries et périodes paramétrables par école et par année.
 - Service dédié à `Contact` (création à localiser).
 
+### Résultats de l'audit (phase 0, 2026-12-20, commit `62e5b67`)
+
+Détail dans `ELEVE-phase-0.md`. Ce qui change le plan :
+
+- **Déjà en place** : dialogue plein écran (`ReusableDialog`), panneau (`Drawer`), niveaux, séries et trimestres paramétrables, indicateurs de tuteur (`isPrimary`, `isFinancialResponsible`, `canPickUp`, `hasLegalCustody`), sorties typées (`StudentExit`), `finalDecision` et `isRepeater` sur l'inscription, passage idempotent avec `dryRun`.
+- **Manquants** : popover ; codes d'erreur stables (le champ `code?` du contrat RPC existe mais n'est jamais renseigné) ; type d'entrée de l'inscription (**migration** nécessaire) ; contact d'urgence avec ordre et « vit avec » ; sous-cycle (CP, CE, CM) ; règles de passage ; série cible par élève dans `promoteClassroom` ; sortie des dernières années ; point de restauration.
+- **Lot 7** : ne refait pas les indicateurs de tuteur, ajoute seulement l'urgence et « vit avec ».
+- **Lot 8** : l'idempotence du passage existe, le risque de relance est donc moindre ; le travail porte sur la série cible, les dernières années et la restauration.
+- **Lieu de naissance** : saisie directe à aligner de 100 à 120.
+
 ### Ce qui est déjà bon et reste
 
 - Import en deux temps : aperçu sans écriture, puis application atomique ou annulation (`ImportBatch`, `ImportRow`).

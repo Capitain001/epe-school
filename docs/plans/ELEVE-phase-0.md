@@ -1,7 +1,7 @@
 # Phase 0 : Socle
 
 Plan : `docs/plans/ELEVE.md` · Progression générale : `docs/plans/ELEVE-progression.md`
-Statut : **En cours, audit du dépôt à faire**
+Statut : **En cours : audit terminé, livrables B1 à B8 à coder**
 Dernière mise à jour : 2026-12-20
 
 ## Objectif
@@ -15,37 +15,34 @@ Poser ce dont toutes les autres phases dépendent : aides à trois niveaux, erre
 - Niveaux, séries et périodes sont des données paramétrables par école et par année, avec des valeurs de départ pour le Togo modifiables.
 - Tests verts, recette ci-dessous passée.
 
-## Étape A : audit du dépôt (à faire en premier)
+## Étape A : audit du dépôt (fait le 2026-12-20, commit `62e5b67`)
 
-Rien n'est codé avant que cette liste soit remplie. Pour chaque point : constat, fichier concerné, conséquence sur le plan.
-
-| # | Point à auditer | Constat | Fichier | Statut |
+| # | Point audité | Constat | Fichier | Conséquence sur le plan |
 | --- | --- | --- | --- | --- |
-| A1 | Composant d'aide plein écran (`ReusableDialog` plein écran dans `@epe/ui`) et icône `info` | | | À faire |
-| A2 | Existence d'un panneau latéral et d'un popover réutilisables dans `@epe/ui` | | | À faire |
-| A3 | Codes d'erreur actuels des services élèves, inscription et import : stables ou texte libre ? | | | À faire |
-| A4 | Modèle de niveaux, séries et périodes : existe-t-il, est-il paramétrable par école et par année ? | | | À faire |
-| A5 | Type de mouvement et date d'entrée sur l'inscription | | | À faire |
-| A6 | Colonne ou champ « classe » dans le flux d'import | | | À faire |
-| A7 | Rapprochement des tuteurs (aujourd'hui par téléphone seul ?) | | | À faire |
-| A8 | Contacts du dossier : responsable légal, urgence (ordre), autorisé à récupérer, « vit avec » | | | À faire |
-| A9 | Motifs de sortie ; redoublement et série cible dans `promoteClassroom` | | | À faire |
-| A10 | Service de création de `Contact` (à localiser) | | | À faire |
+| A1 | Dialogue plein écran | **Existe.** `ReusableDialog` utilise `<dialog>` natif (`showModal`), Échap géré par `onCancel`, focus sur le bouton Fermer, fermeture au clic sur le fond. Le retour du focus au déclencheur est assuré par le navigateur. Prop `closeDisabled` présente | `packages/ui/src/ReusableDialog.tsx` | `FullScreenInfoDialogButton` est une fine enveloppe (icône `info` existante + `ReusableDialog`) : aucun nouveau dialogue |
+| A2 | Panneau latéral et popover | **Panneau : existe** (`Drawer` dans `primitives.tsx`, déjà utilisé par `StudentDrawer`). **Popover : absent** de `@epe/ui` | `packages/ui/src/primitives.tsx` | Créer seulement le popover ; vérifier que `Drawer` convient à l'aide consultée en agissant |
+| A3 | Codes d'erreur | **Pas de code stable.** Le contrat `RpcResult` prévoit un champ `code?` mais aucune action de `lib/rpc` n'en renvoie. Les erreurs sont du texte français libre (`ERRORS` dans `config/constants.ts`, dont `SERVER` = « Erreur interne — réessayez. »). Le client RPC rend `{ error }` et `useApiData` lève `ActionRefused(error)` : le texte serveur s'affiche tel quel. **Un précédent existe** : `EnrollmentRefusal` (`STUDENT_INACTIVE`, `CLASSROOM_FULL`…) avec `ENROLLMENT_REFUSAL_MESSAGE` | `apps/web/src/config/constants.ts`, `lib/rpc/handle.ts`, `packages/types/src/rpc.ts`, `services/enrollment/policy.ts`, `apps/desktop/src/lib/useApiData.ts` | B4 : renseigner `code` dans le contrat existant (pas de nouveau contrat) en généralisant le patron `EnrollmentRefusal`. B5 : `describeStudentOperationError(code, params)` côté desktop, avec repli sur le texte serveur pour les actions non migrées |
+| A4 | Niveaux, séries, périodes | **Largement existants et paramétrables.** `Cycle`, `GradeLevel`, `Series` sont par école ; `AcademicYear` et `Term` (nom libre, dates) sont par année. Le desktop propose une structure de départ modifiable (Primaire CP1 à CM2, Collège 6e à 3e, Lycée 2nde à Tle) et un générateur de trimestres ou semestres. **Manquent** : la notion de sous-cycle (CP, CE, CM), les règles de passage, et les séries de départ A4, C, D (une `Series` est par école, non liée à un niveau) | `prisma/schemas/academic.prisma`, `desktop/src/lib/schoolStructure.ts`, `academicCalendar.ts` | B7 réduit : proposer A4, C, D comme séries de départ ; sous-cycle et règles de passage reportés en phase 4 (lot 8) |
+| A5 | Type de mouvement et date d'entrée | `Enrollment` a `enrolledAt` (défaut maintenant, donc modifiable), `leftAt`, `isRepeater`, `status` (`ACTIVE`, `COMPLETED`, `TRANSFERRED`, `WITHDRAWN`) et `finalDecision`. **Pas de type d'entrée** (nouvelle inscription, transfert entrant, réadmission). `StudentExit` couvre les sorties seulement | `prisma/schemas/people.prisma`, `admission.prisma` | Le type d'entrée demande une **migration** (lot 4 ou 6) ; le plan disait « aucune migration » seulement pour le lot 3, ce qui reste vrai |
+| A6 | Colonne classe à l'import | **Absente.** Le modèle CSV desktop est `lastName;firstName;sex;dateOfBirth;birthPlace`. Le serveur n'a pas non plus de matricule ni de tuteur dans la ligne | `desktop/src/lib/peopleLot2.ts`, `modules/import/policy.ts` | Confirme le lot 3 tel qu'écrit |
+| A7 | Rapprochement des tuteurs | L'import appelle `createGuardianRecord` sans lien `GuardianStudent` (constat 8 du plan confirmé). Aucune recherche par téléphone ni nom | `modules/import/runImport.ts` | Confirme le lot 3 |
+| A8 | Contacts du dossier | **Déjà en place :** `GuardianStudent` porte `isPrimary`, `isFinancialResponsible`, `canPickUp`, `hasLegalCustody`. **Manquent** : contact d'urgence avec ordre, et « vit avec ». `Contact` (téléphone, email, adresse) est lié à `User` par école | `prisma/schemas/people.prisma`, `tenant.prisma` | Lot 7 réduit : ajouter seulement l'urgence (avec ordre) et « vit avec », au lieu de refaire les indicateurs |
+| A9 | Sorties, redoublement, passage | `StudentExitReason` : `TRANSFER`, `WITHDRAWAL`, `GRADUATION`, `EXCLUSION`, `OTHER`. `FinalDecision` : `PROMOTED`, `REPEAT`, `EXCLUDED`. `promoteClassroom` : `dryRun` vrai par défaut, une transaction, **idempotent** (un élève déjà inscrit sur l'année cible est ignoré), ne devine jamais une décision manquante. **Limites** : une seule classe cible pour les promus et une pour les redoublants par classe source, donc pas de série cible par élève ; aucun chemin pour diplômés ni dernière année ; pas de point de restauration | `modules/admission/promoteClassroom*.ts` | Le risque « relance du passage » est plus faible que prévu (idempotence). Lot 8 : série cible par élève, sortie des dernières années, point de restauration |
+| A10 | Création de `Contact` | Pas de service `contact` dans `services/`. `Contact` est créé via les services de personne et de tuteur ; à localiser avant le lot 3 | `apps/web/src/services/` | À traiter en début de lot 3 |
+| A11 | Lieu de naissance (ajouté) | Saisie directe : **100** (`services/student/validation.ts`). Import : **120** (`modules/import/policy.ts`) | idem | B8 : aligner la saisie directe sur 120 |
 
-Les points A5 à A10 servent les phases 1 à 4 ; ils sont audités ici pour valider le plan une seule fois, mais leurs corrections ne font pas partie de la phase 0.
-
-## Étape B : livrables
+## Étape B : livrables (révisés après l'audit)
 
 | # | Tâche | Détail | Statut |
 | --- | --- | --- | --- |
-| B1 | `FullScreenInfoDialogButton` | Icône info + dialogue plein écran ; fermeture par bouton et Échap ; focus rendu au déclencheur ; contenu lu depuis un fichier de contenu séparé | À faire |
-| B2 | Panneau latéral d'aide | Composant réutilisable, mêmes règles d'accessibilité | À faire (selon A2) |
-| B3 | Popover d'aide courte | Définition d'un champ ou d'un statut | À faire (selon A2) |
-| B4 | Codes d'erreur stables côté serveur | Un code et des paramètres, jamais du texte libre | À faire (selon A3) |
-| B5 | `describeStudentOperationError` | Fonction pure : code et paramètres vers une phrase ; dit toujours si quelque chose a été écrit | À faire |
-| B6 | Fichier unique des messages | Catalogue du plan (doublon, ancien élève, homonyme, tuteur proche, pièce manquante, dossier incomplet, date invalide, colonne inconnue, classe pleine, déjà inscrit, inactif, imprévue avec code de référence) | À faire |
-| B7 | Paramètres : niveaux, séries, périodes | Données par école et par année ; valeurs de départ Togo (primaire CP1 à CM2 en trois sous-cycles, collège 6e à 3e, lycée 2nde à Tle avec séries A4, C, D, trois trimestres) ; rien en dur ; aucune règle de passage livrée par défaut | À faire (selon A4) |
-| B8 | Lieu de naissance aligné sur 120 | Saisie directe et import | À faire |
+| B1 | `FullScreenInfoDialogButton` | Enveloppe de `ReusableDialog` (A1) avec l'icône `info` existante ; contenu lu depuis un fichier de contenu séparé ; `aria-label` obligatoire | À faire |
+| B2 | Panneau latéral d'aide | Réutiliser `Drawer` (A2) ; ne créer qu'un enrobage d'aide si `Drawer` ne convient pas | À faire |
+| B3 | Popover d'aide courte | **À créer** dans `@epe/ui` (A2) : définition d'un champ ou d'un statut, fermeture par Échap | À faire |
+| B4 | Codes d'erreur stables | Renseigner `code` dans `RpcResult` (A3) en généralisant le patron `EnrollmentRefusal` ; commencer par import, inscription et élève | À faire |
+| B5 | `describeStudentOperationError` | Fonction pure desktop : code et paramètres vers une phrase ; repli sur le texte serveur pour une action non migrée ; dit si quelque chose a été écrit | À faire |
+| B6 | Fichier unique des messages | Catalogue du plan, réutilise `ENROLLMENT_REFUSAL_MESSAGE` comme point de départ | À faire |
+| B7 | Séries de départ | Proposer A4, C, D dans la structure de départ du desktop (A4) ; sous-cycles et règles de passage reportés au lot 8 | À faire |
+| B8 | Lieu de naissance à 120 | Saisie directe (`services/student/validation.ts`) alignée sur l'import (A11) | À faire |
 
 ## Tests prévus
 
@@ -72,4 +69,5 @@ Les points A5 à A10 servent les phases 1 à 4 ; ils sont audités ici pour vali
 
 | Date | Événement | Reste à faire |
 | --- | --- | --- |
-| 2026-12-20 | Fichier créé. Dépôt non accessible dans la session de rédaction : audit A1 à A10 non fait | Lancer l'audit dans une session qui a le dépôt |
+| 2026-12-20 | Fichier créé ; dépôt non accessible dans la session de rédaction | Audit |
+| 2026-12-20 | Audit A1 à A11 fait sur le dépôt cloné (commit `62e5b67`) ; livrables B réduits (dialogue, panneau et séries déjà là) | Coder B1 à B8, tests, recette |

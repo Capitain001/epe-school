@@ -11,7 +11,7 @@ Règle de tenue : ce fichier est mis à jour à chaque fin de session de travail
 | --- | --- | --- | --- |
 | Recherche | Structure administrative, UX, cadre togolais | Terminée et validée | (voir ELEVE.md) |
 | Plan | Révision 2 + questions ouvertes tranchées | Terminé | `ELEVE.md` |
-| 0. Socle | Aides à trois niveaux, erreurs lisibles, paramètres | En cours : audit du dépôt à faire | `ELEVE-phase-0.md` |
+| 0. Socle | Aides à trois niveaux, erreurs lisibles, paramètres | En cours : audit terminé, livrables à coder | `ELEVE-phase-0.md` |
 | 1. Amorçage | Import élèves sûr (lots 1 à 3) | Non commencée | à créer |
 | 2. Inscription | Inscription en lot (lot 4) | Non commencée | à créer |
 | 3. Fiche élève | Sections, contacts, carte d'inscription (lot 7) | Non commencée | à créer |
@@ -43,10 +43,11 @@ Légende : Non commencée · En cours · Bloquée · Terminée (tests verts et r
 
 ## Blocages en cours
 
-- L'audit du dépôt n'a pas pu être fait dans la session de rédaction du plan : le dépôt `epe-school` n'y était pas accessible. L'audit se fait dans une session qui a le dépôt (par exemple Claude Code ouvert sur le projet).
+Aucun. Le dépôt est cloné depuis `github.com/Capitain001/epe-school` ; la génération Prisma demande le contournement noté dans le journal (`binaries.prisma.sh` est bloqué dans le bac à sable).
 
 ## Journal général
 
 | Date | Événement |
 | --- | --- |
 | 2026-12-20 | Recherche close, plan révisé (révision 2) validé, questions ouvertes tranchées, fichiers de suivi créés |
+| 2026-12-20 | Audit du dépôt fait (A1 à A11). Constats clés : dialogue, panneau (`Drawer`), indicateurs de tuteur, niveaux, séries et trimestres existent déjà ; manquent le popover, les codes d'erreur stables, le type d'entrée, l'urgence avec ordre, le sous-cycle, les règles de passage |
