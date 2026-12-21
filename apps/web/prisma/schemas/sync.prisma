@@ -97,15 +97,17 @@ model SyncChange {
   @@schema("public")
 }
 
-// ─── T1d : Curseur de réplication hub ↔ cloud (D17, D18) ─────────────────────
+// ─── T1d : Curseur de réplication hub ↔ cloud (D17, D18, T1d-suite §3.1) ─────
 // Côté hub : mémorise jusqu'à quel `seq` local le cloud a accusé réception.
-// Côté cloud : mémorise le dernier `seq` reçu par `(schoolId, hubId)` et sert
+// Côté cloud : mémorise le dernier `seq` reçu par `(schoolId, hubId, tier)` et sert
 // d'indicateur de hub actif (D16) ainsi que de détecteur de `RESET` (D18).
+// `tier` = 0 (global / SINGLE_SNAPSHOT) ou 1..5 (curseur par niveau en TIERED_CATCHUP).
 model ReplicationCursor {
   id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   schoolId          String    @db.Uuid
   hubId             String
   target            String // URL cloud côté hub, ou "cloud" côté serveur cloud
+  tier              Int       @default(0)
   lastReplicatedSeq BigInt    @default(0)
   lastAckAt         DateTime?
   createdAt         DateTime  @default(now())
@@ -113,7 +115,7 @@ model ReplicationCursor {
 
   school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
 
-  @@unique([schoolId, hubId, target])
+  @@unique([schoolId, hubId, target, tier])
   @@index([schoolId])
   @@schema("public")
 }
@@ -140,5 +142,72 @@ model DocumentFileReplication {
 
   @@unique([documentId, target])
   @@index([schoolId])
+  @@schema("public")
+}
+
+// ─── T1d-suite (§4.2) : Enrôlement cryptographique du hub côté cloud ─────────
+
+enum HubEnrollmentStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+
+  @@schema("public")
+}
+
+// Code jetable (15 min) généré par un ADMIN connecté au cloud, saisi sur le hub
+// pour empêcher tout spam sur POST /api/hub/enroll. Jamais stocké en clair.
+model HubEnrollmentCode {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId    String    @db.Uuid
+  codeHash    String    @unique
+  createdById String    @db.Uuid
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId])
+  @@schema("public")
+}
+
+// Identité Ed25519 d'un hub autorisé à répliquer une école vers le cloud.
+// Un seul hub ACTIVE par école (index partiel dans 95_replication_journal.sql, D16).
+model HubEnrollment {
+  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId     String              @db.Uuid
+  hubId        String
+  publicKeyHex String
+  fingerprint  String
+  shortCode    String
+  status       HubEnrollmentStatus @default(PENDING)
+  enrolledAt   DateTime            @default(now())
+  lastSeenAt   DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, hubId])
+  @@index([schoolId, status])
+  @@schema("public")
+}
+
+// ─── T1d-suite (Q2 / D20) : Agrégats finance par école (vue fondateur cloud) ─
+// Calculé sur le hub et poussé dans le flux de réplication ; aucune table finance
+// nominative n'est répliquée vers le cloud. Hors journal de synchro.
+model SchoolMetricsSnapshot {
+  schoolId           String   @id @db.Uuid
+  hubId              String
+  activeEnrollments  Int
+  totalReceiptsCents BigInt
+  totalUnpaidCents   BigInt
+  computedAt         DateTime
+  updatedAt          DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
   @@schema("public")
 }

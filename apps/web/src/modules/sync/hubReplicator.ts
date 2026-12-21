@@ -35,10 +35,11 @@ export async function pushHubChangesToCloud(input: {
     }),
     prisma.replicationCursor.findUnique({
       where: {
-        schoolId_hubId_target: {
+        schoolId_hubId_target_tier: {
           schoolId: input.schoolId,
           hubId: input.hubId,
           target,
+          tier: 0,
         },
       },
       select: { lastReplicatedSeq: true },
@@ -97,16 +98,18 @@ export async function pushHubChangesToCloud(input: {
     // D18 : curseur avancé uniquement après accusé explicite du cloud.
     await prisma.replicationCursor.upsert({
       where: {
-        schoolId_hubId_target: {
+        schoolId_hubId_target_tier: {
           schoolId: input.schoolId,
           hubId: input.hubId,
           target,
+          tier: 0,
         },
       },
       create: {
         schoolId: input.schoolId,
         hubId: input.hubId,
         target,
+        tier: 0,
         lastReplicatedSeq: BigInt(ack.ackedSeq),
         lastAckAt: new Date(),
       },

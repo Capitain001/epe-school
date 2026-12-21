@@ -36,6 +36,12 @@ RETURNS void AS $$
 DECLARE
   v_seq bigint;
 BEGIN
+  -- T1d-suite §3.2 : côté cloud, la transaction de réplication pose `SET LOCAL epe.skip_sync_journal = 'on'`
+  -- afin de ne jamais ré-alimenter SyncChange / SyncCursor lors d'un upsert répliqué.
+  IF current_setting('epe.skip_sync_journal', true) = 'on' THEN
+    RETURN;
+  END IF;
+
   v_seq := "public"."sync_next_seq"(p_school_id);
   INSERT INTO "public"."SyncChange" ("schoolId", "entity", "entityId", "seq", "op", "changedAt")
   VALUES (p_school_id, p_entity, p_entity_id, v_seq, p_op::"public"."SyncChangeOp", NOW())

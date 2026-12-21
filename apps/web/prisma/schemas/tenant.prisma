@@ -144,8 +144,11 @@ model School {
   syncReceipts           SyncReceipt[]
   syncCursor             SyncCursor?
   syncChanges            SyncChange[]
-  replicationCursors     ReplicationCursor[]
+  replicationCursors       ReplicationCursor[]
   documentFileReplications DocumentFileReplication[]
+  hubEnrollmentCodes       HubEnrollmentCode[]
+  hubEnrollments           HubEnrollment[]
+  metricsSnapshot          SchoolMetricsSnapshot?
   disciplineIncidents    DisciplineIncident[]
   disciplineSanctions    DisciplineSanction[]
   announcements          Announcement[]
