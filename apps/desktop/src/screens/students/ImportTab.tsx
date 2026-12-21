@@ -6,6 +6,7 @@ import {
   dangerLinkClass,
   EmptyState,
   FormError,
+  FullScreenInfoDialogButton,
   Icon,
   linkButtonClass,
   LoadingList,
@@ -26,6 +27,7 @@ import {
   type PeopleImportKind,
 } from '../../lib/peopleLot2'
 import { dataOf, expectData, useActionRunner, useApiData } from '../../lib/useApiData'
+import { STUDENT_HELP } from '../../content/studentHelp'
 
 type Api = ReturnType<typeof createApi>
 type InputMode = 'file' | 'paste'
@@ -37,27 +39,6 @@ type PreviewResult = {
   validRows: number
   errorRows: number
   errors: { rowNumber: number; errors: { field: string; message: string }[] }[]
-}
-
-const EXPECTED_COLUMNS: Record<PeopleImportKind, { label: string; required?: boolean }[]> = {
-  STUDENTS: [
-    { label: 'Nom', required: true },
-    { label: 'Prénom', required: true },
-    { label: 'Sexe (M/F)' },
-    { label: 'Date de naissance (AAAA-MM-JJ)' },
-    { label: 'Lieu de naissance' },
-  ],
-  TEACHERS: [
-    { label: 'Nom', required: true },
-    { label: 'Prénom', required: true },
-    { label: 'Date d’embauche (AAAA-MM-JJ)' },
-    { label: 'Contrat (PERMANENT / CONTRACT / VACATAIRE)' },
-  ],
-  GUARDIANS: [
-    { label: 'Nom', required: true },
-    { label: 'Prénom', required: true },
-    { label: 'Profession' },
-  ],
 }
 
 const FIELD_LABEL: Record<string, string> = {
@@ -190,8 +171,6 @@ export function ImportTab({ api, onApplied }: { api: Api; onApplied: () => void 
 
   if (batches.offline) return <OfflineNotice onRetry={batches.reload} />
 
-  const columns = EXPECTED_COLUMNS[kind]
-
   return (
     <div className="space-y-8">
       {/* Étape 1 : Type de données & modèle attendu */}
@@ -202,6 +181,10 @@ export function ImportTab({ api, onApplied }: { api: Api; onApplied: () => void 
               1
             </span>
             <h3 className="text-sm font-semibold">Choisir le type de données</h3>
+            <FullScreenInfoDialogButton
+              entry={STUDENT_HELP['import.csv']}
+              label="Voir le format CSV attendu et un exemple type"
+            />
           </div>
           <button type="button" className={secondaryButtonClass} onClick={downloadTemplate}>
             <Icon name="book" size={14} />
@@ -229,28 +212,6 @@ export function ImportTab({ api, onApplied }: { api: Api; onApplied: () => void 
               </button>
             )
           })}
-        </div>
-
-        <div className=" px-3.5 py-2.5 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[var(--muted)]">Colonnes attendues :</span>
-            {columns.map((col) => (
-              <span
-                key={col.label}
-                className={`rounded-xs border px-1.5 py-0.5 ${
-                  col.required
-                    ? 'border-[var(--accent)]/40 bg-[var(--background)] font-medium text-[var(--foreground)]'
-                    : 'border-[var(--border)] text-[var(--muted)]'
-                }`}
-              >
-                {col.label}
-                {col.required ? ' *' : ''}
-              </span>
-            ))}
-          </div>
-          <p className="mt-1.5 text-[var(--muted)]">
-            Séparateur <code className="font-mono">;</code> ou <code className="font-mono">,</code> · En-têtes en français ou en anglais acceptés · <span className="font-medium text-[var(--foreground)]">*</span> obligatoire.
-          </p>
         </div>
       </section>
 

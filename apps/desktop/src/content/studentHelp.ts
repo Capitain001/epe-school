@@ -32,4 +32,17 @@ export const STUDENT_HELP = {
       'Cochez « redoublant » quand l’élève est inscrit une seconde fois dans le même niveau. L’information suit l’inscription : elle ne change pas le dossier de l’élève.',
     ],
   },
+  'import.csv': {
+    title: 'Format CSV attendu et exemple type',
+    short: 'Fichier CSV (UTF-8) avec séparateur ; ou , et en-têtes en français ou en anglais.',
+    paragraphs: [
+      'La première ligne doit contenir les noms de colonnes (en français ou en anglais). Le séparateur peut être un point-virgule (;) ou une virgule (,). Aucune donnée n’est enregistrée avant votre confirmation après vérification.',
+      'Exemple type (Élèves) : lastName;firstName;sex;dateOfBirth;birthPlace — MENSAH;Ama;F;2014-05-12;Lomé',
+    ],
+    items: [
+      'Élèves : Nom *, Prénom *, Sexe (M/F), Date de naissance (AAAA-MM-JJ), Lieu de naissance (120 car. max).',
+      'Enseignants : Nom *, Prénom *, Date d’embauche (AAAA-MM-JJ), Contrat (PERMANENT / CONTRACT / VACATAIRE).',
+      'Tuteurs : Nom *, Prénom *, Profession.',
+    ],
+  },
 } as const satisfies HelpCatalog

@@ -1,7 +1,7 @@
 # Progression générale : plan ELEVE
 
 Plan de référence : `docs/plans/ELEVE.md`
-Dernière mise à jour : 2026-12-20
+Dernière mise à jour : 2026-12-21
 
 Règle de tenue : ce fichier est mis à jour à chaque fin de session de travail. Chaque phase en cours a son propre fichier `ELEVE-phase-N.md` dans ce dossier, avec le détail des tâches et le journal.
 
@@ -11,7 +11,7 @@ Règle de tenue : ce fichier est mis à jour à chaque fin de session de travail
 | --- | --- | --- | --- |
 | Recherche | Structure administrative, UX, cadre togolais | Terminée et validée | (voir ELEVE.md) |
 | Plan | Révision 2 + questions ouvertes tranchées | Terminé | `ELEVE.md` |
-| 0. Socle | Aides à trois niveaux, erreurs lisibles, paramètres | En cours : B1 à B8 codés et testés, recette manuelle à passer | `ELEVE-phase-0.md` |
+| 0. Socle | Aides à trois niveaux, erreurs lisibles, paramètres | Terminée (tests verts et recette passée) | `ELEVE-phase-0.md` |
 | 1. Amorçage | Import élèves sûr (lots 1 à 3) | Non commencée | à créer |
 | 2. Inscription | Inscription en lot (lot 4) | Non commencée | à créer |
 | 3. Fiche élève | Sections, contacts, carte d'inscription (lot 7) | Non commencée | à créer |
@@ -52,3 +52,4 @@ Aucun. Le dépôt est cloné depuis `github.com/Capitain001/epe-school` ; la gé
 | 2026-12-20 | Recherche close, plan révisé (révision 2) validé, questions ouvertes tranchées, fichiers de suivi créés |
 | 2026-12-20 | Audit du dépôt fait (A1 à A11). Constats clés : dialogue, panneau (`Drawer`), indicateurs de tuteur, niveaux, séries et trimestres existent déjà ; manquent le popover, les codes d'erreur stables, le type d'entrée, l'urgence avec ordre, le sous-cycle, les règles de passage |
 | 2026-12-20 | Phase 0 : livrables B1 à B8 codés (aides, codes d'erreur stables, catalogue des messages, séries A4/C/D, lieu de naissance à 120) ; tests verts ; reste la recette manuelle |
+| 2026-12-21 | Phase 0 (Socle) clôturée : tests et recette manuelle (4 points) validés, passation mise à jour dans `docs/passasion.md`. Prêt pour la Phase 1 (Amorçage) |

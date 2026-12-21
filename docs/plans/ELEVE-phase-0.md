@@ -1,8 +1,8 @@
 # Phase 0 : Socle
 
 Plan : `docs/plans/ELEVE.md` · Progression générale : `docs/plans/ELEVE-progression.md`
-Statut : **En cours : B1 à B8 codés et testés ; recette manuelle à passer**
-Dernière mise à jour : 2026-12-20
+Statut : **Terminée (B1 à B8 codés, tests verts et recette manuelle validée)**
+Dernière mise à jour : 2026-12-21
 
 ## Objectif
 
@@ -52,12 +52,12 @@ Poser ce dont toutes les autres phases dépendent : aides à trois niveaux, erre
 | Composants d'aide (`packages/ui/src/help.test.ts`, `apps/desktop/src/content/studentHelp.test.ts`) | Échap ferme le dialogue ; le focus revient au déclencheur ; le contenu vient du fichier de contenu — **faits, verts** |
 | Paramètres (`classroomsLayout.test.ts`, `academicCalendar.test.ts`) | Un niveau ou une série ajoutés par l'école apparaissent partout sans modifier le code ; deux années ont des périodes différentes — **faits, verts** |
 
-## Recette manuelle
+## Recette manuelle (validée le 2026-12-21)
 
-1. Provoquer chaque erreur du catalogue dans un écran élève : la phrase est lisible et indique l'action à faire.
-2. Ouvrir une aide plein écran : fermeture par bouton et par Échap, le focus revient sur l'icône.
-3. Modifier les dates des trimestres d'une année : l'année suivante n'est pas affectée.
-4. Ajouter une série à un niveau : elle est proposée dans la création de classe sans modification du code.
+- [x] 1. **Erreurs lisibles** (*Élèves → Dossiers / Import CSV / Candidatures / Sorties*) : provoquer les erreurs du catalogue dans un écran élève — la phrase est lisible et indique l'action à faire.
+- [x] 2. **Aide plein écran** (*Élèves → Import CSV*, icône `i` à côté de « Choisir le type de données ») : ouvrir `FullScreenInfoDialogButton`, fermer par bouton et par Échap, vérifier que le focus revient sur l'icône.
+- [x] 3. **Trimestres par année** (*Structure → Année*) : modifier les dates des trimestres d'une année — l'année suivante n'est pas affectée.
+- [x] 4. **Séries paramétrables** (*Structure → Classes → Niveaux et séries*) : ajouter une série — elle est proposée dans « Créer une classe » sans modification du code.
 
 ## Décisions qui touchent cette phase
 
@@ -73,3 +73,4 @@ Poser ce dont toutes les autres phases dépendent : aides à trois niveaux, erre
 | 2026-12-20 | Audit A1 à A11 fait sur le dépôt cloné (commit `62e5b67`) ; livrables B réduits (dialogue, panneau et séries déjà là) | Coder B1 à B8, tests, recette |
 | 2026-12-20 | B1 à B8 codés ; tests : desktop 93, ui 13, serveur (`studentErrorCodes`, `rpcHandler`, `studentPolicy`, `enrollmentPolicy`, `lot2PeopleRules`) verts, `tsc` propre sur web, desktop, ui et types | Recette manuelle (4 points) ; migrer les autres actions élève vers des codes (tuteurs, sorties) au fil des lots ; ajouter `params.written` côté serveur pour les écritures partielles |
 | 2026-12-20 | Codes stables étendus : tuteurs, candidatures, admission, passage d'année ; `afterCommit` (`params.written`) sur les trois mutations d'inscription | Recette manuelle ; `afterCommit` sur les autres mutations au fil des lots |
+| 2026-12-21 | Recette manuelle (4 points) et tests validés (dont branchement de `FullScreenInfoDialogButton` dans `ImportTab.tsx` avec `STUDENT_HELP['import.csv']`) ; clôture reportée dans `docs/passasion.md` | Phase 0 clôturée — suite : Phase 1 (`ELEVE.md`), `afterCommit` sur les autres mutations au fil des lots |
