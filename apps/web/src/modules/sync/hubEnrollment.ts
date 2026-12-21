@@ -80,7 +80,7 @@ export async function enrollHubWithCode(input: {
   const codeHash = hashEnrollmentCode(input.code)
   const record = await findHubEnrollmentCodeByHash(codeHash)
   const check = checkEnrollmentCodeRecord(record, input.code, now)
-  if (!check.ok || !record) {
+  if (!check.ok) {
     const msg =
       check.reason === 'EXPIRED'
         ? 'Code d’enrôlement expiré'
@@ -89,6 +89,7 @@ export async function enrollHubWithCode(input: {
           : 'Code d’enrôlement invalide'
     return { error: msg, status: 401 }
   }
+  if (!record) return { error: 'Code d’enrôlement invalide', status: 401 }
 
   const message = buildHubEnrollMessage({ hubId, codeHash, timestampMs })
   if (!verifyEd25519HexSignature(message, input.signatureHex, publicKeyHex)) {
