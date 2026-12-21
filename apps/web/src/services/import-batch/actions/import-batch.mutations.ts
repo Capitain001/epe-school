@@ -38,6 +38,7 @@ export async function applyImportBatchAction(input: ApplyImportBatchInput) {
   try {
     const data = await applyImportBatch(auth.data.schoolId, parsed.output.batchId, {
       skipErrorRows: parsed.output.skipErrorRows,
+      decisions: parsed.output.decisions,
     })
     logAuditAsync({
       userId: auth.data.user.id,
@@ -45,7 +46,12 @@ export async function applyImportBatchAction(input: ApplyImportBatchInput) {
       action: 'CREATE',
       resource: 'IMPORT_BATCH',
       resourceId: data.batchId,
-      details: { appliedCount: data.appliedCount },
+      details: {
+        appliedCount: data.appliedCount,
+        createdCount: data.createdCount,
+        readmittedCount: data.readmittedCount,
+        skippedCount: data.skippedCount,
+      },
     })
     return { data }
   } catch (error) {

@@ -1,8 +1,16 @@
 // Règles pures de validation / normalisation des lignes d'import (dry-run, testables sans DB).
 import { BIRTH_PLACE_MAX_LENGTH } from '../../services/student/policy.ts'
 
+export const MAX_STUDENT_IMPORT_ROWS = 500
+export const MATRICULE_MAX_LENGTH = 40
+export const NATIONAL_ID_MAX_LENGTH = 60
+export const CLASSROOM_NAME_MAX_LENGTH = 100
+export const GUARDIAN_PHONE_MAX_LENGTH = 30
+
 export type PeopleImportKind = 'STUDENTS' | 'TEACHERS' | 'GUARDIANS'
 export type SupportedImportKind = PeopleImportKind | 'GRADES'
+
+export type GuardianRelationship = 'FATHER' | 'MOTHER' | 'TUTOR' | 'OTHER'
 
 export type NormalizedGradeRow = {
   evaluationId: string
@@ -15,12 +23,23 @@ export type NormalizedGradeRow = {
 
 export type ImportFieldError = { field: string; message: string }
 
+export type NormalizedStudentGuardian = {
+  firstName: string
+  lastName: string
+  phone: string
+  relationship: GuardianRelationship
+}
+
 export type NormalizedStudentRow = {
   firstName: string
   lastName: string
+  matricule: string | null
   sex: 'MALE' | 'FEMALE' | null
   dateOfBirth: string | null
   birthPlace: string | null
+  nationalId: string | null
+  classroomName: string | null
+  guardian: NormalizedStudentGuardian | null
 }
 
 export type NormalizedTeacherRow = {
@@ -50,33 +69,57 @@ export type EvaluatedImportRow = {
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+const FR_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/
 const EMPLOYMENT_SET = new Set(['PERMANENT', 'CONTRACT', 'VACATAIRE'])
 
 function cleanText(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : ''
+  return typeof value === 'string' ? value.trim() : typeof value === 'number' && Number.isFinite(value) ? String(value) : ''
 }
 
 function parseSex(raw: unknown): { value: 'MALE' | 'FEMALE' | null; error?: string } {
   const text = cleanText(raw).toUpperCase()
   if (!text) return { value: null }
-  if (text === 'M' || text === 'MALE' || text === 'H' || text === 'HOMME' || text === 'MASCULIN') {
+  if (text === 'M' || text === 'MALE' || text === 'H' || text === 'HOMME' || text === 'MASCULIN' || text === 'GARCON' || text === 'GARÇON') {
     return { value: 'MALE' }
   }
-  if (text === 'F' || text === 'FEMALE' || text === 'FEMME' || text === 'FEMININ' || text === 'FÉMININ') {
+  if (text === 'F' || text === 'FEMALE' || text === 'FEMME' || text === 'FEMININ' || text === 'FÉMININ' || text === 'FILLE') {
     return { value: 'FEMALE' }
   }
-  return { value: null, error: 'Sexe invalide (M/F ou MALE/FEMALE attendu)' }
+  return { value: null, error: 'Sexe invalide (M ou F attendu)' }
 }
 
-function parseIsoDate(raw: unknown, fieldLabel: string): { value: string | null; error?: string } {
+function parseDate(raw: unknown, fieldLabel: string): { value: string | null; error?: string } {
   const text = cleanText(raw)
   if (!text) return { value: null }
-  if (!ISO_DATE.test(text)) return { value: null, error: `${fieldLabel} invalide (AAAA-MM-JJ attendu)` }
-  const parsed = new Date(`${text}T00:00:00.000Z`)
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text) {
-    return { value: null, error: `${fieldLabel} invalide` }
+
+  let iso = text
+  const frMatch = FR_DATE.exec(text)
+  if (frMatch) {
+    iso = `${frMatch[3]}-${frMatch[2]}-${frMatch[1]}`
+  } else if (!ISO_DATE.test(text)) {
+    return { value: null, error: `La date « ${text} » est invalide. Format attendu : 31/01/2012 ou 2012-01-31.` }
   }
-  return { value: text }
+
+  const parsed = new Date(`${iso}T00:00:00.000Z`)
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== iso) {
+    return { value: null, error: `La date « ${text} » n’existe pas (${fieldLabel}).` }
+  }
+  return { value: iso }
+}
+
+function parseRelationship(raw: unknown): { value: GuardianRelationship; error?: string } {
+  const text = cleanText(raw)
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+  if (!text) return { value: 'TUTOR' }
+  if (text === 'FATHER' || text === 'PERE' || text === 'PAPA') return { value: 'FATHER' }
+  if (text === 'MOTHER' || text === 'MERE' || text === 'MAMAN') return { value: 'MOTHER' }
+  if (text === 'TUTOR' || text === 'TUTEUR' || text === 'TUTRICE' || text === 'RESPONSABLE') return { value: 'TUTOR' }
+  if (text === 'OTHER' || text === 'AUTRE' || text === 'ONCLE' || text === 'TANTE' || text === 'FRERE' || text === 'SOEUR') {
+    return { value: 'OTHER' }
+  }
+  return { value: 'TUTOR', error: 'Lien tuteur non reconnu (Père, Mère, Tuteur ou Autre attendu)' }
 }
 
 function validateName(row: Record<string, unknown>, errors: ImportFieldError[]) {
@@ -89,7 +132,20 @@ function validateName(row: Record<string, unknown>, errors: ImportFieldError[]) 
   return { firstName, lastName }
 }
 
-export function validateImportRows(kind: PeopleImportKind, rawRows: readonly Record<string, unknown>[]) {
+export type StudentImportValidationOptions = {
+  /** Noms de classes existantes de l'année courante (en minuscules normalisées) pour vérifier `classroomName`. */
+  knownClassroomNames?: ReadonlySet<string>
+}
+
+export function normalizeClassroomKey(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+export function validateImportRows(
+  kind: PeopleImportKind,
+  rawRows: readonly Record<string, unknown>[],
+  options: StudentImportValidationOptions = {},
+) {
   const evaluated: EvaluatedImportRow[] = []
 
   for (let i = 0; i < rawRows.length; i++) {
@@ -99,10 +155,15 @@ export function validateImportRows(kind: PeopleImportKind, rawRows: readonly Rec
     const { firstName, lastName } = validateName(row, errors)
 
     if (kind === 'STUDENTS') {
+      const matricule = cleanText(row.matricule) || null
+      if (matricule && matricule.length > MATRICULE_MAX_LENGTH) {
+        errors.push({ field: 'matricule', message: `Matricule trop long (${MATRICULE_MAX_LENGTH} max)` })
+      }
+
       const sex = parseSex(row.sex)
       if (sex.error) errors.push({ field: 'sex', message: sex.error })
 
-      const dob = parseIsoDate(row.dateOfBirth, 'Date de naissance')
+      const dob = parseDate(row.dateOfBirth, 'Date de naissance')
       if (dob.error) errors.push({ field: 'dateOfBirth', message: dob.error })
 
       const birthPlace = cleanText(row.birthPlace) || null
@@ -110,12 +171,73 @@ export function validateImportRows(kind: PeopleImportKind, rawRows: readonly Rec
         errors.push({ field: 'birthPlace', message: `Lieu de naissance trop long (${BIRTH_PLACE_MAX_LENGTH} max)` })
       }
 
+      const nationalId = cleanText(row.nationalId) || null
+      if (nationalId && nationalId.length > NATIONAL_ID_MAX_LENGTH) {
+        errors.push({ field: 'nationalId', message: `Identifiant national trop long (${NATIONAL_ID_MAX_LENGTH} max)` })
+      }
+
+      const classroomName = cleanText(row.classroomName) || null
+      if (classroomName && classroomName.length > CLASSROOM_NAME_MAX_LENGTH) {
+        errors.push({ field: 'classroomName', message: `Nom de classe trop long (${CLASSROOM_NAME_MAX_LENGTH} max)` })
+      } else if (
+        classroomName &&
+        options.knownClassroomNames &&
+        options.knownClassroomNames.size > 0 &&
+        !options.knownClassroomNames.has(normalizeClassroomKey(classroomName))
+      ) {
+        errors.push({
+          field: 'classroomName',
+          message: `Classe « ${classroomName} » introuvable dans l’année en cours`,
+        })
+      }
+
+      const guardianLastName = cleanText(row.guardianLastName)
+      const guardianFirstName = cleanText(row.guardianFirstName)
+      const guardianPhone = cleanText(row.guardianPhone)
+      const guardianRelRaw = cleanText(row.guardianRelationship)
+      const hasAnyGuardian = Boolean(guardianLastName || guardianFirstName || guardianPhone || guardianRelRaw)
+
+      let guardian: NormalizedStudentGuardian | null = null
+      if (hasAnyGuardian) {
+        if (!guardianPhone) {
+          errors.push({ field: 'guardianPhone', message: 'Téléphone du tuteur obligatoire dès qu’un tuteur est renseigné' })
+        } else if (guardianPhone.length > GUARDIAN_PHONE_MAX_LENGTH) {
+          errors.push({ field: 'guardianPhone', message: `Téléphone du tuteur trop long (${GUARDIAN_PHONE_MAX_LENGTH} max)` })
+        }
+        if (!guardianLastName) {
+          errors.push({ field: 'guardianLastName', message: 'Nom du tuteur requis' })
+        } else if (guardianLastName.length > 100) {
+          errors.push({ field: 'guardianLastName', message: 'Nom du tuteur trop long (100 max)' })
+        }
+        if (!guardianFirstName) {
+          errors.push({ field: 'guardianFirstName', message: 'Prénom du tuteur requis' })
+        } else if (guardianFirstName.length > 100) {
+          errors.push({ field: 'guardianFirstName', message: 'Prénom du tuteur trop long (100 max)' })
+        }
+        const rel = parseRelationship(guardianRelRaw)
+        if (rel.error) {
+          errors.push({ field: 'guardianRelationship', message: rel.error })
+        }
+        if (guardianLastName && guardianFirstName && guardianPhone && !rel.error) {
+          guardian = {
+            firstName: guardianFirstName,
+            lastName: guardianLastName,
+            phone: guardianPhone,
+            relationship: rel.value,
+          }
+        }
+      }
+
       const normalized: NormalizedStudentRow = {
         firstName,
         lastName,
+        matricule,
         sex: sex.value,
         dateOfBirth: dob.value,
         birthPlace,
+        nationalId,
+        classroomName,
+        guardian,
       }
       evaluated.push({
         rowNumber,
@@ -124,7 +246,7 @@ export function validateImportRows(kind: PeopleImportKind, rawRows: readonly Rec
         errors,
       })
     } else if (kind === 'TEACHERS') {
-      const hireDate = parseIsoDate(row.hireDate, 'Date d’embauche')
+      const hireDate = parseDate(row.hireDate, 'Date d’embauche')
       if (hireDate.error) errors.push({ field: 'hireDate', message: hireDate.error })
 
       const empRaw = cleanText(row.employmentType).toUpperCase()
@@ -206,9 +328,6 @@ export interface GradeImportValidationContext {
 
 /**
  * Validation pure des lignes d'import de notes (`ImportKind.GRADES`, Lot 4.2.b).
- * - Clé élève : `matricule` (jamais le nom).
- * - Vérifie : évaluation existante & non verrouillée, élève inscrit dans la classe,
- *   `0 <= score <= maxScore`, ou `ABS` (`ABSENT`) / `DISP` (`EXCUSED`) avec `score = null`.
  */
 export function validateGradeImportRows(
   rawRows: readonly Record<string, unknown>[],

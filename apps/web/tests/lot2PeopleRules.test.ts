@@ -47,9 +47,13 @@ test('import STUDENTS : validation, normalisation sexe/dates et rapport d’erre
   assert.deepEqual(result.rows[0].data, {
     firstName: 'Ama',
     lastName: 'Mensah',
+    matricule: null,
     sex: 'FEMALE',
     dateOfBirth: '2014-05-12',
     birthPlace: 'Lomé',
+    nationalId: null,
+    classroomName: null,
+    guardian: null,
   })
   assert.equal(result.rows[1].status, 'ERROR')
   assert.equal(result.rows[1].errors[0]?.field, 'dateOfBirth')
@@ -90,4 +94,57 @@ test('import GUARDIANS : validation prénom/nom et profession', () => {
     lastName: 'Amouzou',
     occupation: 'Commerçant',
   })
+})
+
+test('import STUDENTS : matricule, date FR, tuteur obligatoire téléphone, lien et classe inconnue', () => {
+  const result = validateImportRows(
+    'STUDENTS',
+    [
+      {
+        firstName: 'Ama',
+        lastName: 'Mensah',
+        matricule: '2025-0042',
+        dateOfBirth: '12/05/2014',
+        nationalId: 'TG-99',
+        classroomName: '6e A',
+        guardianLastName: 'Mensah',
+        guardianFirstName: 'Kossi',
+        guardianPhone: '90 11 22 33',
+        guardianRelationship: 'Père',
+      },
+      {
+        firstName: 'Koffi',
+        lastName: 'Kodjo',
+        classroomName: 'Classe Inexistante',
+        guardianLastName: 'Kodjo',
+        guardianFirstName: 'Afi',
+        guardianPhone: '',
+        guardianRelationship: 'Voisin',
+      },
+    ],
+    { knownClassroomNames: new Set(['6e a']) },
+  )
+
+  assert.equal(result.validRows, 1)
+  assert.equal(result.errorRows, 1)
+  assert.deepEqual(result.rows[0].data, {
+    firstName: 'Ama',
+    lastName: 'Mensah',
+    matricule: '2025-0042',
+    sex: null,
+    dateOfBirth: '2014-05-12',
+    birthPlace: null,
+    nationalId: 'TG-99',
+    classroomName: '6e A',
+    guardian: {
+      firstName: 'Kossi',
+      lastName: 'Mensah',
+      phone: '90 11 22 33',
+      relationship: 'FATHER',
+    },
+  })
+  assert.deepEqual(
+    result.rows[1].errors.map((e) => e.field),
+    ['classroomName', 'guardianPhone', 'guardianRelationship'],
+  )
 })

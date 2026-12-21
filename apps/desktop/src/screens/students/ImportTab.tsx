@@ -1,3 +1,5 @@
+// Assistant d'import d'amorçage des élèves : pas-à-pas en 4 étapes (Fichier → Colonnes → Vérification → Terminé).
+// Une seule action primaire par étape, aperçu tabulaire réel avant toute écriture, brouillon séparé de l'historique.
 import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import {
   Badge,
@@ -6,107 +8,168 @@ import {
   dangerLinkClass,
   EmptyState,
   FormError,
-  FullScreenInfoDialogButton,
   Icon,
   linkButtonClass,
   LoadingList,
   OfflineNotice,
   secondaryButtonClass,
-  Spinner,
 } from '@epe/ui'
 import type { createApi } from '../../lib/api'
 import { formatIsoDate } from '../../lib/academicCalendar'
-import { downloadCsv } from '../../lib/exportTable'
+import {
+  applyColumnMapping,
+  buildColumnMapping,
+  type ColumnMappingEntry,
+  type MappedTarget,
+} from '../../lib/columnMapping'
+import {
+  partitionImportBatches,
+  type ImportWizardStep,
+  type RowDecision,
+} from '../../lib/importWizardState'
 import {
   csvTemplateFor,
   IMPORT_KIND_LABEL,
   IMPORT_STATUS_LABEL,
   IMPORT_STATUS_TONE,
-  parseCsvToRows,
+  parseRawCsvTable,
+  parseSpreadsheetFile,
   type ImportStatus,
   type PeopleImportKind,
 } from '../../lib/peopleLot2'
 import { dataOf, expectData, useActionRunner, useApiData } from '../../lib/useApiData'
-import { STUDENT_HELP } from '../../content/studentHelp'
+import { ImportExampleDialogButton } from './ImportExampleDialog'
+import { ImportMappingStep } from './ImportMappingStep'
+import { ImportPreviewStep, type PreviewStudentRow } from './ImportPreviewStep'
 
 type Api = ReturnType<typeof createApi>
 type InputMode = 'file' | 'paste'
 
-type PreviewResult = {
+type PreviewState = {
   id: string
   fileName: string
-  totalRows: number
-  validRows: number
-  errorRows: number
-  errors: { rowNumber: number; errors: { field: string; message: string }[] }[]
+  rows: PreviewStudentRow[]
 }
 
-const FIELD_LABEL: Record<string, string> = {
-  firstName: 'Prénom',
-  lastName: 'Nom',
-  sex: 'Sexe',
-  dateOfBirth: 'Date de naissance',
-  birthPlace: 'Lieu de naissance',
-  hireDate: 'Date d’embauche',
-  employmentType: 'Type de contrat',
-  occupation: 'Profession',
+type AppliedSummary = {
+  fileName: string
+  appliedCount: number
+  createdCount: number
+  readmittedCount: number
+  skippedCount: number
+  preparedClassrooms: { classroomName: string; studentIds: string[] }[]
 }
 
-const IMPORT_KINDS = Object.keys(IMPORT_KIND_LABEL) as PeopleImportKind[]
+const STEPS: { id: ImportWizardStep; label: string }[] = [
+  { id: 'file', label: 'Fichier' },
+  { id: 'mapping', label: 'Colonnes' },
+  { id: 'preview', label: 'Vérification' },
+  { id: 'done', label: 'Terminé' },
+]
 
-/** Import CSV en deux temps : vérification (aperçu + erreurs), puis application atomique ou annulation. */
-export function ImportTab({ api, onApplied }: { api: Api; onApplied: () => void }) {
+export function ImportTab({
+  api,
+  onApplied,
+  onOpenUnassigned,
+}: {
+  api: Api
+  onApplied: () => void
+  onOpenUnassigned?: () => void
+}) {
   const batches = useApiData(() => api.getImportBatchesAction(), [api])
   const writer = useActionRunner()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const [kind, setKind] = useState<PeopleImportKind>('STUDENTS')
+  const [step, setStep] = useState<ImportWizardStep>('file')
   const [inputMode, setInputMode] = useState<InputMode>('file')
   const [dragging, setDragging] = useState(false)
   const [fileName, setFileName] = useState('')
-  const [csvText, setCsvText] = useState('')
-  const [preview, setPreview] = useState<PreviewResult | null>(null)
-  const [parseError, setParseError] = useState<string | null>(null)
+  const [fileFormat, setFileFormat] = useState<'CSV' | 'XLSX'>('CSV')
+  const [pasteText, setPasteText] = useState('')
+  const [rawHeaders, setRawHeaders] = useState<string[]>([])
+  const [rawRows, setRawRows] = useState<string[][]>([])
+  const [mapping, setMapping] = useState<ColumnMappingEntry[]>([])
+  const [preview, setPreview] = useState<PreviewState | null>(null)
+  const [decisions, setDecisions] = useState<Record<string, RowDecision>>({})
+  const [appliedSummary, setAppliedSummary] = useState<AppliedSummary | null>(null)
+  const [localError, setLocalError] = useState<string | null>(null)
 
   const batchRows = dataOf(batches.result)
-  const detectedRows = useMemo(() => (csvText.trim() ? parseCsvToRows(csvText).length : 0), [csvText])
+  const { orphanStudentDrafts, completedHistory } = useMemo(
+    () => partitionImportBatches(batchRows ?? [], preview?.id ?? null),
+    [batchRows, preview?.id],
+  )
 
-  function resetInput() {
-    setFileName('')
-    setCsvText('')
-    setPreview(null)
-    setParseError(null)
-    if (fileInputRef.current) fileInputRef.current.value = ''
-  }
-
-  function selectKind(next: PeopleImportKind) {
-    setKind(next)
-    setPreview(null)
-    setParseError(null)
-  }
+  const currentStepIndex = STEPS.findIndex((s) => s.id === step)
 
   function downloadTemplate() {
-    const content = '\uFEFF' + csvTemplateFor(kind)
+    const content = '\uFEFF' + csvTemplateFor('STUDENTS')
     const blob = new Blob([content], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `modele-${kind.toLowerCase()}.csv`
+    a.download = 'modele-eleves.csv'
     a.click()
     URL.revokeObjectURL(url)
   }
 
+  function resetWizard() {
+    setStep('file')
+    setFileName('')
+    setFileFormat('CSV')
+    setPasteText('')
+    setRawHeaders([])
+    setRawRows([])
+    setMapping([])
+    setPreview(null)
+    setDecisions({})
+    setAppliedSummary(null)
+    setLocalError(null)
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  function applyLoadedTable(name: string, format: 'CSV' | 'XLSX', headers: string[], rows: string[][]) {
+    setFileName(name)
+    setFileFormat(format)
+    setRawHeaders(headers)
+    setRawRows(rows)
+    setMapping(buildColumnMapping(headers))
+    setDecisions({})
+    setAppliedSummary(null)
+    setLocalError(null)
+  }
+
   async function loadFile(file: File | undefined) {
     if (!file) return
-    setFileName(file.name)
-    setCsvText(await file.text())
-    setPreview(null)
-    setParseError(null)
+    setLocalError(null)
+    try {
+      const parsed = await parseSpreadsheetFile(file)
+      if (parsed.headers.length === 0 || parsed.rows.length === 0) {
+        setLocalError('Aucune ligne de données détectée dans ce fichier. Vérifiez la ligne d’en-tête et le contenu.')
+        return
+      }
+      applyLoadedTable(file.name, parsed.format, parsed.headers, parsed.rows)
+    } catch (error) {
+      setLocalError(error instanceof Error ? error.message : 'Impossible de lire ce fichier.')
+    }
   }
 
   async function onFileChange(event: ChangeEvent<HTMLInputElement>) {
     await loadFile(event.target.files?.[0])
     if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  function onPasteChange(text: string) {
+    setPasteText(text)
+    setLocalError(null)
+    if (!text.trim()) {
+      setRawHeaders([])
+      setRawRows([])
+      setMapping([])
+      return
+    }
+    const parsed = parseRawCsvTable(text)
+    applyLoadedTable('eleves-colles.csv', 'CSV', parsed.headers, parsed.rows)
   }
 
   function onDragOver(event: DragEvent<HTMLDivElement>) {
@@ -124,326 +187,434 @@ export function ImportTab({ api, onApplied }: { api: Api; onApplied: () => void 
     await loadFile(event.dataTransfer.files?.[0])
   }
 
-  async function runDryRun() {
-    setParseError(null)
-    const rows = parseCsvToRows(csvText)
-    if (rows.length === 0) {
-      setParseError('Aucune ligne détectée : vérifiez la ligne d’en-tête et le séparateur (; ou ,).')
+  function updateMappingTarget(columnIndex: number, target: MappedTarget) {
+    setMapping((prev) =>
+      prev.map((entry) => (entry.columnIndex === columnIndex ? { ...entry, target } : entry)),
+    )
+  }
+
+  function updateDecision(rowNumber: number, patch: Partial<RowDecision>) {
+    setDecisions((prev) => ({
+      ...prev,
+      [String(rowNumber)]: { ...prev[String(rowNumber)], ...patch },
+    }))
+  }
+
+  async function runVerification() {
+    setLocalError(null)
+    const mappedRows = applyColumnMapping(rawRows, mapping)
+    if (mappedRows.length === 0) {
+      setLocalError('Aucune ligne exploitable après association des colonnes.')
       return
     }
-    let result: PreviewResult | null = null
+
+    let result: PreviewState | null = null
     const done = await writer.run(async () => {
       const data = expectData(
         await api.previewImportBatchAction({
-          kind,
-          fileName: fileName.trim() || `${kind.toLowerCase()}.csv`,
-          rows,
+          kind: 'STUDENTS',
+          fileName: fileName.trim() || 'eleves.csv',
+          rows: mappedRows,
+          replaceBatchId: preview?.id,
         }),
       )
-      result = data
+      result = {
+        id: data.id,
+        fileName: data.fileName,
+        rows: (data.rows ?? []) as PreviewStudentRow[],
+      }
     }, 'Vérification terminée')
+
     if (done && result) {
       setPreview(result)
+      setDecisions({})
+      setStep('preview')
       batches.reload()
     }
   }
 
-  async function confirmBatch(batchId: string) {
+  async function confirmImport() {
+    if (!preview) return
+    let summary: AppliedSummary | null = null
     const done = await writer.run(async () => {
-      expectData(await api.applyImportBatchAction({ batchId }))
+      const data = expectData(
+        await api.applyImportBatchAction({
+          batchId: preview.id,
+          decisions,
+        }),
+      )
+      summary = {
+        fileName: preview.fileName,
+        appliedCount: data.appliedCount,
+        createdCount: data.createdCount,
+        readmittedCount: data.readmittedCount,
+        skippedCount: data.skippedCount,
+        preparedClassrooms: data.preparedClassrooms ?? [],
+      }
     }, 'Import appliqué')
-    if (done) {
-      resetInput()
+
+    if (done && summary) {
+      setPreview(null)
+      setAppliedSummary(summary)
+      setStep('done')
       batches.reload()
       onApplied()
     }
   }
 
-  async function cancelBatch(batchId: string) {
+  async function abandonBatch(batchId: string, resetAfter: boolean) {
     const done = await writer.run(async () => {
       expectData(await api.cancelImportBatchAction({ batchId }))
-    }, 'Lot annulé')
+    }, 'Vérification abandonnée')
     if (done) {
-      if (preview?.id === batchId) setPreview(null)
+      if (resetAfter) resetWizard()
       batches.reload()
     }
   }
 
   if (batches.offline) return <OfflineNotice onRetry={batches.reload} />
 
+  const samplePreviewRows = rawRows.slice(0, 5)
+
   return (
     <div className="space-y-8">
-      {/* Étape 1 : Type de données & modèle attendu */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-semibold text-[var(--accent-foreground)]">
-              1
-            </span>
-            <h3 className="text-sm font-semibold">Choisir le type de données</h3>
-            <FullScreenInfoDialogButton
-              entry={STUDENT_HELP['import.csv']}
-              label="Voir le format CSV attendu et un exemple type"
-            />
-          </div>
-          <button type="button" className={secondaryButtonClass} onClick={downloadTemplate}>
-            <Icon name="book" size={14} />
-            Télécharger le modèle ({IMPORT_KIND_LABEL[kind]})
-          </button>
-        </div>
-
-        <div className="inline-flex rounded-xs border border-[var(--border)] p-0.5" role="radiogroup" aria-label="Type d’import">
-          {IMPORT_KINDS.map((value) => {
-            const active = kind === value
+      {/* En-tête de l'assistant : pas-à-pas + aide plein écran + modèle CSV */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
+        <ol className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm" aria-label="Étapes de l’import élèves">
+          {STEPS.map((item, idx) => {
+            const isCurrent = idx === currentStepIndex
+            const isDone = idx < currentStepIndex
             return (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => selectKind(value)}
-                className={`rounded-xs px-3.5 py-1.5 text-sm transition ${
-                  active
-                    ? 'bg-[var(--accent)] font-medium text-[var(--accent-foreground)]'
-                    : 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]'
+              <li
+                key={item.id}
+                aria-current={isCurrent ? 'step' : undefined}
+                className={`inline-flex items-center gap-2 ${
+                  isCurrent
+                    ? 'font-semibold text-[var(--foreground)]'
+                    : isDone
+                      ? 'text-[var(--foreground)]'
+                      : 'text-[var(--muted)]'
                 }`}
               >
-                {IMPORT_KIND_LABEL[value]}
-              </button>
+                <span
+                  className={`inline-flex h-5 w-5 items-center justify-center rounded-xs text-xs tabular-nums ${
+                    isCurrent
+                      ? 'bg-[var(--accent)] font-semibold text-[var(--accent-foreground)]'
+                      : isDone
+                        ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                        : 'border border-[var(--border)] text-[var(--muted)]'
+                  }`}
+                >
+                  {isDone ? <Icon name="check" size={12} /> : idx + 1}
+                </span>
+                <span>{item.label}</span>
+              </li>
             )
           })}
-        </div>
-      </section>
+        </ol>
 
-      {/* Étape 2 : Charger le fichier ou coller du CSV */}
-      <section className="space-y-3 border-t border-[var(--border)] pt-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-semibold text-[var(--accent-foreground)]">
-              2
-            </span>
-            <h3 className="text-sm font-semibold">Fournir le CSV</h3>
-          </div>
-          <div className="flex items-center gap-3 text-xs">
-            <button
-              type="button"
-              onClick={() => setInputMode('file')}
-              className={inputMode === 'file' ? 'font-medium text-[var(--foreground)] underline underline-offset-4' : linkButtonClass}
-            >
-              Importer un fichier
-            </button>
-            <span className="text-[var(--border)]">|</span>
-            <button
-              type="button"
-              onClick={() => setInputMode('paste')}
-              className={inputMode === 'paste' ? 'font-medium text-[var(--foreground)] underline underline-offset-4' : linkButtonClass}
-            >
-              Coller / éditer le texte
-            </button>
-          </div>
-        </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".csv,text/csv"
-          className="hidden"
-          onChange={onFileChange}
-        />
-
-        {inputMode === 'file' ? (
-          csvText ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xs border border-[var(--border)] px-4 py-3 text-sm">
-              <div className="min-w-0 space-y-0.5">
-                <p className="truncate font-medium">{fileName || 'Contenu collé'}</p>
-                <p className="text-xs text-[var(--muted)]">
-                  {detectedRows > 0
-                    ? `${detectedRows} ligne${detectedRows > 1 ? 's' : ''} détectée${detectedRows > 1 ? 's' : ''}`
-                    : 'Aucune ligne de données détectée'}
-                </p>
-              </div>
-              <div className="flex items-center gap-3">
-                <button type="button" className={linkButtonClass} onClick={() => setInputMode('paste')}>
-                  Voir le contenu
-                </button>
-                <button type="button" className={secondaryButtonClass} onClick={() => fileInputRef.current?.click()}>
-                  Changer de fichier
-                </button>
-                <button type="button" className={dangerLinkClass} onClick={resetInput}>
-                  Effacer
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div
-              onDragOver={onDragOver}
-              onDragLeave={onDragLeave}
-              onDrop={onDrop}
-              onClick={() => fileInputRef.current?.click()}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && fileInputRef.current?.click()}
-              className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xs border border-dashed px-6 py-8 text-center transition ${
-                dragging
-                  ? 'border-[var(--accent)] bg-[var(--accent)]/5'
-                  : 'border-[var(--border)] hover:border-[var(--muted)] hover:bg-[var(--surface-hover)]/40'
-              }`}
-            >
-              <Icon name="plus" size={20} className="text-[var(--muted)]" />
-              <div className="space-y-0.5">
-                <p className="text-sm font-medium">Glissez un fichier CSV ici ou cliquez pour parcourir</p>
-                <p className="text-xs text-[var(--muted)]">Format .csv (UTF-8) — aucune donnée n’est enregistrée avant votre confirmation</p>
-              </div>
-            </div>
-          )
-        ) : (
-          <div className="space-y-1.5">
-            <textarea
-              className="min-h-36 w-full rounded-xs border border-[var(--border)] bg-[var(--background)] p-3 font-mono text-xs outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-              placeholder={csvTemplateFor(kind)}
-              value={csvText}
-              onChange={(e) => {
-                setCsvText(e.target.value)
-                setPreview(null)
-                setParseError(null)
-              }}
-            />
-            <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-              <span>
-                {detectedRows > 0
-                  ? `${detectedRows} ligne${detectedRows > 1 ? 's' : ''} prête${detectedRows > 1 ? 's' : ''} à vérifier`
-                  : 'Collez l’en-tête puis les lignes de données'}
-              </span>
-              {csvText && (
-                <button type="button" className={dangerLinkClass} onClick={resetInput}>
-                  Vider
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        <FormError message={parseError ?? writer.error} />
-
-        <div className="flex items-center justify-end gap-3">
-          {csvText && !preview && (
-            <button type="button" className={secondaryButtonClass} disabled={writer.busy} onClick={resetInput}>
-              Réinitialiser
-            </button>
-          )}
-          <button type="button" className={buttonClass} disabled={writer.busy || !csvText.trim()} onClick={runDryRun}>
-            {writer.busy ? <Spinner size={14} /> : <Icon name="check" />}
-            Vérifier les données
+        <div className="flex items-center gap-2">
+          <ImportExampleDialogButton onDownloadTemplate={downloadTemplate} />
+          <button type="button" className={secondaryButtonClass} onClick={downloadTemplate}>
+            <Icon name="book" size={14} />
+            Télécharger le modèle
           </button>
         </div>
-      </section>
+      </div>
 
-      {/* Étape 3 : Résultat de la vérification */}
-      {preview && (
-        <section className="space-y-4 border-t border-[var(--border)] pt-6">
+      {/* Brouillon précédent laissé en attente (hors historique) */}
+      {orphanStudentDrafts.length > 0 && step === 'file' && (
+        <Banner
+          tone="warning"
+          action={
+            <button
+              type="button"
+              className={dangerLinkClass}
+              disabled={writer.busy}
+              onClick={() => abandonBatch(orphanStudentDrafts[0]!.id, false)}
+            >
+              Abandonner
+            </button>
+          }
+        >
+          {orphanStudentDrafts.length === 1 ? (
+            <>
+              Une vérification précédente (<span className="font-medium">{orphanStudentDrafts[0]!.fileName}</span>, du{' '}
+              {formatIsoDate(orphanStudentDrafts[0]!.createdAt)}) n’avait pas été confirmée.
+            </>
+          ) : (
+            <>
+              {orphanStudentDrafts.length} vérifications précédentes non confirmées sont encore en attente.
+            </>
+          )}
+        </Banner>
+      )}
+
+      <FormError message={localError ?? writer.error} />
+
+      {/* Étape 1 : Fichier + aperçu immédiat */}
+      {step === 'file' && (
+        <section className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-semibold text-[var(--accent-foreground)]">
-                3
-              </span>
-              <h3 className="text-sm font-semibold">Résultat de la vérification</h3>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {preview.errors.length > 0 && (
-                <button
-                  type="button"
-                  className={secondaryButtonClass}
-                  onClick={() =>
-                    downloadCsv(
-                      `erreurs-${preview.fileName}`,
-                      ['Ligne', 'Champ', 'Motif'],
-                      preview.errors.flatMap((row) =>
-                        row.errors.map((err) => [row.rowNumber, FIELD_LABEL[err.field] ?? err.field, err.message]),
-                      ),
-                    )
-                  }
-                >
-                  Exporter les erreurs (CSV)
-                </button>
-              )}
+            <h3 className="text-sm font-semibold">Charger le fichier des élèves</h3>
+            <div className="flex items-center gap-3 text-xs">
               <button
                 type="button"
-                className={secondaryButtonClass}
-                disabled={writer.busy}
-                onClick={() => cancelBatch(preview.id)}
+                onClick={() => setInputMode('file')}
+                className={
+                  inputMode === 'file'
+                    ? 'font-medium text-[var(--foreground)] underline underline-offset-4'
+                    : linkButtonClass
+                }
               >
-                Annuler ce lot
+                Fichier (.csv ou .xlsx)
               </button>
+              <span className="text-[var(--border)]">|</span>
               <button
                 type="button"
-                className={buttonClass}
-                disabled={writer.busy || preview.validRows === 0}
-                onClick={() => confirmBatch(preview.id)}
+                onClick={() => setInputMode('paste')}
+                className={
+                  inputMode === 'paste'
+                    ? 'font-medium text-[var(--foreground)] underline underline-offset-4'
+                    : linkButtonClass
+                }
               >
-                {writer.busy ? <Spinner size={14} /> : <Icon name="plus" />}
-                Confirmer l’import ({preview.validRows})
+                Coller du texte CSV
               </button>
             </div>
           </div>
 
-          <Banner tone={preview.errorRows > 0 ? 'warning' : 'success'}>
-            <span className="font-medium">{preview.fileName}</span> —{' '}
-            <span className="font-medium">{preview.validRows}</span> valide{preview.validRows > 1 ? 's' : ''},{' '}
-            <span className="font-medium">{preview.errorRows}</span> en erreur sur {preview.totalRows} ligne{preview.totalRows > 1 ? 's' : ''}.
-            {preview.validRows === 0 && ' Vérifiez que le type d’import choisi correspond bien aux colonnes du fichier.'}
-          </Banner>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            className="hidden"
+            onChange={onFileChange}
+          />
 
-          {preview.errors.length > 0 && (
-            <div className="max-h-72 overflow-y-auto rounded-xs border border-[var(--border)]">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-[var(--background)]">
-                  <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--muted)]">
-                    <th className="w-20 px-3 py-2 font-medium">Ligne</th>
-                    <th className="px-3 py-2 font-medium">Erreurs détectées</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {preview.errors.map((row) => (
-                    <tr key={row.rowNumber}>
-                      <td className="px-3 py-2 tabular-nums text-[var(--muted)]">#{row.rowNumber}</td>
-                      <td className="px-3 py-2 text-[var(--danger)]">
-                        {row.errors.map((err) => `${FIELD_LABEL[err.field] ?? err.field} : ${err.message}`).join(' · ')}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {inputMode === 'file' ? (
+            rawRows.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xs border border-[var(--border)] px-4 py-3 text-sm">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate font-medium">{fileName}</span>
+                    <Badge tone="accent">{fileFormat}</Badge>
+                  </div>
+                  <p className="text-xs text-[var(--muted)] tabular-nums">
+                    {rawRows.length} ligne{rawRows.length > 1 ? 's' : ''} · {rawHeaders.length} colonne{rawHeaders.length > 1 ? 's' : ''} lue{rawHeaders.length > 1 ? 's' : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    className={secondaryButtonClass}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    Changer de fichier
+                  </button>
+                  <button type="button" className={dangerLinkClass} onClick={resetWizard}>
+                    Effacer
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div
+                onDragOver={onDragOver}
+                onDragLeave={onDragLeave}
+                onDrop={onDrop}
+                onClick={() => fileInputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && fileInputRef.current?.click()}
+                className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xs border border-dashed px-6 py-10 text-center transition ${
+                  dragging
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/5'
+                    : 'border-[var(--border)] hover:border-[var(--muted)] hover:bg-[var(--surface-hover)]/40'
+                }`}
+              >
+                <Icon name="plus" size={20} className="text-[var(--muted)]" />
+                <div className="space-y-0.5">
+                  <p className="text-sm font-medium">Glissez un fichier Excel (.xlsx) ou CSV ici, ou cliquez pour parcourir</p>
+                  <p className="text-xs text-[var(--muted)]">
+                    Aperçu immédiat avant toute écriture · 500 élèves maximum par lot
+                  </p>
+                </div>
+              </div>
+            )
+          ) : (
+            <div className="space-y-2">
+              <textarea
+                className="min-h-36 w-full rounded-xs border border-[var(--border)] bg-[var(--background)] p-3 font-mono text-xs outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                placeholder={csvTemplateFor('STUDENTS')}
+                value={pasteText}
+                onChange={(e) => onPasteChange(e.target.value)}
+              />
+              <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                <span className="tabular-nums">
+                  {rawRows.length > 0
+                    ? `${rawRows.length} ligne${rawRows.length > 1 ? 's' : ''} détectée${rawRows.length > 1 ? 's' : ''}`
+                    : 'Collez l’en-tête puis les lignes élèves'}
+                </span>
+                {pasteText && (
+                  <button type="button" className={dangerLinkClass} onClick={resetWizard}>
+                    Vider
+                  </button>
+                )}
+              </div>
             </div>
           )}
+
+          {/* Aperçu immédiat des lignes brutes dès que le fichier est chargé */}
+          {rawRows.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                <span className="font-medium text-[var(--foreground)]">
+                  Aperçu du fichier ({samplePreviewRows.length} première{samplePreviewRows.length > 1 ? 's' : ''} ligne{samplePreviewRows.length > 1 ? 's' : ''} sur {rawRows.length})
+                </span>
+              </div>
+              <div className="overflow-x-auto rounded-xs border border-[var(--border)]">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-hover)]/50 text-[var(--muted)]">
+                      <th className="w-10 px-3 py-2 font-medium">#</th>
+                      {rawHeaders.map((header, i) => (
+                        <th key={i} className="whitespace-nowrap px-3 py-2 font-medium">
+                          {header || `Colonne ${i + 1}`}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {samplePreviewRows.map((cells, rowIdx) => (
+                      <tr key={rowIdx}>
+                        <td className="px-3 py-2 tabular-nums text-[var(--muted)]">{rowIdx + 1}</td>
+                        {rawHeaders.map((_, colIdx) => (
+                          <td key={colIdx} className="whitespace-nowrap px-3 py-2 tabular-nums">
+                            {cells[colIdx] || <span className="text-[var(--muted)]">—</span>}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-end pt-1">
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={rawRows.length === 0}
+              onClick={() => setStep('mapping')}
+            >
+              Continuer vers les colonnes
+              <Icon name="arrowRight" size={14} />
+            </button>
+          </div>
         </section>
       )}
 
-      {/* Historique */}
+      {/* Étape 2 : Correspondance des colonnes */}
+      {step === 'mapping' && (
+        <ImportMappingStep
+          fileName={fileName}
+          rawRows={rawRows}
+          mapping={mapping}
+          busy={writer.busy}
+          onChangeTarget={updateMappingTarget}
+          onBack={() => setStep('file')}
+          onVerify={runVerification}
+        />
+      )}
+
+      {/* Étape 3 : Aperçu vérifié + décisions */}
+      {step === 'preview' && preview && (
+        <ImportPreviewStep
+          fileName={preview.fileName}
+          rows={preview.rows}
+          decisions={decisions}
+          busy={writer.busy}
+          onDecisionChange={updateDecision}
+          onBackToMapping={() => setStep('mapping')}
+          onCancelDraft={() => abandonBatch(preview.id, true)}
+          onConfirm={confirmImport}
+        />
+      )}
+
+      {/* Étape 4 : Résultat de l'import */}
+      {step === 'done' && appliedSummary && (
+        <section className="space-y-5">
+          <Banner tone="success">
+            <span className="font-medium">{appliedSummary.fileName}</span> —{' '}
+            {appliedSummary.createdCount} élève{appliedSummary.createdCount > 1 ? 's créés' : ' créé'}
+            {appliedSummary.readmittedCount > 0
+              ? `, ${appliedSummary.readmittedCount} réadmis`
+              : ''}
+            {appliedSummary.skippedCount > 0
+              ? `, ${appliedSummary.skippedCount} ligne${appliedSummary.skippedCount > 1 ? 's ignorées' : ' ignorée'}`
+              : ''}
+            . Les dossiers sont disponibles dans « Sans classe ».
+          </Banner>
+
+          {appliedSummary.preparedClassrooms.length > 0 && (
+            <div className="space-y-2 rounded-xs border border-[var(--border)] px-4 py-3 text-sm">
+              <p className="font-medium">Classes repérées dans le fichier (inscription à faire séparément)</p>
+              <div className="flex flex-wrap gap-2">
+                {appliedSummary.preparedClassrooms.map((group) => (
+                  <Badge key={group.classroomName} tone="accent">
+                    {group.classroomName} · {group.studentIds.length} élève{group.studentIds.length > 1 ? 's' : ''}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <button type="button" className={secondaryButtonClass} onClick={resetWizard}>
+              Nouvel import
+            </button>
+            {onOpenUnassigned && (
+              <button type="button" className={buttonClass} onClick={onOpenUnassigned}>
+                Voir les élèves sans classe
+                <Icon name="arrowRight" size={14} />
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Historique des imports terminés uniquement (APPLIED / CANCELED) */}
       <section className="space-y-3 border-t border-[var(--border)] pt-6">
         <h3 className="flex items-center gap-2 text-sm font-semibold">
-          Historique des imports {batchRows && <Badge>{batchRows.length}</Badge>}
+          Historique des imports {batchRows && <Badge>{completedHistory.length}</Badge>}
         </h3>
         {!batchRows ? (
           <LoadingList rows={3} />
-        ) : batchRows.length === 0 ? (
-          <EmptyState icon="book" title="Aucun import" hint="Importez un fichier CSV pour créer plusieurs élèves, enseignants ou tuteurs en une fois." />
+        ) : completedHistory.length === 0 ? (
+          <EmptyState
+            icon="book"
+            title="Aucun import terminé"
+            hint="Les lots appliqués ou annulés apparaissent ici pour garder une trace."
+          />
         ) : (
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-[var(--muted)]">
-                <th className="py-2 font-normal">Fichier</th>
-                <th className="font-normal">Type</th>
-                <th className="font-normal">Lignes</th>
-                <th className="font-normal">Statut</th>
-                <th className="font-normal">Date</th>
-                <th />
+              <tr className="text-left text-xs text-[var(--muted)]">
+                <th className="py-2 font-medium">Fichier</th>
+                <th className="font-medium">Type</th>
+                <th className="font-medium">Lignes</th>
+                <th className="font-medium">Statut</th>
+                <th className="font-medium">Date</th>
               </tr>
             </thead>
             <tbody>
-              {batchRows.map((batch) => (
+              {completedHistory.map((batch) => (
                 <tr key={batch.id} className="border-t border-[var(--border)]">
                   <td className="py-2 font-medium">{batch.fileName}</td>
-                  <td>{IMPORT_KIND_LABEL[batch.kind as PeopleImportKind] ?? batch.kind}</td>
+                  <td className="text-[var(--muted)]">
+                    {IMPORT_KIND_LABEL[batch.kind as PeopleImportKind] ?? batch.kind}
+                  </td>
                   <td className="tabular-nums text-[var(--muted)]">
                     {batch.validRows}/{batch.totalRows}
                     {batch.errorRows > 0 ? ` (${batch.errorRows} err.)` : ''}
@@ -454,20 +625,6 @@ export function ImportTab({ api, onApplied }: { api: Api; onApplied: () => void 
                     </Badge>
                   </td>
                   <td className="tabular-nums text-[var(--muted)]">{formatIsoDate(batch.createdAt)}</td>
-                  <td className="text-right">
-                    {batch.status === 'PREVIEW' && (
-                      <span className="inline-flex items-center gap-3">
-                        {batch.validRows > 0 && (
-                          <button type="button" className={linkButtonClass} disabled={writer.busy} onClick={() => confirmBatch(batch.id)}>
-                            Appliquer
-                          </button>
-                        )}
-                        <button type="button" className={dangerLinkClass} disabled={writer.busy} onClick={() => cancelBatch(batch.id)}>
-                          Annuler
-                        </button>
-                      </span>
-                    )}
-                  </td>
                 </tr>
               ))}
             </tbody>

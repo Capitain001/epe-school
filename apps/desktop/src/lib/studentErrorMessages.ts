@@ -112,6 +112,29 @@ export const STUDENT_ERROR_MESSAGES: Record<StudentOperationErrorCode, ErrorEntr
     },
     action: 'Corrigez le fichier, ou choisissez d’ignorer les lignes en erreur.',
   },
+  IMPORT_TOO_MANY_ROWS: {
+    message: ({ count: rows, max }) => {
+      const n = count(rows)
+      const limit = count(max) ?? 500
+      return n === null
+        ? `Ce fichier dépasse la limite de ${limit} élèves par import.`
+        : `Ce fichier contient ${n} lignes ; l’import est limité à ${limit} élèves à la fois.`
+    },
+    action: 'Découpez le fichier en plusieurs lots, puis recommencez.',
+  },
+  IMPORT_STALE_PREVIEW: {
+    message: () => 'Les dossiers ont changé depuis la vérification.',
+    action: 'Relancez la vérification avant de confirmer l’import.',
+  },
+  IMPORT_UNRESOLVED_DECISIONS: {
+    message: ({ count: rows }) => {
+      const n = count(rows)
+      return n === null
+        ? 'Des lignes demandent encore votre décision avant de confirmer.'
+        : `${n} ${plural(n, 'ligne demande', 'lignes demandent')} encore votre choix avant de confirmer.`
+    },
+    action: 'Tranchez chaque ligne en attente dans le tableau d’aperçu, puis confirmez.',
+  },
   VALIDATION_FAILED: {
     message: ({ detail }) => {
       const reason = text(detail)

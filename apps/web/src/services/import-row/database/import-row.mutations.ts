@@ -39,6 +39,20 @@ export async function markImportRowAppliedInTx(
   )
 }
 
+export async function markImportRowSkippedInTx(
+  tx: Prisma.TransactionClient,
+  rowId: string,
+  schoolId: string,
+) {
+  return tryConstraint(
+    tx.importRow.update({
+      where: { id: rowId, schoolId },
+      data: { status: 'SKIPPED' },
+      select: { id: true },
+    }),
+  )
+}
+
 /** Purge R4 : supprime les lignes de staging des lots APPLIED ou CANCELED plus vieux que `cutoffDate`. */
 export async function purgeOldImportRows(cutoffDate: Date) {
   const result = await prisma.importRow.deleteMany({

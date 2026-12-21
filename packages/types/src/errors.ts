@@ -29,6 +29,9 @@ export const STUDENT_OPERATION_ERROR_CODES = [
   'IMPORT_BATCH_NOT_PREVIEW',
   'IMPORT_NO_VALID_ROWS',
   'IMPORT_ERROR_ROWS_BLOCK',
+  'IMPORT_TOO_MANY_ROWS',
+  'IMPORT_STALE_PREVIEW',
+  'IMPORT_UNRESOLVED_DECISIONS',
   // Saisie refusée par la validation (le détail voyage dans `params.detail`)
   'VALIDATION_FAILED',
 ] as const

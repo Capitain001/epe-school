@@ -48,3 +48,15 @@ export async function markImportBatchCanceledInTx(
     }),
   )
 }
+
+/** Annule un brouillon précédent uniquement s'il est encore en `PREVIEW` dans cette école. */
+export async function cancelPreviewBatchIfPendingInTx(
+  tx: Prisma.TransactionClient,
+  batchId: string,
+  schoolId: string,
+) {
+  await tx.importBatch.updateMany({
+    where: { id: batchId, schoolId, status: 'PREVIEW' },
+    data: { status: 'CANCELED' },
+  })
+}

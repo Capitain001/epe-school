@@ -81,4 +81,14 @@ describe('describeStudentOperationError', () => {
     expect(describeStudentOperationError({ error: 'x', code: 'PROMOTION_MISSING_TARGETS', params: { count: 1 } }).message).toContain('1 élève n’a pas de classe cible.')
     expect(describeStudentOperationError({ error: 'x', code: 'PROMOTION_MISSING_TARGETS', params: { count: 4 } }).message).toContain('4 élèves n’ont pas de classe cible.')
   })
+
+  test('import Phase 1 : plafond, aperçu périmé et décisions manquantes', () => {
+    expect(describeStudentOperationError({ error: 'x', code: 'IMPORT_TOO_MANY_ROWS', params: { count: 620, max: 500 } }).message).toContain(
+      'Ce fichier contient 620 lignes ; l’import est limité à 500 élèves à la fois.',
+    )
+    expect(describeStudentOperationError({ error: 'x', code: 'IMPORT_STALE_PREVIEW' }).action).toContain('Relancez la vérification')
+    expect(describeStudentOperationError({ error: 'x', code: 'IMPORT_UNRESOLVED_DECISIONS', params: { count: 2 } }).message).toContain(
+      '2 lignes demandent encore votre choix',
+    )
+  })
 })

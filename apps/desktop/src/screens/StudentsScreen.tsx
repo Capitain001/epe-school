@@ -33,7 +33,7 @@ const TABS: { id: StudentsTab; label: string }[] = [
   { id: 'dossiers', label: 'Dossiers' },
   { id: 'candidatures', label: 'Candidatures' },
   { id: 'sorties', label: 'Sorties' },
-  { id: 'import', label: 'Import CSV' },
+  { id: 'import', label: 'Import' },
   { id: 'finance', label: 'Scolarité & Finance' },
   { id: 'discipline', label: 'Discipline' },
   { id: 'annonces', label: 'Annonces' },
@@ -100,7 +100,17 @@ export function StudentsScreen({ api }: { api: Api }) {
       {tab === 'discipline' && <DisciplineTab api={api} />}
       {tab === 'annonces' && <AnnouncementsTab api={api} classrooms={choices} />}
       {tab === 'sorties' && <StudentExitsTab api={api} />}
-      {tab === 'import' && <ImportTab api={api} onApplied={reload} />}
+      {tab === 'import' && (
+        <ImportTab
+          api={api}
+          onApplied={reload}
+          onOpenUnassigned={() => {
+            setClassroom('NONE')
+            setStatus('ACTIVE')
+            setTab('dossiers')
+          }}
+        />
+      )}
       {tab === 'finance' && <FinanceTab api={api} academicYearId={currentYear?.id ?? null} classrooms={choices} />}
 
       {tab === 'dossiers' && (
