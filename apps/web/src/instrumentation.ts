@@ -28,4 +28,6 @@ export async function register() {
   await prepareSharedHubDatabase();
   const { startFileReplicationLoop } = await import("@/modules/document/startFileReplicationLoop");
   startFileReplicationLoop();
+  const { startCloudReplicationLoop } = await import("@/modules/sync/startCloudReplicationLoop");
+  startCloudReplicationLoop();
 }

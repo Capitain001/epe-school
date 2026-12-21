@@ -56,6 +56,7 @@
     "test:t1d-suite-lot1": "node --experimental-strip-types --test tests/t1dSuiteLot1.test.ts",
     "test:t1d-suite-lot2-db": "bun test tests/t1dSuiteLot2Db.test.ts --timeout 60000",
     "test:t1d-suite-lot3-db": "bun test tests/t1dSuiteLot3Db.test.ts --timeout 60000",
+    "test:t1d-suite-lot45-db": "bun test tests/t1dSuiteLot45Db.test.ts --timeout 60000",
     "test:lot42-import-promote": "node --experimental-strip-types --test tests/lot42PromotionImportRules.test.ts",
     "test:lot43-vacataires": "node --experimental-strip-types --test tests/lot43VacataireHours.test.ts",
     "maintenance:purge": "tsx --env-file-if-exists=.env scripts/maintenance/purgeRawData.ts",
