@@ -16,11 +16,11 @@ export type FileReplicationState = { documentId: string; contentSha256: string; 
 
 /**
  * Documents à envoyer : non supprimés, jamais copiés (ou copiés avec une autre empreinte),
- * et dont le délai de reprise (backoff D18) est écoulé. Les plus anciens échecs passent d'abord.
+ * et dont le délai de reprise (backoff D18) est écoulé. Ordre : jamais tentés, puis essai le plus ancien (tri stable avant la limite).
  */
-export function planFileUploads(input: { documents: readonly ReplicableDocument[]; states: readonly FileReplicationState[]; now: Date; limit: number }) {
+export function planFileUploads<T extends ReplicableDocument>(input: { documents: readonly T[]; states: readonly FileReplicationState[]; now: Date; limit: number }) {
   const byDocument = new Map(input.states.map((state) => [state.documentId, state]))
-  const due: ReplicableDocument[] = []
+  const due: T[] = []
   for (const document of input.documents) {
     if (document.deletedAt) continue
     const state = byDocument.get(document.id)
@@ -31,6 +31,9 @@ export function planFileUploads(input: { documents: readonly ReplicableDocument[
     }
     due.push(document)
   }
+  // Jamais tentés d'abord, puis le plus ancien essai : un document qui échoue sans cesse ne bloque pas les autres.
+  const lastAttempt = (document: T) => byDocument.get(document.id)?.lastAttemptAt?.getTime() ?? 0
+  due.sort((a, b) => lastAttempt(a) - lastAttempt(b))
   return due.slice(0, input.limit)
 }
 

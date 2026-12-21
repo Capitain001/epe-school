@@ -5,6 +5,11 @@ import { authAccess } from '@/services/auth'
 import { logAuditAsync } from '@/services/audit-log/server'
 import { buildError, validationError } from '@/utils/server/error'
 import {
+  enrollStudentsInBulk,
+  enrollStudentsInBulkSchema,
+  type EnrollStudentsInBulkInput,
+} from '@/modules/admission/enrollStudentsInBulk'
+import {
   promoteClassroom,
   promoteClassroomSchema,
   type PromoteClassroomInput,
@@ -98,6 +103,38 @@ export async function promoteClassroomAction(input: PromoteClassroomInput) {
           targetAcademicYearId: parsed.output.targetAcademicYearId,
           createdEnrollmentsCount: data.createdEnrollmentsCount,
           closedEnrollmentsCount: data.closedEnrollmentsCount,
+          createdFeesCount: data.createdFeesCount,
+        },
+      })
+    }
+    return { data }
+  } catch (error) {
+    return buildError(error)
+  }
+}
+
+export async function enrollStudentsInBulkAction(input: EnrollStudentsInBulkInput) {
+  const auth = await authAccess({ permission: { resource: 'ENROLLMENT', action: 'CREATE' } })
+  if (!auth.data) return { error: auth.error }
+
+  const parsed = v.safeParse(enrollStudentsInBulkSchema, input)
+  if (!parsed.success) return validationError(parsed.issues[0]?.message, 'Paramètres d’inscription en lot invalides')
+
+  try {
+    const data = await enrollStudentsInBulk(auth.data.schoolId, parsed.output)
+    if (!data.dryRun) {
+      logAuditAsync({
+        userId: auth.data.user.id,
+        schoolId: auth.data.schoolId,
+        action: 'CREATE',
+        resource: 'ENROLLMENT',
+        resourceId: parsed.output.classroomId ?? auth.data.schoolId,
+        details: {
+          action: 'BULK_ENROLLMENT',
+          movementType: data.movementType,
+          entryDate: data.entryDate,
+          generateFees: data.generateFees,
+          createdEnrollmentsCount: data.createdEnrollmentsCount,
           createdFeesCount: data.createdFeesCount,
         },
       })

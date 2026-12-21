@@ -242,6 +242,12 @@ Fait et vérifié :
   - **Paramètres non codés en dur & lieu de naissance** : `SERIES_PRESETS` (A4, C, D) et `SeriesPanel` (séries de départ, série propre à l'école, suppression, choix facultatif à la création de classe) ; `BIRTH_PLACE_MAX_LENGTH = 120` partagé entre saisie directe (`services/student/validation.ts`), import (`modules/import/policy.ts`) et bureau.
   - **Validé** : tests unitaires verts (desktop 93, ui 13, serveur `studentErrorCodes`, `rpcHandler`, `studentPolicy`, `enrollmentPolicy`, `lot2PeopleRules`), `tsc` propre sur web, desktop, ui et types, et **recette manuelle des 4 points validée le 21 déc. 2026** (erreurs lisibles, aide plein écran Échap/focus, trimestres indépendants par année, séries paramétrables). Reste au fil des lots suivants : étendre `afterCommit` (`params.written`) aux autres mutations.
 
+- **Plan ELEVE — Phase 1 : Amorçage / Import élèves sûr (21 déc. 2026 — clôturée)** (`docs/plans/ELEVE-phase-1.md`) :
+  - **Refonte UX Impeccable (Operate mode + `craft-floor`, `detect` = 0 alerte)** : `ImportTab.tsx` refondu en pas-à-pas linéaire 4 étapes (*Fichier → Colonnes → Vérification → Terminé*) avec une seule action primaire par étape, aperçu tabulaire immédiat au chargement, tableau complet vérifié par le serveur (filtres *Toutes / À créer / À décider / Erreurs*) et décisions inline ; `ImportExampleDialog.tsx` + `importExampleTable.ts` sur source unique `csvTemplateFor('STUDENTS')` ; séparation stricte brouillons `PREVIEW` (`replaceBatchId`) vs historique terminé (`APPLIED`/`CANCELED`).
+  - **Excel `.xlsx` & correspondance des colonnes** : lecteur léger sans dépendance `apps/desktop/src/lib/xlsxReader.ts` (`DecompressionStream('deflate-raw')`, `sharedStrings`, `inlineStr`, dates Excel) ; `columnMapping.ts` + `ImportMappingStep.tsx` signalant toute colonne non reconnue (ex. `modele-guardians.csv`).
+  - **Doublons, matricule, tuteurs + `Contact` et `StudentInfo` (zéro migration Prisma)** : couches minimales `services/contact/server.ts` et `services/student-info/server.ts` ; règles pures `modules/import/{studentDuplicates,guardianMatching,policy}.ts` (actifs bloqués, anciens élèves → réadmission, homonymes → décision, jumeaux autorisés, téléphone + nom pour les tuteurs sans fusion silencieuse, plafond 500 élèves, dates FR/ISO, vérification de `classroomName`) ; recalcul transactionnel dans `runImport.ts` (`IMPORT_STALE_PREVIEW`, `IMPORT_UNRESOLVED_DECISIONS`, `IMPORT_TOO_MANY_ROWS`) et préparation des groupes `preparedClassrooms` pour la Phase 2.
+  - **Validé** : `apps/web` `tsc --noEmit` + `generate:naming` + 26/26 tests verts ; `apps/desktop` `tsc --noEmit` + 108/108 tests verts + `vite build` (240 modules) + `impeccable detect` (`[]`).
+
 ## 6. Pièges et limites connus
 - L'application enseignant garde l'adresse IP du hub : si elle change, il faut se déconnecter (en ligne) puis rechoisir le serveur.
 - La base locale des clients n'est **pas chiffrée** (SQLCipher à décider).
@@ -271,8 +277,9 @@ Fait et vérifié :
 ## 7. Prochaines étapes
 1. **Plan ELEVE (`docs/plans/ELEVE.md`, suivi dans `docs/plans/ELEVE-progression.md`)** :
    - ~~Phase 0 – Socle~~ : **clôturée** (B1–B8, tests et recette validés).
-   - **Phase 1 – Amorçage (lots 1 à 3)** : exemple plein écran depuis source unique (`csvTemplateFor`), retrait enseignants/tuteurs de l'import élèves, correspondance des colonnes (CSV/Excel), matricule, colonne Classe, détection de doublons (actifs, anciens élèves à réadmettre, homonymes), rapprochement des tuteurs (localiser la création de `Contact` en début de lot 3).
-   - Ensuite : Phase 2 (inscription en lot), Phase 3 (fiche élève en sections), Phase 4 (cycle de vie et passage guidé avant juillet 2027).
+   - ~~Phase 1 – Amorçage~~ : **clôturée** (Lots 1–3, refonte UX Impeccable, `.xlsx`, doublons, tuteurs/`Contact`).
+   - **Phase 2 – Inscription en lot (lot 4, en cours)** : migration `Enrollment.movementType`, flux unifié tout-ou-rien (`dryRun`, capacité, date d'entrée modifiable, frais optionnels, regroupement par classe, enchaînement depuis l'import et la liste « Sans classe »).
+   - Ensuite : Phase 3 (fiche élève en sections), Phase 4 (cycle de vie et passage guidé avant juillet 2027).
 2. **Phase 4 — Lots métier exécutables (`docs/implementation/PLAN-PHASE4-A.md`)** :
    - ~~Lot 4.1 – Caisse & Trésorerie~~ : **livré**.
    - **Lot 4.2 – Rentrée rapide & Tabulaire** : réinscription en lot (`Enrollment.finalDecision`), import notes `ImportKind.GRADES` (sur `import-batch`), exports CSV côté client.

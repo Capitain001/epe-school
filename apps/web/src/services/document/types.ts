@@ -9,3 +9,5 @@ export type DocumentView = {
   createdAt: Date
   uploadedBy: { id: string; firstName: string; lastName: string } | null
 }
+
+export * from './generated.types'

@@ -40,6 +40,34 @@ export const STUDENT_ERROR_MESSAGES: Record<StudentOperationErrorCode, ErrorEntr
     },
     action: 'Choisissez une autre classe, ou augmentez l’effectif maximum de celle-ci.',
   },
+  BULK_ENROLLMENT_EMPTY: {
+    message: () => 'Aucun élève n’est sélectionné pour l’inscription.',
+    action: 'Sélectionnez au moins un élève avant de confirmer.',
+  },
+  BULK_ENROLLMENT_TOO_MANY: {
+    message: ({ count: total, max }) => {
+      const n = count(total)
+      const limit = count(max) ?? 500
+      return n === null
+        ? `L’inscription en lot est limitée à ${limit} élèves à la fois.`
+        : `Vous avez sélectionné ${n} élèves ; le plafond par lot est de ${limit}.`
+    },
+    action: 'Réduisez la sélection et répétez l’opération en plusieurs lots.',
+  },
+  BULK_ENROLLMENT_REFUSED: {
+    message: ({ overflowCount, refusedCount }) => {
+      const over = count(overflowCount) ?? 0
+      const refused = count(refusedCount) ?? 0
+      if (over > 0) {
+        return `Effectif dépassé : il y a ${over} ${plural(over, 'élève', 'élèves')} en trop pour les places restantes.`
+      }
+      if (refused > 0) {
+        return `${refused} ${plural(refused, 'élève ne peut', 'élèves ne peuvent')} pas être inscrit${plural(refused, '', 's')} dans cette sélection.`
+      }
+      return 'Un ou plusieurs élèves de la sélection ne peuvent pas être inscrits.'
+    },
+    action: 'Consultez les motifs dans l’aperçu et ajustez la sélection ou la classe.',
+  },
   STUDENT_NOT_FOUND: {
     message: () => 'Ce dossier élève est introuvable dans cette école.',
     action: 'Actualisez la liste : le dossier a peut-être été supprimé.',

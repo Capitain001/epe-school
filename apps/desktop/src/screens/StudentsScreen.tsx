@@ -12,7 +12,15 @@ import {
   OfflineNotice,
 } from '@epe/ui'
 import type { createApi } from '../lib/api'
-import { formatIsoDate } from '../lib/academicCalendar'
+import { asIsoDate, formatIsoDate } from '../lib/academicCalendar'
+import {
+  buildAssignmentsFromPreparedClassrooms,
+  describeSelectionCount,
+  pruneSelection,
+  toggleAllVisibleSelection,
+  toggleStudentSelection,
+  type PreparedImportClassroom,
+} from '../lib/bulkEnrollmentSelection'
 import { filterStudents, formatStudentName, STUDENT_STATUS_LABEL, type ClassFilter, type StatusFilter, type StudentRow, type StudentStatus } from '../lib/studentsView'
 import { dataOf, useApiData } from '../lib/useApiData'
 import { Link } from '@tanstack/react-router'
@@ -22,6 +30,7 @@ import { StudentAvatar } from './students/StudentAvatar'
 import { ApplicantsTab } from './students/ApplicantsTab'
 import { StudentExitsTab } from './students/StudentExitsTab'
 import { ImportTab } from './students/ImportTab'
+import { BulkEnrollmentDialog, type BulkEnrollmentSource } from './students/BulkEnrollmentDialog'
 import { FinanceTab } from './finance/FinanceTab'
 import { DisciplineTab } from './students/DisciplineTab'
 import { AnnouncementsTab } from './students/AnnouncementsTab'
@@ -51,6 +60,8 @@ export function StudentsScreen({ api }: { api: Api }) {
   const [classroom, setClassroom] = useState<ClassFilter>('ALL')
   const [status, setStatus] = useState<StatusFilter>('ACTIVE')
   const [open, setOpen] = useState<{ id: string | null } | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [bulkSource, setBulkSource] = useState<BulkEnrollmentSource | null>(null)
 
   const all = dataOf(students.result)
   const choices: ClassroomChoice[] = useMemo(
@@ -60,12 +71,27 @@ export function StudentsScreen({ api }: { api: Api }) {
   const rows = useMemo(() => (all ?? []).map<StudentRow>((s) => ({ id: s.id, matricule: s.matricule, firstName: s.firstName, lastName: s.lastName, status: s.status as StudentStatus, classroomId: s.enrollments[0]?.classroom.id ?? null })), [all])
   const visibleIds = useMemo(() => new Set(filterStudents(rows, { query, classroom, status }).map((r) => r.id)), [rows, query, classroom, status])
   const visible = (all ?? []).filter((s) => visibleIds.has(s.id))
+  const allStudentIds = useMemo(() => new Set((all ?? []).map((s) => s.id)), [all])
+  const effectiveSelected = useMemo(() => pruneSelection(selectedIds, allStudentIds), [selectedIds, allStudentIds])
+  const visibleRowIds = useMemo(() => visible.map((s) => s.id), [visible])
+  const allVisibleSelected = visibleRowIds.length > 0 && visibleRowIds.every((id) => effectiveSelected.has(id))
   const withoutClass = rows.filter((r) => r.status === 'ACTIVE' && !r.classroomId).length
   const selected = open?.id ? (all ?? []).find((s) => s.id === open.id) ?? null : null
 
   function reload() {
     students.reload()
     classrooms.reload()
+  }
+
+  function openPreparedBulkEnrollment(prepared: PreparedImportClassroom[]) {
+    const { assignments, unmatchedGroups } = buildAssignmentsFromPreparedClassrooms(prepared, choices)
+    if (assignments.length === 0) {
+      setClassroom('NONE')
+      setStatus('ACTIVE')
+      setTab('dossiers')
+      return
+    }
+    setBulkSource({ mode: 'multi', assignments, unmatchedGroups })
   }
 
   if (students.offline || years.offline) return <OfflineNotice onRetry={() => { students.reload(); years.reload(); classrooms.reload() }} />
@@ -104,6 +130,7 @@ export function StudentsScreen({ api }: { api: Api }) {
         <ImportTab
           api={api}
           onApplied={reload}
+          onEnrollPrepared={openPreparedBulkEnrollment}
           onOpenUnassigned={() => {
             setClassroom('NONE')
             setStatus('ACTIVE')
@@ -138,18 +165,49 @@ export function StudentsScreen({ api }: { api: Api }) {
         <EmptyState icon="graduation" title="Aucun élève" hint="Admettez le premier élève : son dossier reçoit un matricule automatiquement." action={<button className={buttonClass} onClick={() => setOpen({ id: null })}>Nouvel élève</button>} />
       ) : (
         <>
-          <p className="flex flex-wrap items-center gap-x-3 text-sm text-[var(--muted)]">
-            <span>{visible.length === rows.length ? `${rows.length} dossier${rows.length > 1 ? 's' : ''}` : `${visible.length} sur ${rows.length}`}</span>
-            {withoutClass > 0 && classroom !== 'NONE' && (
-              <button className={linkButtonClass} onClick={() => setClassroom('NONE')}>{withoutClass} sans classe</button>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="flex flex-wrap items-center gap-x-3 text-sm text-[var(--muted)]">
+              <span>{visible.length === rows.length ? `${rows.length} dossier${rows.length > 1 ? 's' : ''}` : `${visible.length} sur ${rows.length}`}</span>
+              {withoutClass > 0 && classroom !== 'NONE' && (
+                <button className={linkButtonClass} onClick={() => setClassroom('NONE')}>{withoutClass} sans classe</button>
+              )}
+            </p>
+            {effectiveSelected.size > 0 && (
+              <div className="flex flex-wrap items-center gap-3 rounded-xs border border-[var(--border)] bg-[var(--surface-hover)]/50 px-3 py-1.5 text-sm">
+                <span className="font-medium tabular-nums">{describeSelectionCount(effectiveSelected.size)}</span>
+                <button
+                  type="button"
+                  className={`${buttonClass} !h-7 px-3 text-xs`}
+                  disabled={!currentYear || choices.length === 0}
+                  onClick={() => setBulkSource({ mode: 'single', studentIds: [...effectiveSelected] })}
+                >
+                  Inscrire en classe
+                </button>
+                <button
+                  type="button"
+                  className={linkButtonClass}
+                  onClick={() => setSelectedIds(new Set())}
+                >
+                  Effacer la sélection
+                </button>
+              </div>
             )}
-          </p>
+          </div>
           {visible.length === 0 ? (
             <p className="py-8 text-center text-sm text-[var(--muted)]">Aucun élève ne correspond à ces filtres.</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left">
+                  <th className="w-9 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label="Tout sélectionner"
+                      className="h-4 w-4 rounded-xs border border-[var(--border)] accent-[var(--accent)]"
+                      checked={allVisibleSelected}
+                      onChange={() => setSelectedIds((prev) => toggleAllVisibleSelection(prev, visibleRowIds))}
+                    />
+                  </th>
                   <th className="py-2 font-normal">Élève</th>
                   <th className="font-normal">Classe</th>
                   <th className="font-normal">Naissance</th>
@@ -159,8 +217,18 @@ export function StudentsScreen({ api }: { api: Api }) {
               <tbody>
                 {visible.map((s) => {
                   const current = s.enrollments[0]
+                  const checked = effectiveSelected.has(s.id)
                   return (
                     <tr key={s.id} className="cursor-pointer border-t border-[var(--border)]" onClick={() => setOpen({ id: s.id })}>
+                      <td className="py-2" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Sélectionner ${formatStudentName(s)}`}
+                          className="h-4 w-4 rounded-xs border border-[var(--border)] accent-[var(--accent)]"
+                          checked={checked}
+                          onChange={() => setSelectedIds((prev) => toggleStudentSelection(prev, s.id))}
+                        />
+                      </td>
                       <td className="py-2">
                         <button className="flex items-center gap-3 text-left" onClick={(e) => { e.stopPropagation(); setOpen({ id: s.id }) }}>
                           <StudentAvatar name={`${s.firstName} ${s.lastName}`} path={s.avatarUrl} />
@@ -187,6 +255,19 @@ export function StudentsScreen({ api }: { api: Api }) {
       )}
         </>
       )}
+
+      <BulkEnrollmentDialog
+        api={api}
+        open={bulkSource !== null}
+        source={bulkSource}
+        classrooms={choices}
+        defaultEntryDate={currentYear ? asIsoDate(currentYear.startDate) : null}
+        onClose={() => setBulkSource(null)}
+        onCompleted={() => {
+          setSelectedIds(new Set())
+          reload()
+        }}
+      />
     </div>
   )
 }

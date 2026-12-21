@@ -1,3 +1,4 @@
+import type { EnrollmentMovementType } from '@/generated/prisma/client'
 import { ERROR_CODES } from '@/config'
 import { invalidateEvent } from '@/cache/server/graph'
 import { prisma } from '@/lib/prisma'
@@ -137,7 +138,14 @@ export async function withdrawEnrollment(enrollmentId: string, schoolId: string)
  */
 export async function createEnrollmentInTx(
   tx: Tx,
-  data: { schoolId: string; studentId: string; classroomId: string; isRepeater?: boolean },
+  data: {
+    schoolId: string
+    studentId: string
+    classroomId: string
+    isRepeater?: boolean
+    enrolledAt?: Date
+    movementType?: EnrollmentMovementType
+  },
 ) {
   const classroom = await lockClassroom(tx, data.schoolId, data.classroomId)
   const verdict = checkCreate({

@@ -145,6 +145,7 @@ model School {
   syncCursor             SyncCursor?
   syncChanges            SyncChange[]
   replicationCursors     ReplicationCursor[]
+  documentFileReplications DocumentFileReplication[]
   disciplineIncidents    DisciplineIncident[]
   disciplineSanctions    DisciplineSanction[]
   announcements          Announcement[]

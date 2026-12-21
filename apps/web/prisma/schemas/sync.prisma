@@ -117,3 +117,28 @@ model ReplicationCursor {
   @@index([schoolId])
   @@schema("public")
 }
+
+// ─── T2b : copie cloud des octets d'une pièce jointe (côté hub) ──────────────
+// Une ligne par (document, stockage cloud). `target` = « <endpoint>/<bucket> » : changer de compartiment
+// recrée la copie. `documentId` est volontairement sans FK : un `Document` n'est jamais supprimé en dur et
+// cette table ne doit pas entrer dans le journal de synchro. Remplace le marqueur `.cloud-pending` pour les
+// pièces jointes (les photos gardent le leur).
+model DocumentFileReplication {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId      String    @db.Uuid
+  documentId    String    @db.Uuid
+  target        String
+  contentSha256 String // empreinte copiée (une autre empreinte sur la ligne = à renvoyer)
+  replicatedAt  DateTime? // null = jamais copié
+  failures      Int       @default(0) // échecs consécutifs (backoff D18)
+  lastAttemptAt DateTime?
+  lastError     String? // court, sans donnée personnelle
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, target])
+  @@index([schoolId])
+  @@schema("public")
+}

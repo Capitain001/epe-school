@@ -2,6 +2,7 @@ import 'server-only'
 import crypto from 'node:crypto'
 import { prisma } from '@/lib/prisma'
 import { pullSyncChanges } from './pullSyncChanges'
+import { REPLICATION_SYNC_ENTITIES } from './pullPolicy'
 import { REPLICATION_BATCH_SIZE, shouldTriggerReplicationReset } from './replicationPolicy'
 
 export interface HubReplicationResult {
@@ -58,6 +59,7 @@ export async function pushHubChangesToCloud(input: {
       { schoolId: input.schoolId, userId: input.hubId, isOwnershipScoped: false },
       since,
       REPLICATION_BATCH_SIZE,
+      REPLICATION_SYNC_ENTITIES,
     )
 
     if (!resetPending && page.changes.length === 0 && page.nextSeq <= since) {

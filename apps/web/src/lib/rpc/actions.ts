@@ -6,7 +6,7 @@ import { createAcademicYearAction, updateAcademicYearAction, setCurrentAcademicY
 import { createClassSubjectAction, updateClassSubjectAction, deleteClassSubjectAction, getClassSubjectsAction } from '@/services/class-subject/actions'
 import { createClassroomAction, updateClassroomAction, removeClassroomAction, getClassroomsAction } from '@/services/classroom/actions'
 import { createCycleAction, updateCycleAction, deleteCycleAction, getCyclesAction } from '@/services/cycle/actions'
-import { createEnrollmentAction, changeEnrollmentClassAction, withdrawEnrollmentAction, promoteClassroomAction, getEnrollmentsAction } from '@/services/enrollment/actions'
+import { createEnrollmentAction, changeEnrollmentClassAction, withdrawEnrollmentAction, promoteClassroomAction, enrollStudentsInBulkAction, getEnrollmentsAction } from '@/services/enrollment/actions'
 import { createGradeLevelAction, updateGradeLevelAction, deleteGradeLevelAction, getGradeLevelsAction } from '@/services/grade-level/actions'
 import { createRoomAction, updateRoomAction, deleteRoomAction, getRoomsAction } from '@/services/room/actions'
 import { createSeriesAction, updateSeriesAction, deleteSeriesAction, getSeriesListAction } from '@/services/series/actions'
@@ -78,6 +78,7 @@ export const ACTIONS = {
   changeEnrollmentClassAction,
   withdrawEnrollmentAction,
   promoteClassroomAction,
+  enrollStudentsInBulkAction,
   getEnrollmentsAction,
   // grade-level
   createGradeLevelAction,

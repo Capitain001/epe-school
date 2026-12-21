@@ -45,4 +45,16 @@ export const STUDENT_HELP = {
       'Tuteurs : Nom *, Prénom *, Profession.',
     ],
   },
+  'enrollment.bulk': {
+    title: 'Règles de l’inscription en lot',
+    short: 'Tout ou rien en une transaction, dans la limite de l’effectif maximum de chaque classe.',
+    paragraphs: [
+      'L’inscription en lot vérifie chaque élève avant toute écriture : élève actif, aucune autre inscription en cours cette année et places restantes dans la classe cible.',
+      'L’application est tout ou rien : si un élève est refusé ou si la capacité est dépassée, rien n’est enregistré tant que vous n’avez pas retiré les lignes concernées ou changé de classe.',
+    ],
+    items: [
+      'Date d’entrée : proposée par défaut sur la rentrée ou le jour même ; modifiez-la avec la date réelle d’arrivée.',
+      'Frais de scolarité : désactivés par défaut à l’amorçage (les élèves ont parfois déjà payé). Cochez l’option à la rentrée pour créer automatiquement les frais applicables.',
+    ],
+  },
 } as const satisfies HelpCatalog

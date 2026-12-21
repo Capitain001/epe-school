@@ -26,4 +26,6 @@ export async function register() {
   startHubMemoryMonitor();
   const { prepareSharedHubDatabase } = await import("@/lib/database/prepareSharedHubDatabase");
   await prepareSharedHubDatabase();
+  const { startFileReplicationLoop } = await import("@/modules/document/startFileReplicationLoop");
+  startFileReplicationLoop();
 }

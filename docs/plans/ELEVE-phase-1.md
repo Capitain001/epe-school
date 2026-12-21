@@ -1,7 +1,7 @@
 # Phase 1 : Amorçage (Import élèves sûr et mature)
 
 Plan : `docs/plans/ELEVE.md` · Progression générale : `docs/plans/ELEVE-progression.md`
-Statut : **En cours : Lots 1, 2 et 3 codés et testés ; recette manuelle à passer**
+Statut : **Terminée (Lots 1 à 3 codés, tests verts, build et Impeccable detect propres ; clôturée dans `docs/passasion.md`)**
 Dernière mise à jour : 2026-12-21
 
 ## Objectif
@@ -141,3 +141,4 @@ Chaque lot est livrable, testable seul et laisse l'application utilisable.
 | --- | --- | --- |
 | 2026-12-21 | Création du plan détaillé de la Phase 1 après clôture de la Phase 0 : audit pré-démarrage C1–C9 (dont résolution de A10 sur `Contact` et `StudentInfo`) + intégration des exigences UX (UX1–UX4) issues du retour sur `ImportTab.tsx` | Lancer le Lot 1, puis le Lot 2, puis le Lot 3 (après choix du parseur `.xlsx`) |
 | 2026-12-21 | Lots 1, 2 et 3 codés avec le workflow UX Impeccable (Operate mode + `craft-floor` + `detect` = 0 alerte) : `ImportExampleDialog` sur source unique, pas-à-pas 4 étapes, aperçu tabulaire immédiat + vérifié, séparation brouillon/historique (`replaceBatchId`), lecteur `.xlsx` sans dépendance, mapping colonnes (`columnMapping`), doublons/anciens élèves/homonymes (`studentDuplicates`), rapprochement tuteurs + `Contact` (`guardianMatching`, `services/contact/server.ts`), `StudentInfo.nationalId` (`services/student-info/server.ts`), recalcul transactionnel (`IMPORT_STALE_PREVIEW`, `IMPORT_UNRESOLVED_DECISIONS`, `IMPORT_TOO_MANY_ROWS`). Tests verts (desktop 108, serveur 14 + `studentErrorCodes`/`rpcHandler`), `tsc` et `vite build` verts, `generate:naming` vert. | Recette manuelle (5 points) |
+| 2026-12-21 | Phase 1 clôturée et reportée dans `docs/passasion.md` ; passage à la Phase 2 (`ELEVE-phase-2.md`) | Aucune (recette manuelle à rejouer conjointement avec la Phase 2) |

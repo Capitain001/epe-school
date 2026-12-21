@@ -38,7 +38,7 @@ function hasRoom({ maxStudents, activeCount }: Target) {
 
 /** Première inscription d'un élève dans l'année de la classe visée. */
 export function checkCreate(input: {
-  studentStatus: 'ACTIVE' | 'TRANSFERRED' | 'ALUMNI'
+  studentStatus: 'ACTIVE' | 'TRANSFERRED' | 'ALUMNI' | 'INACTIVE'
   hasActiveInYear: boolean
   target: Target
 }): Result {

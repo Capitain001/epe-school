@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { buildCloudObjectKey, planFileUploads, verifyRestoredBytes } from '../src/services/document/replication.policy.ts'
-import { s3Config, s3ObjectUrl } from '../src/lib/storage/s3.ts'
+import { createHash } from 'node:crypto'
+import { parseS3Endpoint, s3Config, s3ObjectUrl } from '../src/lib/storage/s3.ts'
 
 const school = '0b3c1c2e-5d6f-4a1b-8c9d-1e2f3a4b5c6d'
 const sha = 'a'.repeat(64)
@@ -37,10 +38,21 @@ describe('T2b — copie cloud des pièces jointes', () => {
     assert.equal(planFileUploads({ documents, states: [], now, limit: 2 }).length, 2)
   })
 
-  it('refuse des octets restaurés qui ne correspondent pas à l’empreinte', () => {
+  it('trie avant la limite : jamais tentés d’abord, puis l’essai le plus ancien', () => {
+    const state = (documentId: string, minutesAgo: number) => ({
+      documentId, contentSha256: sha, replicatedAt: null, failures: 1, lastAttemptAt: new Date(now.getTime() - minutesAgo * 60_000),
+    })
+    const documents = [doc('recent'), doc('old'), doc('never')]
+    const due = planFileUploads({ documents, states: [state('recent', 10), state('old', 60)], now, limit: 2 })
+    assert.deepEqual(due.map((d) => d.id), ['never', 'old'])
+  })
+
+  it('accepte des octets restaurés conformes et refuse les autres', () => {
     const bytes = new TextEncoder().encode('bonjour')
-    const real = 'ed2d4e3cb4e1b0a1e6f4c9b8a3d7d1a5'.padEnd(64, '0')
-    assert.equal(verifyRestoredBytes(bytes, real), false)
+    const real = createHash('sha256').update(bytes).digest('hex')
+    assert.equal(verifyRestoredBytes(bytes, real), true)
+    assert.equal(verifyRestoredBytes(new TextEncoder().encode('Bonjour'), real), false)
+    assert.equal(verifyRestoredBytes(bytes, sha), false)
   })
 })
 
@@ -50,6 +62,17 @@ describe('T2b — configuration S3', () => {
   it('est absente (hub seul) sans variables complètes', () => {
     assert.equal(s3Config({}), null)
     assert.equal(s3Config({ ...env, S3_BUCKET: undefined }), null)
+  })
+
+  it('valide l’URL du stockage (https, ou http en local seulement, sans identifiants)', () => {
+    assert.equal(parseS3Endpoint('https://acct.r2.example.com/'), 'https://acct.r2.example.com')
+    assert.equal(parseS3Endpoint('http://localhost:9000'), 'http://localhost:9000')
+    assert.equal(parseS3Endpoint('http://stockage.example.com'), null)
+    assert.equal(parseS3Endpoint('https://user:pass@example.com'), null)
+    assert.equal(parseS3Endpoint('https://example.com/?x=1'), null)
+    assert.equal(parseS3Endpoint('pas une url'), null)
+    assert.equal(s3Config({ ...env, S3_ENDPOINT: 'http://stockage.example.com' }), null)
+    assert.equal(s3Config({ ...env, S3_BUCKET: '../x' }), null)
   })
 
   it('construit l’URL en adressage par chemin (défaut) ou par sous-domaine', () => {

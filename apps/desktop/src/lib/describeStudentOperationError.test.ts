@@ -91,4 +91,10 @@ describe('describeStudentOperationError', () => {
       '2 lignes demandent encore votre choix',
     )
   })
+
+  test('inscription en lot Phase 2 : sélection vide, plafond et refus/dépassement', () => {
+    expect(describeStudentOperationError({ error: 'x', code: 'BULK_ENROLLMENT_EMPTY' }).message).toContain('Aucun élève')
+    expect(describeStudentOperationError({ error: 'x', code: 'BULK_ENROLLMENT_TOO_MANY', params: { count: 520, max: 500 } }).message).toContain('520 élèves')
+    expect(describeStudentOperationError({ error: 'x', code: 'BULK_ENROLLMENT_REFUSED', params: { overflowCount: 3, refusedCount: 3 } }).message).toContain('3 élèves en trop')
+  })
 })

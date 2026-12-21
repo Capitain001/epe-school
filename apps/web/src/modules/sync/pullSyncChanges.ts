@@ -3,12 +3,13 @@ import { prisma } from '@/lib/prisma'
 import {
   evaluatePullWindow,
   projectChangeToWire,
-  SYNC_ENTITIES,
+  REPLICATION_SYNC_ENTITIES,
+  TEACHER_SYNC_ENTITIES,
   type SyncEntityName,
   type SyncWireChange,
 } from './pullPolicy'
 
-const KNOWN_ENTITIES = new Set<string>(SYNC_ENTITIES)
+const KNOWN_ENTITIES = new Set<string>(REPLICATION_SYNC_ENTITIES)
 
 export interface PullActor {
   schoolId: string
@@ -387,11 +388,48 @@ async function projectEntitiesBatch(
     )
   }
 
+  const documentIds = idsByEntity.get('Document')
+  if (documentIds?.length && scope.unrestricted) {
+    // Réplication hub → cloud seulement : jamais servi à un acteur limité à ses données (T2b, D14).
+    tasks.push(
+      prisma.document
+        .findMany({
+          where: { schoolId, id: { in: documentIds }, deletedAt: null },
+          select: {
+            id: true,
+            resourceType: true,
+            resourceId: true,
+            uploadedById: true,
+            name: true,
+            path: true,
+            type: true,
+            mimeType: true,
+            sizeBytes: true,
+            contentSha256: true,
+            createdAt: true,
+          },
+        })
+        .then((rows) => {
+          for (const r of rows) put('Document', r.id, { ...r, createdAt: r.createdAt.toISOString() })
+        }),
+    )
+  }
+
   await Promise.all(tasks)
   return projected
 }
 
-export async function pullSyncChanges(actor: PullActor, since: number, limit: number) {
+/**
+ * `entities` restreint le journal lu : par défaut les seules entités de l'enseignant ; le réplicateur passe
+ * `REPLICATION_SYNC_ENTITIES`. Le filtre est dans la requête, pour ne pas polluer la pagination d'un client
+ * avec des lignes qu'il ne peut pas utiliser.
+ */
+export async function pullSyncChanges(
+  actor: PullActor,
+  since: number,
+  limit: number,
+  entities: readonly SyncEntityName[] = TEACHER_SYNC_ENTITIES,
+) {
   const cursor = await prisma.syncCursor.findUnique({
     where: { schoolId: actor.schoolId },
     select: { lastSeq: true },
@@ -409,7 +447,7 @@ export async function pullSyncChanges(actor: PullActor, since: number, limit: nu
   }
 
   const rows = await prisma.syncChange.findMany({
-    where: { schoolId: actor.schoolId, seq: { gt: BigInt(since) } },
+    where: { schoolId: actor.schoolId, seq: { gt: BigInt(since) }, entity: { in: [...entities] } },
     orderBy: [{ seq: 'asc' }],
     take: limit + 1,
     select: { entity: true, entityId: true, seq: true, op: true },

@@ -70,10 +70,12 @@ const STEPS: { id: ImportWizardStep; label: string }[] = [
 export function ImportTab({
   api,
   onApplied,
+  onEnrollPrepared,
   onOpenUnassigned,
 }: {
   api: Api
   onApplied: () => void
+  onEnrollPrepared?: (groups: { classroomName: string; studentIds: string[] }[]) => void
   onOpenUnassigned?: () => void
 }) {
   const batches = useApiData(() => api.getImportBatchesAction(), [api])
@@ -571,14 +573,32 @@ export function ImportTab({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <button type="button" className={secondaryButtonClass} onClick={resetWizard}>
-              Nouvel import
-            </button>
-            {onOpenUnassigned && (
-              <button type="button" className={buttonClass} onClick={onOpenUnassigned}>
-                Voir les élèves sans classe
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" className={secondaryButtonClass} onClick={resetWizard}>
+                Nouvel import
+              </button>
+              {appliedSummary.preparedClassrooms.length > 0 && onEnrollPrepared && onOpenUnassigned && (
+                <button type="button" className={secondaryButtonClass} onClick={onOpenUnassigned}>
+                  Voir « Sans classe »
+                </button>
+              )}
+            </div>
+            {appliedSummary.preparedClassrooms.length > 0 && onEnrollPrepared ? (
+              <button
+                type="button"
+                className={buttonClass}
+                onClick={() => onEnrollPrepared(appliedSummary.preparedClassrooms)}
+              >
+                Inscrire par classe
                 <Icon name="arrowRight" size={14} />
               </button>
+            ) : (
+              onOpenUnassigned && (
+                <button type="button" className={buttonClass} onClick={onOpenUnassigned}>
+                  Voir les élèves sans classe
+                  <Icon name="arrowRight" size={14} />
+                </button>
+              )
             )}
           </div>
         </section>

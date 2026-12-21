@@ -12,8 +12,8 @@ Règle de tenue : ce fichier est mis à jour à chaque fin de session de travail
 | Recherche | Structure administrative, UX, cadre togolais | Terminée et validée | (voir ELEVE.md) |
 | Plan | Révision 2 + questions ouvertes tranchées | Terminé | `ELEVE.md` |
 | 0. Socle | Aides à trois niveaux, erreurs lisibles, paramètres | Terminée (tests verts et recette passée) | `ELEVE-phase-0.md` |
-| 1. Amorçage | Import élèves sûr (lots 1 à 3) | En cours : lots 1 à 3 codés et testés, recette manuelle à passer | `ELEVE-phase-1.md` |
-| 2. Inscription | Inscription en lot (lot 4) | Non commencée | à créer |
+| 1. Amorçage | Import élèves sûr (lots 1 à 3) | Terminée (lots 1 à 3 codés et testés, clôturée dans `passasion.md`) | `ELEVE-phase-1.md` |
+| 2. Inscription | Inscription en lot (lot 4) | En cours : lot 4 codé et testé, recette manuelle à passer | `ELEVE-phase-2.md` |
 | 3. Fiche élève | Sections, contacts, carte d'inscription (lot 7) | Non commencée | à créer |
 | 4. Cycle de vie | Mouvements, sorties, passage guidé (lots 6 et 8) | Non commencée | à créer |
 | 5. Documents et conservation | Exports, pièces, autorisations | Non commencée | à créer |
@@ -55,3 +55,5 @@ Aucun. Le dépôt est cloné depuis `github.com/Capitain001/epe-school` ; la gé
 | 2026-12-21 | Phase 0 (Socle) clôturée : tests et recette manuelle (4 points) validés, passation mise à jour dans `docs/passasion.md`. Prêt pour la Phase 1 (Amorçage) |
 | 2026-12-21 | Plan détaillé de la Phase 1 créé (`ELEVE-phase-1.md`) : audit pré-démarrage (C1–C9, dont `Contact` et `StudentInfo` sans migration) et exigences UX issues du retour sur `ImportTab.tsx` (aperçu tabulaire, pas-à-pas à une action primaire, séparation brouillon/historique) |
 | 2026-12-21 | Phase 1 : lots 1 à 3 codés (exemple plein écran source unique, pas-à-pas 4 étapes + aperçu tabulaire, brouillons séparés de l'historique, lecteur Excel `.xlsx`, correspondance des colonnes, doublons/anciens élèves/homonymes, tuteurs + `Contact`, `nationalId`) ; tests et `tsc` verts ; reste la recette manuelle |
+| 2026-12-21 | Phase 1 reportée dans `docs/passasion.md` ; démarrage de la Phase 2 : Inscription en lot (`ELEVE-phase-2.md`) |
+| 2026-12-21 | Phase 2 (Lot 4) codée : migration `Enrollment.movementType` validée double passe PGlite, `planBulkEnrollment` + `enrollStudentsInBulkAction`, sélection multiple « Sans classe », dialogue unifié `BulkEnrollmentDialog` (classe unique + multi-classes depuis l'import, frais optionnels, `HelpDrawerButton`), tests et `tsc` verts ; reste la recette manuelle |

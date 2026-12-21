@@ -31,7 +31,7 @@ export async function getFeeStructures(schoolId: string, academicYearId?: string
 export async function findActiveFeeStructure(feeStructureId: string, schoolId: string) {
   return prisma.feeStructure.findFirst({
     where: { id: feeStructureId, schoolId, deletedAt: null },
-    select: { id: true, amount: true },
+    select: { id: true, name: true, amount: true },
   })
 }
 
@@ -51,6 +51,6 @@ export async function findApplicableFeeStructures(
         { OR: [{ seriesId: null }, ...(target.seriesId ? [{ seriesId: target.seriesId }] : [])] },
       ],
     },
-    select: { id: true, amount: true },
+    select: { id: true, name: true, amount: true },
   })
 }

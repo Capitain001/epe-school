@@ -3,7 +3,8 @@
 export const SYNC_PULL_DEFAULT_LIMIT = 500
 export const SYNC_PULL_MAX_LIMIT = 2000
 
-export const SYNC_ENTITIES = [
+/** Entités servies à `apps/teacher` (`/api/sync/pull`). `Document` n'y figure jamais : la table n'existe pas sur téléphone. */
+export const TEACHER_SYNC_ENTITIES = [
   'TimetableSlot',
   'TimePeriod',
   'Enrollment',
@@ -18,7 +19,12 @@ export const SYNC_ENTITIES = [
   'Attendance',
 ] as const
 
-export type SyncEntityName = (typeof SYNC_ENTITIES)[number]
+/** Entités répliquées hub → cloud (`hubReplicator.ts` uniquement) : le journal de l'enseignant + les pièces jointes (T2b, D14). */
+export const REPLICATION_SYNC_ENTITIES = [...TEACHER_SYNC_ENTITIES, 'Document'] as const
+
+export const SYNC_ENTITIES = REPLICATION_SYNC_ENTITIES
+
+export type SyncEntityName = (typeof REPLICATION_SYNC_ENTITIES)[number]
 
 export type SyncWireChange =
   | { entity: SyncEntityName; id: string; op: 'UPSERT'; data: Record<string, unknown> }

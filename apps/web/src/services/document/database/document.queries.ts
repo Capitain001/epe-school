@@ -47,3 +47,12 @@ export async function getActiveDocumentBytesBySchool() {
   const rows = await prisma.document.groupBy({ by: ['schoolId'], where: { deletedAt: null }, _sum: { sizeBytes: true } })
   return new Map(rows.map((row) => [row.schoolId, row._sum.sizeBytes ?? 0]))
 }
+
+/** Documents actifs de toutes les écoles, avec empreinte : sert la copie cloud des octets (maintenance du hub, non cachée). */
+export async function getActiveDocumentsForReplication() {
+  return prisma.document.findMany({
+    where: { deletedAt: null },
+    select: { id: true, schoolId: true, path: true, mimeType: true, contentSha256: true, deletedAt: true },
+    orderBy: { createdAt: 'asc' },
+  })
+}
