@@ -2,6 +2,7 @@ import 'server-only'
 import { isTemporaryKey, listStoredFiles, removeStoredFile } from '@/lib/storage/storedFiles'
 import { findStorageDrift, planDocumentPurge } from '@/services/document/purge.policy'
 import { getActiveDocumentBytesBySchool, getDocumentFileRefs } from '@/services/document/server'
+import { purgeCloudDocumentFiles, type CloudPurgeReport } from './purgeCloudDocumentFiles'
 import { getRecordedStorageUsage } from '@/services/school-usage/server'
 
 /**
@@ -15,12 +16,16 @@ export async function purgeDocumentFiles(now: Date, deletedBefore: Date) {
 
   for (const key of [...plan.removeDeleted, ...plan.removeOrphans, ...plan.removeTemporary]) await removeStoredFile(key)
 
+  // Copie cloud : jamais bloquante pour la purge locale (Internet absent = on réessaiera au prochain passage).
+  const cloud: CloudPurgeReport = await purgeCloudDocumentFiles(deletedBefore).catch(() => ({ enabled: true, removedObjects: 0, cleanedStates: 0, failed: 1 }))
+
   const drift = findStorageDrift(await getRecordedStorageUsage(), await getActiveDocumentBytesBySchool())
   return {
     removedDeletedFiles: plan.removeDeleted.length,
     removedOrphanFiles: plan.removeOrphans.length,
     removedTemporaryFiles: plan.removeTemporary.length,
     missingFiles: plan.missingFiles,
+    cloud,
     storageDrift: drift,
   }
 }

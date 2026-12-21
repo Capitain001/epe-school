@@ -15,6 +15,8 @@ type Modules = {
   read: typeof import('@/modules/document/readDocumentFile').readDocumentFile
   remove: typeof import('@/modules/document/removeDocument').removeDocument
   replicate: typeof import('@/modules/document/replicateDocumentFiles').replicateDocumentFiles
+  purgeCloud: typeof import('@/modules/maintenance/purgeCloudDocumentFiles').purgeCloudDocumentFiles
+  purgeAll: typeof import('@/modules/maintenance/purgeDocumentFiles').purgeDocumentFiles
   target: typeof import('@/modules/document/replicateDocumentFiles').fileReplicationTarget
   storage: typeof import('@/lib/storage/storedFiles')
   pull: typeof import('@/modules/sync/pullSyncChanges').pullSyncChanges
@@ -45,8 +47,8 @@ function useStorage(port: number) {
   Object.assign(process.env, { S3_ENDPOINT: `http://localhost:${port}`, S3_BUCKET: 'epe', S3_ACCESS_KEY_ID: 'AK', S3_SECRET_ACCESS_KEY: 'SK' })
 }
 
-async function storeOk(name: string) {
-  const bytes = pdf(name)
+async function storeOk(name: string, content?: Uint8Array) {
+  const bytes = content ?? pdf(name)
   const result = await m.store(actor(), { resourceType: 'USER', resourceId: member, type: 'GENERAL', name, bytes })
   if ('error' in result) throw new Error(`envoi refusé : ${result.error}`)
   return { id: result.data.id, bytes }
@@ -76,6 +78,7 @@ beforeAll(async () => {
         objects.set(key, new Uint8Array(await request.arrayBuffer()))
         return new Response(null, { status: 200 })
       }
+      if (request.method === 'DELETE') return new Response(null, { status: objects.delete(key) ? 204 : 404 })
       const found = objects.get(key)
       if (!found) return new Response(null, { status: 404 })
       return new Response(request.method === 'HEAD' ? null : new Blob([new Uint8Array(found)]), { status: 200 })
@@ -109,6 +112,8 @@ beforeAll(async () => {
     remove: (await import('@/modules/document/removeDocument')).removeDocument,
     replicate: (await import('@/modules/document/replicateDocumentFiles')).replicateDocumentFiles,
     target: (await import('@/modules/document/replicateDocumentFiles')).fileReplicationTarget,
+    purgeCloud: (await import('@/modules/maintenance/purgeCloudDocumentFiles')).purgeCloudDocumentFiles,
+    purgeAll: (await import('@/modules/maintenance/purgeDocumentFiles')).purgeDocumentFiles,
     storage: await import('@/lib/storage/storedFiles'),
     pull: (await import('@/modules/sync/pullSyncChanges')).pullSyncChanges,
     policy: await import('@/modules/sync/pullPolicy'),
@@ -272,5 +277,91 @@ describe('journal de synchro (D14)', () => {
     const scoped = await m.pull({ schoolId: schoolA, userId: admin, isOwnershipScoped: true }, 0, 2000, m.policy.REPLICATION_SYNC_ENTITIES)
     const change = scoped.changes.find((c) => c.id === id)
     expect(change && 'data' in change).toBeFalsy()
+  })
+})
+
+describe('purge des objets cloud', () => {
+  const future = () => new Date(Date.now() + 86_400_000) // rétention écoulée pour tout ce qui est supprimé maintenant
+  const past = () => new Date(Date.now() - 86_400_000) // rien n'est encore hors rétention
+  const stateCount = async (ids: string[]) =>
+    Number((await db.query<{ n: string }>(`SELECT count(*) AS n FROM "public"."DocumentFileReplication" WHERE "documentId" = ANY($1::uuid[])`, [ids])).rows[0].n)
+
+  async function pair(name: string) {
+    const content = pdf(name)
+    const a = await storeOk(`${name}-a.pdf`, content)
+    const b = await storeOk(`${name}-b.pdf`, content)
+    await m.replicate()
+    expect(objects.has(cloudKey(content))).toBe(true)
+    return { content, ids: [a.id, b.id] }
+  }
+
+  test('contenu partagé : gardé tant qu’un document reste actif, retiré quand tous sont supprimés', async () => {
+    const { content, ids } = await pair('partage')
+    expect(await m.remove(actor(), ids[0])).toEqual({ data: { id: ids[0] } })
+    expect(await m.purgeCloud(future())).toMatchObject({ enabled: true, failed: 0 })
+    expect(objects.has(cloudKey(content))).toBe(true) // l'autre document en a encore besoin
+    expect(await stateCount(ids)).toBe(2)
+
+    expect(await m.remove(actor(), ids[1])).toEqual({ data: { id: ids[1] } })
+    const report = await m.purgeCloud(future())
+    expect(report.removedObjects).toBe(1)
+    expect(objects.has(cloudKey(content))).toBe(false)
+    expect(await stateCount(ids)).toBe(0)
+
+    const again = await m.purgeCloud(future()) // rejouable
+    expect(again).toMatchObject({ removedObjects: 0, cleanedStates: 0, failed: 0 })
+  })
+
+  test('document supprimé depuis peu : objet gardé (rétention)', async () => {
+    const { id, bytes } = await storeOk('retention.pdf')
+    await m.replicate()
+    expect(await m.remove(actor(), id)).toEqual({ data: { id } })
+    expect(await m.purgeCloud(past())).toMatchObject({ removedObjects: 0 })
+    expect(objects.has(cloudKey(bytes))).toBe(true)
+    expect(await stateCount([id])).toBe(1)
+  })
+
+  test('stockage qui refuse : états conservés, aucune erreur levée ; reprise au tour suivant', async () => {
+    const { id, bytes } = await storeOk('refus-purge.pdf')
+    await m.replicate()
+    expect(await m.remove(actor(), id)).toEqual({ data: { id } })
+    mode = 'refuse'
+    const failed = await m.purgeCloud(future())
+    mode = 'ok'
+    expect(failed.failed).toBe(1)
+    expect(objects.has(cloudKey(bytes))).toBe(true)
+    expect(await stateCount([id])).toBe(1)
+
+    expect(await m.purgeCloud(future())).toMatchObject({ failed: 0 })
+    expect(objects.has(cloudKey(bytes))).toBe(false)
+    expect(await stateCount([id])).toBe(0)
+  })
+
+  test('sans stockage cloud : désactivée, aucune requête, états intacts', async () => {
+    const { id } = await storeOk('sans-s3-purge.pdf')
+    await m.replicate()
+    expect(await m.remove(actor(), id)).toEqual({ data: { id } })
+    const before = requests.length
+    expect(await m.purgeCloud(future(), { config: null })).toEqual({ enabled: false, removedObjects: 0, cleanedStates: 0, failed: 0 })
+    expect(requests.length).toBe(before)
+    expect(await stateCount([id])).toBe(1)
+  })
+
+  test('purge complète : le rapport inclut la partie cloud et un cloud injoignable ne casse pas la purge locale', async () => {
+    const { id, bytes } = await storeOk('complete.pdf')
+    await m.replicate()
+    expect(await m.remove(actor(), id)).toEqual({ data: { id } })
+    const report = await m.purgeAll(new Date(), future())
+    expect(report.cloud).toMatchObject({ enabled: true, failed: 0 })
+    expect(objects.has(cloudKey(bytes))).toBe(false)
+
+    const second = await storeOk('complete-2.pdf')
+    await m.replicate()
+    expect(await m.remove(actor(), second.id)).toEqual({ data: { id: second.id } })
+    mode = 'refuse'
+    const degraded = await m.purgeAll(new Date(), future())
+    mode = 'ok'
+    expect(degraded.cloud.failed).toBe(1)
+    expect(degraded.removedDeletedFiles).toBeGreaterThanOrEqual(1) // la purge locale a bien eu lieu
   })
 })

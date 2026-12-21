@@ -41,3 +41,48 @@ export function planFileUploads<T extends ReplicableDocument>(input: { documents
 export function verifyRestoredBytes(bytes: Uint8Array, contentSha256: string) {
   return createHash('sha256').update(bytes).digest('hex') === contentSha256
 }
+
+export type CloudPurgeDocument = { id: string; schoolId: string; contentSha256: string; deletedAt: Date | null }
+export type CloudPurgeState = { schoolId: string; documentId: string; contentSha256: string; replicatedAt: Date | null }
+export type CloudObjectPurge = {
+  schoolId: string
+  contentSha256: string
+  key: string
+  /** Faux si aucune copie n'a jamais abouti : il n'y a pas d'objet à supprimer, seulement des états à nettoyer. */
+  deleteObject: boolean
+  /** Lignes d'état à retirer une fois l'objet supprimé (ou sans objet). */
+  documentIds: string[]
+}
+
+/**
+ * Objets cloud à retirer. La clé étant l'empreinte du contenu, un objet est partagé par tous les documents de la même
+ * école et de même empreinte : on ne le supprime que si TOUS ces documents sont supprimés depuis plus longtemps que la
+ * rétention (D12). Un seul document actif, ou supprimé depuis peu, le garde. Rejouable : une fois les états retirés,
+ * le groupe ne ressort plus.
+ */
+export function planCloudObjectPurge(input: { documents: readonly CloudPurgeDocument[]; states: readonly CloudPurgeState[]; deletedBefore: Date }): CloudObjectPurge[] {
+  const groups = new Map<string, CloudPurgeDocument[]>()
+  for (const document of input.documents) {
+    const groupKey = `${document.schoolId}/${document.contentSha256}`
+    const list = groups.get(groupKey)
+    if (list) list.push(document)
+    else groups.set(groupKey, [document])
+  }
+  const statesByDocument = new Map(input.states.map((state) => [state.documentId, state]))
+
+  const plan: CloudObjectPurge[] = []
+  for (const group of groups.values()) {
+    if (group.some((document) => !document.deletedAt || document.deletedAt.getTime() >= input.deletedBefore.getTime())) continue
+    const withState = group.filter((document) => statesByDocument.has(document.id))
+    if (withState.length === 0) continue
+    const { schoolId, contentSha256 } = group[0]
+    const key = buildCloudObjectKey(schoolId, contentSha256)
+    if (!key) continue
+    const deleteObject = withState.some((document) => {
+      const state = statesByDocument.get(document.id)!
+      return state.replicatedAt !== null && state.contentSha256 === contentSha256
+    })
+    plan.push({ schoolId, contentSha256, key, deleteObject, documentIds: withState.map((document) => document.id) })
+  }
+  return plan
+}

@@ -5,7 +5,7 @@ Service du modèle `DocumentFileReplication` (T2b) : état de la copie cloud des
 | Fichier | Rôle |
 |---|---|
 | `database/*.queries.ts` | `getFileReplicationStates(target)` — maintenance du hub, non cachée, toutes écoles |
-| `database/*.mutations.ts` | `markFileReplicated`, `markFileReplicationFailed` (compteur d'échecs pour le backoff D18) |
+| `database/*.mutations.ts` | `markFileReplicated`, `markFileReplicationFailed` (compteur d'échecs pour le backoff D18), `deleteFileReplicationStates` (purge des objets cloud) |
 | `server.ts` | Seul point d'entrée, consommé par `modules/document/replicateDocumentFiles.ts` |
 
 - Pas d'action, pas de cache, pas d'`index.ts` : aucun écran ne lit cet état.

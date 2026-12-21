@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { buildCloudObjectKey, planFileUploads, verifyRestoredBytes } from '../src/services/document/replication.policy.ts'
+import { buildCloudObjectKey, planCloudObjectPurge, planFileUploads, verifyRestoredBytes } from '../src/services/document/replication.policy.ts'
 import { createHash } from 'node:crypto'
 import { parseS3Endpoint, s3Config, s3ObjectUrl } from '../src/lib/storage/s3.ts'
 
@@ -81,5 +81,43 @@ describe('T2b — configuration S3', () => {
     assert.equal(s3ObjectUrl(cfg, 'schools/x/documents/y').href, 'https://acct.r2.example.com/epe/schools/x/documents/y')
     const virtual = s3Config({ ...env, S3_PATH_STYLE: 'false' })!
     assert.equal(s3ObjectUrl(virtual, 'k').href, 'https://epe.acct.r2.example.com/k')
+  })
+})
+
+describe('T2b — purge des objets cloud', () => {
+  const old = new Date('2026-10-01T00:00:00Z')
+  const cutoff = new Date('2026-11-21T00:00:00Z')
+  const row = (id: string, extra: Partial<{ schoolId: string; contentSha256: string; deletedAt: Date | null }> = {}) => ({ id, schoolId: school, contentSha256: sha, deletedAt: old as Date | null, ...extra })
+  const state = (documentId: string, extra: Partial<{ replicatedAt: Date | null; contentSha256: string }> = {}) => ({ schoolId: school, documentId, contentSha256: sha, replicatedAt: now as Date | null, ...extra })
+
+  it('supprime l’objet d’un contenu dont tous les documents sont supprimés hors rétention', () => {
+    const plan = planCloudObjectPurge({ documents: [row('d1'), row('d2')], states: [state('d1'), state('d2')], deletedBefore: cutoff })
+    assert.deepEqual(plan, [{ schoolId: school, contentSha256: sha, key: `schools/${school}/documents/${sha}`, deleteObject: true, documentIds: ['d1', 'd2'] }])
+  })
+
+  it('garde l’objet tant qu’un document de même empreinte est actif', () => {
+    assert.deepEqual(planCloudObjectPurge({ documents: [row('d1'), row('d2', { deletedAt: null })], states: [state('d1'), state('d2')], deletedBefore: cutoff }), [])
+  })
+
+  it('garde l’objet tant qu’un document de même empreinte est supprimé depuis peu', () => {
+    const recent = new Date('2026-12-01T00:00:00Z')
+    assert.deepEqual(planCloudObjectPurge({ documents: [row('d1'), row('d2', { deletedAt: recent })], states: [state('d1')], deletedBefore: cutoff }), [])
+  })
+
+  it('une même empreinte dans une autre école est un autre objet : elle ne retient pas celui-ci', () => {
+    const other = '1b3c1c2e-5d6f-4a1b-8c9d-1e2f3a4b5c6d'
+    const plan = planCloudObjectPurge({ documents: [row('d1'), row('x1', { schoolId: other, deletedAt: null })], states: [state('d1')], deletedBefore: cutoff })
+    assert.equal(plan.length, 1)
+    assert.equal(plan[0].schoolId, school)
+  })
+
+  it('aucune copie réussie : pas d’objet à supprimer, seulement l’état à nettoyer', () => {
+    const plan = planCloudObjectPurge({ documents: [row('d1')], states: [state('d1', { replicatedAt: null })], deletedBefore: cutoff })
+    assert.equal(plan[0].deleteObject, false)
+    assert.deepEqual(plan[0].documentIds, ['d1'])
+  })
+
+  it('sans état (déjà purgé ou jamais copié) : rien à faire — rejouable', () => {
+    assert.deepEqual(planCloudObjectPurge({ documents: [row('d1')], states: [], deletedBefore: cutoff }), [])
   })
 })

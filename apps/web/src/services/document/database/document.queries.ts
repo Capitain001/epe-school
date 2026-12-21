@@ -56,3 +56,8 @@ export async function getActiveDocumentsForReplication() {
     orderBy: { createdAt: 'asc' },
   })
 }
+
+/** Toutes les lignes (supprimées comprises) avec empreinte : purge des objets cloud (maintenance du hub, non cachée, toutes écoles). */
+export async function getDocumentsForCloudPurge() {
+  return prisma.document.findMany({ select: { id: true, schoolId: true, contentSha256: true, deletedAt: true } })
+}

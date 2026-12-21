@@ -25,3 +25,10 @@ export async function markFileReplicationFailed(ref: FileRef, now: Date, reason:
     select: { id: true },
   })
 }
+
+/** Retire les états d'un stockage une fois l'objet supprimé du cloud (rejouable : aucune ligne = rien à faire). */
+export async function deleteFileReplicationStates(target: string, documentIds: string[]) {
+  if (documentIds.length === 0) return 0
+  const result = await prisma.documentFileReplication.deleteMany({ where: { target, documentId: { in: documentIds } } })
+  return result.count
+}
