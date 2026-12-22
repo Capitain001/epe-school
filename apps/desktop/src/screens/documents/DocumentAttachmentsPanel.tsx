@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Badge, ConfirmDialog, FormError, Icon, inputClass, linkButtonClass, LoadingList, OfflineNotice, secondaryButtonClass, selectClass, Spinner } from '@epe/ui'
 import { DOCUMENT_TYPES, type AttachableResourceType, type DocumentType } from '@epe/types'
 import type { createApi } from '../../lib/api'
@@ -82,87 +82,152 @@ function DocumentFileIcon({ name }: { name: string }) {
   )
 }
 
-/** Bouton « + » au survol d'une pièce : popover pour lui donner (ou retirer) un titre. */
-function TitleButton({
-  row,
+type Titling = { ids: string[]; initial: string; label: string }
+
+/** Barre de titre : prend la place de la barre d'ajout, avec une liste de titres existants navigable au clavier. */
+function TitleBar({
+  initial,
+  label,
   suggestions,
   busy,
   onSave,
+  onClose,
 }: {
-  row: DocumentRow
+  initial: string
+  label: string
   suggestions: string[]
   busy: boolean
-  onSave: (title: string) => Promise<boolean>
+  onSave: (title: string) => void
+  onClose: () => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [value, setValue] = useState('')
-  const root = useRef<HTMLDivElement>(null)
-  const listId = `titres-${row.id}`
+  const [value, setValue] = useState(initial)
+  const [typed, setTyped] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [active, setActive] = useState(-1)
+  const listId = useId()
 
-  useEffect(() => {
-    if (!open) return
-    const onPointer = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false)
+  // Tant que rien n'est saisi, tous les titres sont proposés (sinon le titre prérempli masquerait les autres).
+  const query = typed ? value.trim().toLocaleLowerCase('fr') : ''
+  const options = suggestions.filter((title) => title.toLocaleLowerCase('fr').includes(query))
+  const open = expanded && options.length > 0
+
+  function choose(title: string) {
+    setValue(title)
+    setExpanded(false)
+    setActive(-1)
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      setExpanded(true)
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      setActive((i) => (!open || i < 0 ? (step === 1 ? 0 : options.length - 1) : (i + step + options.length) % options.length))
+    } else if (event.key === 'Enter' && open && options[active]) {
+      event.preventDefault() // choisit le titre sans envoyer le formulaire
+      choose(options[active])
+    } else if (event.key === 'Escape') {
+      event.preventDefault() // sinon le <dialog> parent se ferme aussi
+      event.stopPropagation()
+      if (open) setExpanded(false)
+      else onClose()
     }
-    document.addEventListener('mousedown', onPointer)
-    return () => document.removeEventListener('mousedown', onPointer)
-  }, [open])
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (await onSave(value)) setOpen(false)
   }
 
   return (
-    <div
-      ref={root}
-      className="relative shrink-0"
-      onKeyDown={(event) => {
-        if (!open || event.key !== 'Escape') return
-        event.stopPropagation() // Échap ferme le popover, pas la fenêtre qui le contient
-        setOpen(false)
+    <form
+      className="flex items-center gap-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        onSave(value)
       }}
     >
+      <div className="relative min-w-0 flex-1">
+        <input
+          className={`${inputClass} w-full pr-9`}
+          value={value}
+          onChange={(e) => {
+            setValue(e.target.value)
+            setTyped(true)
+            setExpanded(true)
+            setActive(-1)
+          }}
+          onClick={() => setExpanded(true)}
+          onBlur={() => setExpanded(false)}
+          onKeyDown={onKeyDown}
+          placeholder={`Titre de ${label} (optionnel)`}
+          aria-label={`Titre de ${label}`}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
+          maxLength={80}
+          autoComplete="off"
+          autoFocus
+        />
+        <Icon name="chevronDown" size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
+        {open && (
+          <ul
+            id={listId}
+            role="listbox"
+            className="absolute inset-x-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-xs border border-[var(--border)] bg-[var(--background)] p-1 text-sm shadow-[var(--shadow-pop)]"
+          >
+            {options.map((title, index) => (
+              <li
+                key={title}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={index === active}
+                onMouseDown={(e) => e.preventDefault()} // garde le focus dans le champ
+                onMouseEnter={() => setActive(index)}
+                onClick={() => choose(title)}
+                className="flex cursor-pointer items-center justify-between rounded-xs px-2.5 py-1.5 aria-selected:bg-[var(--surface-hover)]"
+              >
+                {title}
+                {title === value && <Icon name="check" size={14} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <button type="submit" className={`${secondaryButtonClass} shrink-0`} disabled={busy}>
+        Enregistrer
+      </button>
       <button
         type="button"
-        onClick={() => {
-          setValue(row.title ?? '')
-          setOpen((current) => !current)
-        }}
-        disabled={busy}
-        aria-label={`Titre de ${row.name}`}
-        aria-expanded={open}
-        title="Titre"
-        className={`inline-flex h-7 w-7 items-center justify-center rounded-xs text-[var(--muted)] transition hover:bg-[var(--surface-hover)] focus-visible:opacity-100 group-hover:opacity-100 ${open ? 'opacity-100' : 'opacity-0'}`}
+        onClick={onClose}
+        aria-label="Annuler"
+        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xs text-[var(--muted)] hover:bg-[var(--surface-hover)]"
       >
-        <Icon name="plus" size={14} />
+        <Icon name="x" size={15} />
       </button>
-      {open && (
-        <form
-          onSubmit={submit}
-          className="absolute left-0 top-full z-40 mt-1 flex w-72 items-center gap-2 rounded-xs border border-[var(--border)] bg-[var(--background)] p-2 shadow-[var(--shadow-pop)]"
-        >
-          <input
-            className={`${inputClass} min-w-0 flex-1`}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            placeholder="Titre (optionnel)"
-            aria-label="Titre"
-            maxLength={80}
-            list={listId}
-            autoFocus
-          />
-          <datalist id={listId}>
-            {suggestions.map((title) => (
-              <option key={title} value={title} />
-            ))}
-          </datalist>
-          <button type="submit" className={linkButtonClass} disabled={busy}>
-            Enregistrer
-          </button>
-        </form>
-      )}
-    </div>
+    </form>
+  )
+}
+
+function GroupTitle({ title, busy, onRename }: { title: string; busy: boolean; onRename: (next: string) => void }) {
+  return (
+    <h4 className="border-b border-[var(--border)] pb-1 pl-11 pr-2 text-sm font-semibold">
+      <input
+        className="w-full cursor-text border-0 bg-transparent p-0 font-semibold !outline-none"
+        defaultValue={title}
+        aria-label={`Renommer le groupe ${title}`}
+        maxLength={80}
+        readOnly={busy}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' && e.key !== 'Escape') return
+          e.preventDefault() // Échap ne doit pas fermer la fenêtre
+          e.stopPropagation()
+          if (e.key === 'Escape') e.currentTarget.value = title
+          e.currentTarget.blur()
+        }}
+        onBlur={(e) => {
+          const next = e.currentTarget.value.trim()
+          if (next !== title) onRename(next)
+        }}
+      />
+    </h4>
   )
 }
 
@@ -189,6 +254,7 @@ export function DocumentAttachmentsPanel({
   const input = useRef<HTMLInputElement>(null)
   const [type, setType] = useState<DocumentType>(types[0] ?? 'GENERAL')
   const [removing, setRemoving] = useState<DocumentRow | null>(null)
+  const [titling, setTitling] = useState<Titling | null>(null)
   const [openingId, setOpeningId] = useState<string | null>(null)
 
   const rows = dataOf(list.result)
@@ -213,13 +279,13 @@ export function DocumentAttachmentsPanel({
     }
   }
 
-  async function saveTitle(documentId: string, title: string) {
-    const done = await writer.run(
-      async () => expectData(await api.updateDocumentTitleAction({ documentId, data: { title } })),
-      'Titre enregistré',
-    )
-    if (done) list.reload()
-    return Boolean(done)
+  /** Une pièce, ou toutes celles d'un groupe quand on le renomme. */
+  async function saveTitle(ids: string[], title: string) {
+    const done = await writer.run(async () => {
+      for (const documentId of ids) expectData(await api.updateDocumentTitleAction({ documentId, data: { title } }))
+    }, 'Titre enregistré')
+    if (done) setTitling(null)
+    list.reload()
   }
 
   async function remove() {
@@ -237,7 +303,17 @@ export function DocumentAttachmentsPanel({
         </h3>
       )}
 
-      {rows && (
+      {titling ? (
+        <TitleBar
+          key={titling.ids.join()}
+          initial={titling.initial}
+          label={titling.label}
+          suggestions={titles}
+          busy={writer.busy}
+          onSave={(title) => saveTitle(titling.ids, title)}
+          onClose={() => setTitling(null)}
+        />
+      ) : rows && (
         <div className="flex items-center gap-2">
           <select
             className={`${selectClass} flex-1`}
@@ -273,62 +349,80 @@ export function DocumentAttachmentsPanel({
         <div className="space-y-4">
           {groups.map((group) => (
             <div key={group.key}>
-              {group.title && <h4 className="border-b border-[var(--border)] pb-1 pl-9 text-sm font-semibold">{group.title}</h4>}
-            <ul className="divide-y divide-[var(--border)] text-sm">
-              {group.rows.map((row) => {
-                const isOpening = openingId === row.id
-                return (
-                  <li key={row.id} className="group flex items-center justify-between gap-2 rounded-xs py-2.5 transition hover:bg-[var(--surface-hover)]/50">
-                    <TitleButton row={row} suggestions={titles} busy={writer.busy} onSave={(title) => saveTitle(row.id, title)} />
-                    <button
-                      type="button"
-                      onClick={() => open(row)}
-                      disabled={writer.busy}
-                      title="Ouvrir dans l’application dédiée"
-                      className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-60"
-                    >
-                      {isOpening ? (
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xs border border-[var(--border)]">
-                          <Spinner size={14} />
-                        </span>
-                      ) : (
-                        <DocumentFileIcon name={row.name} />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <p className="min-w-0 truncate font-medium">{row.name}</p>
-                          {row.type !== 'GENERAL' && <Badge>{DOCUMENT_TYPE_LABEL[row.type as DocumentType] ?? row.type}</Badge>}
+              {group.title && (
+                <GroupTitle
+                  key={group.title}
+                  title={group.title}
+                  busy={writer.busy}
+                  onRename={(next) => saveTitle(group.rows.map((r) => r.id), next)}
+                />
+              )}
+              <ul className="divide-y divide-[var(--border)] text-sm">
+                {group.rows.map((row) => {
+                  const isOpening = openingId === row.id
+                  return (
+                    <li key={row.id} className="group flex items-center justify-between gap-2 rounded-xs px-2 py-2.5 transition hover:bg-[var(--surface-hover)]/50">
+                      <button
+                        type="button"
+                        onClick={() => setTitling({ ids: [row.id], initial: row.title ?? '', label: `« ${row.name} »` })}
+                        disabled={writer.busy}
+                        aria-label={`Titre de ${row.name}`}
+                        title="Titre"
+                        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xs text-[var(--muted)] transition hover:bg-[var(--surface-hover)] focus-visible:opacity-100 group-hover:opacity-100 ${titling?.ids.includes(row.id) ? 'opacity-100' : 'opacity-0'}`}
+                      >
+                        <Icon name="plus" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => open(row)}
+                        disabled={writer.busy}
+                        title="Ouvrir dans l’application dédiée"
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-60"
+                      >
+                        {isOpening ? (
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xs border border-[var(--border)]">
+                            <Spinner size={14} />
+                          </span>
+                        ) : (
+                          <DocumentFileIcon name={row.name} />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <p className="w-[45ch] min-w-0 truncate font-medium" title={row.name}>
+                              {row.name}
+                            </p>
+                            {row.type !== 'GENERAL' && <Badge>{DOCUMENT_TYPE_LABEL[row.type as DocumentType] ?? row.type}</Badge>}
+                          </div>
+                          <p className="truncate text-xs text-[var(--muted)]">
+                            {formatDocumentSize(row.sizeBytes)} · {formatDateTime(new Date(row.createdAt).toISOString())}
+                            {row.uploadedBy ? ` · ${row.uploadedBy.firstName} ${row.uploadedBy.lastName}` : ''}
+                          </p>
                         </div>
-                        <p className="truncate text-xs text-[var(--muted)]">
-                          {formatDocumentSize(row.sizeBytes)} · {formatDateTime(new Date(row.createdAt).toISOString())}
-                          {row.uploadedBy ? ` · ${row.uploadedBy.firstName} ${row.uploadedBy.lastName}` : ''}
-                        </p>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          className={linkButtonClass}
+                          onClick={() => writer.run(() => downloadDocument(row.id, row.name))}
+                          disabled={writer.busy}
+                        >
+                          Enregistrer
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRemoving(row)}
+                          disabled={writer.busy}
+                          aria-label={`Supprimer ${row.name}`}
+                          title="Supprimer"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-xs text-[var(--muted)] transition hover:bg-[var(--danger)]/10 hover:text-[var(--danger)] disabled:opacity-50"
+                        >
+                          <Icon name="x" size={15} />
+                        </button>
                       </div>
-                    </button>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        className={linkButtonClass}
-                        onClick={() => writer.run(() => downloadDocument(row.id, row.name))}
-                        disabled={writer.busy}
-                      >
-                        Enregistrer
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRemoving(row)}
-                        disabled={writer.busy}
-                        aria-label={`Supprimer ${row.name}`}
-                        title="Supprimer"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-xs text-[var(--muted)] transition hover:bg-[var(--danger)]/10 hover:text-[var(--danger)] disabled:opacity-50"
-                      >
-                        <Icon name="x" size={15} />
-                      </button>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
+                    </li>
+                  )
+                })}
+              </ul>
             </div>
           ))}
         </div>
@@ -337,7 +431,11 @@ export function DocumentAttachmentsPanel({
       {removing && (
         <ConfirmDialog
           title="Supprimer ce fichier ?"
-          message={`« ${removing.name} » ne sera plus accessible. Un justificatif de paiement ou de dépense approuvée ne peut pas être supprimé.`}
+          message={
+            resourceType === 'PAYMENT' || resourceType === 'EXPENSE'
+              ? `« ${removing.name} » ne sera plus accessible. Un justificatif de paiement ou de dépense approuvée ne peut pas être supprimé.`
+              : `« ${removing.name} » ne sera plus accessible.`
+          }
           confirmLabel="Supprimer"
           busy={writer.busy}
           onConfirm={remove}

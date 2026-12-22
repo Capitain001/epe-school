@@ -481,7 +481,7 @@ export function ConfirmDialog({
       className="fixed inset-0 z-40 flex items-center justify-center bg-[var(--overlay)] p-4"
       onMouseDown={(event) => event.target === event.currentTarget && onCancel()}
     >
-      <div role="alertdialog" aria-modal="true" aria-labelledby={titleId} className="epe-pop-in w-full max-w-sm space-y-4 rounded-xs bg-[var(--background)] p-5 shadow-[var(--shadow-pop)]">
+     <div role="alertdialog" aria-modal="true" aria-labelledby={titleId} className="epe-pop-in w-full max-w-lg space-y-4 rounded-xs bg-[var(--background)] p-5 shadow-[var(--shadow-pop)]">
         <div className="space-y-1.5">
           <h2 id={titleId} className="text-base font-semibold">{title}</h2>
           {message && <p className="text-sm text-[var(--muted)]">{message}</p>}
