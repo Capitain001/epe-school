@@ -28,6 +28,16 @@ export const createApplicantSchema = v.object({
 export type CreateApplicantInput = v.InferInput<typeof createApplicantSchema>
 export type CreateApplicantOutput = v.InferOutput<typeof createApplicantSchema>
 
+export const updateApplicantDataSchema = v.partial(v.omit(createApplicantSchema, ['academicYearId']))
+
+export type UpdateApplicantDataInput = v.InferInput<typeof updateApplicantDataSchema>
+export type UpdateApplicantDataOutput = v.InferOutput<typeof updateApplicantDataSchema>
+
+export const updateApplicantSchema = validateWithId('applicantId', updateApplicantDataSchema)
+
+export type UpdateApplicantInput = v.InferInput<typeof updateApplicantSchema>
+export type UpdateApplicantOutput = v.InferOutput<typeof updateApplicantSchema>
+
 export const updateApplicantStatusDataSchema = v.object({
   status: v.picklist(['WAITLISTED', 'REJECTED', 'WITHDRAWN'] as const, 'Statut invalide'),
   decisionNote: optionalText,

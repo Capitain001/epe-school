@@ -67,3 +67,15 @@ export const DOCUMENT_TYPE_LABEL: Record<DocumentType, string> = {
   MEDICAL: 'Médical',
   DISCIPLINE: 'Discipline',
 }
+
+/** Regroupe par titre (sans tenir compte de la casse) : les pièces sans titre d'abord, puis les titres par ordre alphabétique. */
+export function groupDocumentsByTitle<T extends { title: string | null }>(rows: readonly T[]) {
+  const groups = new Map<string, { key: string; title: string | null; rows: T[] }>()
+  for (const row of rows) {
+    const key = row.title?.toLocaleLowerCase('fr') ?? ''
+    const group = groups.get(key) ?? { key, title: row.title, rows: [] }
+    group.rows.push(row)
+    groups.set(key, group)
+  }
+  return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key, 'fr'))
+}

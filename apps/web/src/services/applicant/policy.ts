@@ -13,6 +13,13 @@ export function canAdmitApplicant(status: ApplicantStatusValue): { ok: true } | 
   return { ok: true }
 }
 
+/** Les informations ne se corrigent que tant que la candidature est ouverte (admise : la fiche élève fait foi). */
+export function canEditApplicant(status: ApplicantStatusValue): { ok: true } | { ok: false; reason: string } {
+  if (status === 'ADMITTED') return { ok: false, reason: 'Candidat déjà admis : modifiez sa fiche élève.' }
+  if (!OPEN_STATUSES.has(status)) return { ok: false, reason: 'Cette candidature est clôturée.' }
+  return { ok: true }
+}
+
 export function canChangeApplicantStatus(
   current: ApplicantStatusValue,
   next: MutableApplicantStatus,

@@ -232,6 +232,7 @@ describe('T1d-suite Lot 3 — applicateur cloud, contraintes SQL, idempotence et
             resourceId: studentId,
             uploadedById: adminA,
             name: 'acte.pdf',
+            title: null,
             path: `schools/${schoolA}/resources/STUDENT/${studentId}/${docId}.pdf`,
             type: 'GENERAL',
             mimeType: 'application/pdf',

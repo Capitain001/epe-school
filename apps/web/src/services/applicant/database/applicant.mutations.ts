@@ -4,8 +4,8 @@ import type { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/prisma'
 import { AppError } from '@/utils/server/error'
 import { tryConstraint } from '@/utils/server/prisma'
-import { canChangeApplicantStatus } from '../policy'
-import type { CreateApplicantOutput, UpdateApplicantStatusDataOutput } from '../validation'
+import { canChangeApplicantStatus, canEditApplicant } from '../policy'
+import type { CreateApplicantOutput, UpdateApplicantDataOutput, UpdateApplicantStatusDataOutput } from '../validation'
 import { findApplicantForDecision } from './applicant.queries'
 
 const applicantMutationSelect = {
@@ -22,6 +22,25 @@ export async function createApplicant(data: CreateApplicantOutput & { schoolId: 
   )
 
   await invalidateEvent('APPLICANT_CREATED', data.schoolId)
+  return applicant
+}
+
+export async function updateApplicant(applicantId: string, schoolId: string, data: UpdateApplicantDataOutput) {
+  const current = await findApplicantForDecision(prisma, applicantId, schoolId)
+  if (!current) {
+    throw new AppError({ message: 'Candidat introuvable dans cette école', code: ERROR_CODES.NOT_FOUND, reason: 'APPLICANT_NOT_FOUND' })
+  }
+
+  const verdict = canEditApplicant(current.status)
+  if (!verdict.ok) {
+    throw new AppError({ message: verdict.reason, code: ERROR_CODES.CONFLICT })
+  }
+
+  const applicant = await tryConstraint(
+    prisma.applicant.update({ where: { id: applicantId, schoolId }, data, select: applicantMutationSelect }),
+  )
+
+  await invalidateEvent('APPLICANT_UPDATED', schoolId, applicantId)
   return applicant
 }
 

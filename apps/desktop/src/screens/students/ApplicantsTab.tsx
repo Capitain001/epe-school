@@ -13,6 +13,7 @@ import {
   LoadingList,
   OfflineNotice,
   ReusableDialog,
+  RowMenu,
   secondaryButtonClass,
   selectClass,
   Spinner,
@@ -59,6 +60,7 @@ export function ApplicantsTab({
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | ApplicantStatus>('ALL')
   const [createOpen, setCreateOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [attaching, setAttaching] = useState<{ id: string; name: string } | null>(null)
   const [form, setForm] = useState(emptyApplicant)
   const [admitTarget, setAdmitTarget] = useState<{ id: string; name: string } | null>(null)
@@ -76,20 +78,22 @@ export function ApplicantsTab({
   async function submitCreate(event: FormEvent) {
     event.preventDefault()
     if (!academicYearId) return
+    const data = {
+      gradeLevelId: form.gradeLevelId,
+      firstName: form.firstName,
+      lastName: form.lastName,
+      sex: (form.sex || null) as 'MALE' | 'FEMALE' | null,
+      dateOfBirth: form.dateOfBirth || null,
+      guardianName: form.guardianName.trim() || null,
+      guardianPhone: form.guardianPhone.trim() || null,
+    }
     const done = await writer.run(async () => {
       expectData(
-        await api.createApplicantAction({
-          academicYearId,
-          gradeLevelId: form.gradeLevelId,
-          firstName: form.firstName,
-          lastName: form.lastName,
-          sex: (form.sex || null) as 'MALE' | 'FEMALE' | null,
-          dateOfBirth: form.dateOfBirth || null,
-          guardianName: form.guardianName.trim() || null,
-          guardianPhone: form.guardianPhone.trim() || null,
-        }),
+        editingId
+          ? await api.updateApplicantAction({ applicantId: editingId, data })
+          : await api.createApplicantAction({ academicYearId, ...data }),
       )
-    }, 'Candidature enregistrée')
+    }, editingId ? 'Candidature modifiée' : 'Candidature enregistrée')
     if (done) {
       setForm(emptyApplicant)
       setCreateOpen(false)
@@ -130,6 +134,24 @@ export function ApplicantsTab({
     }
   }
 
+  function openEdit(a: NonNullable<typeof rows>[number]) {
+    setEditingId(a.id)
+    setForm({
+      gradeLevelId: a.gradeLevelId,
+      lastName: a.lastName,
+      firstName: a.firstName,
+      sex: a.sex ?? '',
+      dateOfBirth: a.dateOfBirth ? new Date(a.dateOfBirth).toISOString().slice(0, 10) : '',
+      guardianName: a.guardianName ?? '',
+      guardianPhone: a.guardianPhone ?? '',
+    })
+    setCreateOpen(true)
+  }
+
+  function openAdmit(applicantId: string, name: string) {
+    setAdmitTarget({ id: applicantId, name })
+    setAdmitForm({ classroomId: classrooms[0]?.id ?? '', isRepeater: false, decisionNote: '' })
+  }
   return (
     <div className="space-y-5">
       {admittedBanner && (
@@ -158,6 +180,7 @@ export function ApplicantsTab({
           className={buttonClass}
           disabled={!academicYearId || levelRows.length === 0}
           onClick={() => {
+            setEditingId(null)
             setForm({ ...emptyApplicant, gradeLevelId: levelRows[0]?.id ?? '' })
             setCreateOpen(true)
           }}
@@ -212,39 +235,21 @@ export function ApplicantsTab({
                       <button type="button" className={linkButtonClass} onClick={() => setAttaching({ id: a.id, name })}>
                         Pièces
                       </button>
-                    {canDecide && (
-                      <>
-                        <button
-                          type="button"
-                          className={linkButtonClass}
-                          disabled={writer.busy || classrooms.length === 0}
-                          onClick={() => {
-                            setAdmitTarget({ id: a.id, name })
-                            setAdmitForm({ classroomId: classrooms[0]?.id ?? '', isRepeater: false, decisionNote: '' })
-                          }}
-                        >
-                          Admettre
-                        </button>
-                        {a.status === 'APPLIED' && (
-                          <button
-                            type="button"
-                            className={linkButtonClass}
-                            disabled={writer.busy}
-                            onClick={() => changeStatus(a.id, 'WAITLISTED')}
-                          >
-                            Attente
+                      {canDecide && (
+                        <>
+                          <button type="button" className={linkButtonClass} disabled={writer.busy || classrooms.length === 0} onClick={() => openAdmit(a.id, name)}>
+                            Admettre
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          className={dangerLinkClass}
-                          disabled={writer.busy}
-                          onClick={() => changeStatus(a.id, 'REJECTED')}
-                        >
-                          Refuser
-                        </button>
-                      </>
-                    )}
+                          <RowMenu
+                            label={`Actions pour ${name}`}
+                            items={[
+                              { label: 'Modifier', disabled: writer.busy, onSelect: () => openEdit(a) },
+                              ...(a.status === 'APPLIED' ? [{ label: 'Mettre en attente', disabled: writer.busy, onSelect: () => changeStatus(a.id, 'WAITLISTED') }] : []),
+                              { label: 'Refuser', danger: true, disabled: writer.busy, onSelect: () => changeStatus(a.id, 'REJECTED') },
+                            ]}
+                          />
+                        </>
+                      )}
                     </span>
                   </td>
                 </tr>
@@ -266,7 +271,7 @@ export function ApplicantsTab({
 
       <ReusableDialog
         open={createOpen}
-        title="Nouvelle candidature"
+        title={editingId ? 'Modifier la candidature' : 'Nouvelle candidature'}
         onClose={() => !writer.busy && setCreateOpen(false)}
         closeDisabled={writer.busy}
       >
@@ -303,7 +308,7 @@ export function ApplicantsTab({
           <FormError message={writer.error} />
           <div className="flex items-center gap-3">
             <button className={buttonClass} disabled={writer.busy}>
-              {writer.busy ? <Spinner size={14} /> : <Icon name="plus" />}
+              {writer.busy ? <Spinner size={14} /> : <Icon name={editingId ? 'check' : 'plus'} />}
               Enregistrer
             </button>
             <button type="button" className={secondaryButtonClass} onClick={() => setCreateOpen(false)} disabled={writer.busy}>

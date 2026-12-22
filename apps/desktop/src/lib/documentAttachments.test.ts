@@ -7,6 +7,7 @@ import {
   downloadFileName,
   formatDocumentSize,
   validateDocumentFileBeforeUpload,
+  groupDocumentsByTitle,
 } from './documentAttachments'
 
 describe('pièces jointes : règles pures', () => {
@@ -37,4 +38,9 @@ describe('pièces jointes : règles pures', () => {
     expect(downloadFileName('PV: conseil/3e "A".pdf')).toBe('PV conseil 3e A .pdf')
     expect(downloadFileName('///')).toBe('document')
   })
+})
+
+test('groupDocumentsByTitle : sans titre d’abord, casse ignorée', () => {
+  const groups = groupDocumentsByTitle([{ title: 'Notes' }, { title: null }, { title: 'Identité' }, { title: 'notes' }])
+  expect(groups.map((group) => [group.title, group.rows.length])).toEqual([[null, 1], ['Identité', 1], ['Notes', 2]])
 })

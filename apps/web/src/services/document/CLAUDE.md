@@ -12,7 +12,7 @@ Service du modèle `Document` : pièce jointe polymorphe (`resourceType` + `reso
 | `purge.policy.ts` | Règles pures de purge (fichiers supprimés, orphelins) |
 | `validation.ts` | Schémas Valibot (champs d'envoi, liste, suppression) |
 | `cache.ts` | `DOCUMENT_GRAPH` ; les écritures invalident les listes par ressource |
-| `actions/` | `getDocumentsAction`, `removeDocumentAction` (l'envoi passe par `POST /api/documents`) |
+| `actions/` | `getDocumentsAction`, `removeDocumentAction`, `updateDocumentTitleAction` (l'envoi passe par `POST /api/documents`) |
 | `database/` | Requêtes et mutations Prisma (incrément conditionnel du stockage en SQL brut) |
 | `server.ts` | Barrel server-only |
 
@@ -22,3 +22,4 @@ Service du modèle `Document` : pièce jointe polymorphe (`resourceType` + `reso
 - Le type annoncé par le client n'est jamais cru ; le nom affiché n'est jamais un nom de fichier sur disque.
 - Orchestration dans `modules/document/` ; les routes `app/api/documents` ne font que du transport. Chaque service propriétaire expose son finder `find…ForDocument`.
 - Suppression logique : le compteur est décrémenté tout de suite, le fichier physique part à 30 jours. Interdite pour un paiement ou une dépense approuvée/payée.
+- `title` (optionnel, 80 caractères) sert d’en-tête de regroupement ; le modifier exige le droit de création.

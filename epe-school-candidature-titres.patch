@@ -1,0 +1,777 @@
+diff --git a/apps/desktop/src/lib/documentAttachments.test.ts b/apps/desktop/src/lib/documentAttachments.test.ts
+index 7a953db..f273376 100644
+--- a/apps/desktop/src/lib/documentAttachments.test.ts
++++ b/apps/desktop/src/lib/documentAttachments.test.ts
+@@ -7,6 +7,7 @@ import {
+   downloadFileName,
+   formatDocumentSize,
+   validateDocumentFileBeforeUpload,
++  groupDocumentsByTitle,
+ } from './documentAttachments'
+ 
+ describe('pièces jointes : règles pures', () => {
+@@ -38,3 +39,8 @@ describe('pièces jointes : règles pures', () => {
+     expect(downloadFileName('///')).toBe('document')
+   })
+ })
++
++test('groupDocumentsByTitle : sans titre d’abord, casse ignorée', () => {
++  const groups = groupDocumentsByTitle([{ title: 'Notes' }, { title: null }, { title: 'Identité' }, { title: 'notes' }])
++  expect(groups.map((group) => [group.title, group.rows.length])).toEqual([[null, 1], ['Identité', 1], ['Notes', 2]])
++})
+diff --git a/apps/desktop/src/lib/documentAttachments.ts b/apps/desktop/src/lib/documentAttachments.ts
+index 755de11..b64baf3 100644
+--- a/apps/desktop/src/lib/documentAttachments.ts
++++ b/apps/desktop/src/lib/documentAttachments.ts
+@@ -67,3 +67,15 @@ export const DOCUMENT_TYPE_LABEL: Record<DocumentType, string> = {
+   MEDICAL: 'Médical',
+   DISCIPLINE: 'Discipline',
+ }
++
++/** Regroupe par titre (sans tenir compte de la casse) : les pièces sans titre d'abord, puis les titres par ordre alphabétique. */
++export function groupDocumentsByTitle<T extends { title: string | null }>(rows: readonly T[]) {
++  const groups = new Map<string, { key: string; title: string | null; rows: T[] }>()
++  for (const row of rows) {
++    const key = row.title?.toLocaleLowerCase('fr') ?? ''
++    const group = groups.get(key) ?? { key, title: row.title, rows: [] }
++    group.rows.push(row)
++    groups.set(key, group)
++  }
++  return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key, 'fr'))
++}
+diff --git a/apps/desktop/src/screens/documents/DocumentAttachmentsPanel.tsx b/apps/desktop/src/screens/documents/DocumentAttachmentsPanel.tsx
+index 1b1f6c6..76fca8e 100644
+--- a/apps/desktop/src/screens/documents/DocumentAttachmentsPanel.tsx
++++ b/apps/desktop/src/screens/documents/DocumentAttachmentsPanel.tsx
+@@ -1,5 +1,5 @@
+-import { useRef, useState } from 'react'
+-import { Badge, ConfirmDialog, FormError, Icon, linkButtonClass, LoadingList, OfflineNotice, secondaryButtonClass, selectClass, Spinner } from '@epe/ui'
++import { useEffect, useRef, useState, type FormEvent } from 'react'
++import { Badge, ConfirmDialog, FormError, Icon, inputClass, linkButtonClass, LoadingList, OfflineNotice, secondaryButtonClass, selectClass, Spinner } from '@epe/ui'
+ import { DOCUMENT_TYPES, type AttachableResourceType, type DocumentType } from '@epe/types'
+ import type { createApi } from '../../lib/api'
+ import {
+@@ -8,6 +8,7 @@ import {
+   formatDocumentSize,
+   getDocumentExtension,
+   getDocumentKind,
++  groupDocumentsByTitle,
+ } from '../../lib/documentAttachments'
+ import { downloadDocument, openDocument, uploadDocument } from '../../lib/documents'
+ import { formatDateTime } from '../../lib/format'
+@@ -81,6 +82,90 @@ function DocumentFileIcon({ name }: { name: string }) {
+   )
+ }
+ 
++/** Bouton « + » au survol d'une pièce : popover pour lui donner (ou retirer) un titre. */
++function TitleButton({
++  row,
++  suggestions,
++  busy,
++  onSave,
++}: {
++  row: DocumentRow
++  suggestions: string[]
++  busy: boolean
++  onSave: (title: string) => Promise<boolean>
++}) {
++  const [open, setOpen] = useState(false)
++  const [value, setValue] = useState('')
++  const root = useRef<HTMLDivElement>(null)
++  const listId = `titres-${row.id}`
++
++  useEffect(() => {
++    if (!open) return
++    const onPointer = (event: MouseEvent) => {
++      if (!root.current?.contains(event.target as Node)) setOpen(false)
++    }
++    document.addEventListener('mousedown', onPointer)
++    return () => document.removeEventListener('mousedown', onPointer)
++  }, [open])
++
++  async function submit(event: FormEvent) {
++    event.preventDefault()
++    if (await onSave(value)) setOpen(false)
++  }
++
++  return (
++    <div
++      ref={root}
++      className="relative shrink-0"
++      onKeyDown={(event) => {
++        if (!open || event.key !== 'Escape') return
++        event.stopPropagation() // Échap ferme le popover, pas la fenêtre qui le contient
++        setOpen(false)
++      }}
++    >
++      <button
++        type="button"
++        onClick={() => {
++          setValue(row.title ?? '')
++          setOpen((current) => !current)
++        }}
++        disabled={busy}
++        aria-label={`Titre de ${row.name}`}
++        aria-expanded={open}
++        title="Titre"
++        className={`inline-flex h-7 w-7 items-center justify-center rounded-xs text-[var(--muted)] transition hover:bg-[var(--surface-hover)] focus-visible:opacity-100 group-hover:opacity-100 ${open ? 'opacity-100' : 'opacity-0'}`}
++      >
++        <Icon name="plus" size={14} />
++      </button>
++      {open && (
++        <form
++          onSubmit={submit}
++          className="absolute left-0 top-full z-40 mt-1 flex w-72 items-center gap-2 rounded-xs border border-[var(--border)] bg-[var(--background)] p-2 shadow-[var(--shadow-pop)]"
++        >
++          <input
++            className={`${inputClass} min-w-0 flex-1`}
++            value={value}
++            onChange={(e) => setValue(e.target.value)}
++            placeholder="Titre (optionnel)"
++            aria-label="Titre"
++            maxLength={80}
++            list={listId}
++            autoFocus
++          />
++          <datalist id={listId}>
++            {suggestions.map((title) => (
++              <option key={title} value={title} />
++            ))}
++          </datalist>
++          <button type="submit" className={linkButtonClass} disabled={busy}>
++            Enregistrer
++          </button>
++        </form>
++      )}
++    </div>
++  )
++}
++
+ /**
+  * Pièces jointes d'un élément (fiche élève, candidature, dépense, conseil de classe…). Réutilisable : le serveur décide
+  * du droit (DOCUMENT + lecture de l'élément) et de ce qui peut être supprimé ; le panneau n'affiche que ce qu'il reçoit.
+@@ -109,6 +194,9 @@ export function DocumentAttachmentsPanel({
+   const rows = dataOf(list.result)
+   const refused = list.result && !rows ? (list.result as { error?: string }).error : null
+ 
++  const groups = groupDocumentsByTitle(rows ?? [])
++  const titles = groups.flatMap((group) => (group.title ? [group.title] : []))
++
+   async function choose(file: File | undefined) {
+     if (input.current) input.current.value = '' // permet de rechoisir le même fichier
+     if (!file) return
+@@ -125,6 +213,15 @@ export function DocumentAttachmentsPanel({
+     }
+   }
+ 
++  async function saveTitle(documentId: string, title: string) {
++    const done = await writer.run(
++      async () => expectData(await api.updateDocumentTitleAction({ documentId, data: { title } })),
++      'Titre enregistré',
++    )
++    if (done) list.reload()
++    return Boolean(done)
++  }
++
+   async function remove() {
+     if (!removing) return
+     const done = await writer.run(async () => expectData(await api.removeDocumentAction({ documentId: removing.id })), 'Fichier supprimé')
+@@ -173,60 +270,68 @@ export function DocumentAttachmentsPanel({
+       ) : rows && rows.length === 0 ? (
+         <p className="text-xs text-[var(--muted)]">Aucun fichier. PDF, JPEG, PNG ou Word, 10 Mo au maximum.</p>
+       ) : (
+-        <ul className="divide-y divide-[var(--border)] text-sm">
+-          {rows?.map((row) => {
+-            const isOpening = openingId === row.id
+-            return (
+-              <li key={row.id} className="flex items-center justify-between gap-4 rounded-xs py-2.5 transition hover:bg-[var(--surface-hover)]/50">
+-                <button
+-                  type="button"
+-                  onClick={() => open(row)}
+-                  disabled={writer.busy}
+-                  title="Ouvrir dans l’application dédiée"
+-                  className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-60"
+-                >
+-                  {isOpening ? (
+-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xs border border-[var(--border)]">
+-                      <Spinner size={14} />
+-                    </span>
+-                  ) : (
+-                    <DocumentFileIcon name={row.name} />
+-                  )}
+-                  <div className="min-w-0 flex-1">
+-                    <div className="flex min-w-0 items-center gap-2">
+-                      <p className="min-w-0 truncate font-medium">{row.name}</p>
+-                      {row.type !== 'GENERAL' && <Badge>{DOCUMENT_TYPE_LABEL[row.type as DocumentType] ?? row.type}</Badge>}
++        <div className="space-y-4">
++          {groups.map((group) => (
++            <div key={group.key}>
++              {group.title && <h4 className="border-b border-[var(--border)] pb-1 pl-9 text-sm font-semibold">{group.title}</h4>}
++            <ul className="divide-y divide-[var(--border)] text-sm">
++              {group.rows.map((row) => {
++                const isOpening = openingId === row.id
++                return (
++                  <li key={row.id} className="group flex items-center justify-between gap-2 rounded-xs py-2.5 transition hover:bg-[var(--surface-hover)]/50">
++                    <TitleButton row={row} suggestions={titles} busy={writer.busy} onSave={(title) => saveTitle(row.id, title)} />
++                    <button
++                      type="button"
++                      onClick={() => open(row)}
++                      disabled={writer.busy}
++                      title="Ouvrir dans l’application dédiée"
++                      className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-60"
++                    >
++                      {isOpening ? (
++                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xs border border-[var(--border)]">
++                          <Spinner size={14} />
++                        </span>
++                      ) : (
++                        <DocumentFileIcon name={row.name} />
++                      )}
++                      <div className="min-w-0 flex-1">
++                        <div className="flex min-w-0 items-center gap-2">
++                          <p className="min-w-0 truncate font-medium">{row.name}</p>
++                          {row.type !== 'GENERAL' && <Badge>{DOCUMENT_TYPE_LABEL[row.type as DocumentType] ?? row.type}</Badge>}
++                        </div>
++                        <p className="truncate text-xs text-[var(--muted)]">
++                          {formatDocumentSize(row.sizeBytes)} · {formatDateTime(new Date(row.createdAt).toISOString())}
++                          {row.uploadedBy ? ` · ${row.uploadedBy.firstName} ${row.uploadedBy.lastName}` : ''}
++                        </p>
++                      </div>
++                    </button>
++                    <div className="flex shrink-0 items-center gap-1.5">
++                      <button
++                        type="button"
++                        className={linkButtonClass}
++                        onClick={() => writer.run(() => downloadDocument(row.id, row.name))}
++                        disabled={writer.busy}
++                      >
++                        Enregistrer
++                      </button>
++                      <button
++                        type="button"
++                        onClick={() => setRemoving(row)}
++                        disabled={writer.busy}
++                        aria-label={`Supprimer ${row.name}`}
++                        title="Supprimer"
++                        className="inline-flex h-7 w-7 items-center justify-center rounded-xs text-[var(--muted)] transition hover:bg-[var(--danger)]/10 hover:text-[var(--danger)] disabled:opacity-50"
++                      >
++                        <Icon name="x" size={15} />
++                      </button>
+                     </div>
+-                    <p className="truncate text-xs text-[var(--muted)]">
+-                      {formatDocumentSize(row.sizeBytes)} · {formatDateTime(new Date(row.createdAt).toISOString())}
+-                      {row.uploadedBy ? ` · ${row.uploadedBy.firstName} ${row.uploadedBy.lastName}` : ''}
+-                    </p>
+-                  </div>
+-                </button>
+-                <div className="flex shrink-0 items-center gap-1.5">
+-                  <button
+-                    type="button"
+-                    className={linkButtonClass}
+-                    onClick={() => writer.run(() => downloadDocument(row.id, row.name))}
+-                    disabled={writer.busy}
+-                  >
+-                    Enregistrer
+-                  </button>
+-                  <button
+-                    type="button"
+-                    onClick={() => setRemoving(row)}
+-                    disabled={writer.busy}
+-                    aria-label={`Supprimer ${row.name}`}
+-                    title="Supprimer"
+-                    className="inline-flex h-7 w-7 items-center justify-center rounded-xs text-[var(--muted)] transition hover:bg-[var(--danger)]/10 hover:text-[var(--danger)] disabled:opacity-50"
+-                  >
+-                    <Icon name="x" size={15} />
+-                  </button>
+-                </div>
+-              </li>
+-            )
+-          })}
+-        </ul>
++                  </li>
++                )
++              })}
++            </ul>
++            </div>
++          ))}
++        </div>
+       )}
+ 
+       {removing && (
+diff --git a/apps/desktop/src/screens/students/ApplicantsTab.tsx b/apps/desktop/src/screens/students/ApplicantsTab.tsx
+index ac433e9..b6fb92d 100644
+--- a/apps/desktop/src/screens/students/ApplicantsTab.tsx
++++ b/apps/desktop/src/screens/students/ApplicantsTab.tsx
+@@ -59,6 +59,7 @@ export function ApplicantsTab({
+ 
+   const [statusFilter, setStatusFilter] = useState<'ALL' | ApplicantStatus>('ALL')
+   const [createOpen, setCreateOpen] = useState(false)
++  const [editingId, setEditingId] = useState<string | null>(null)
+   const [attaching, setAttaching] = useState<{ id: string; name: string } | null>(null)
+   const [form, setForm] = useState(emptyApplicant)
+   const [admitTarget, setAdmitTarget] = useState<{ id: string; name: string } | null>(null)
+@@ -76,20 +77,22 @@ export function ApplicantsTab({
+   async function submitCreate(event: FormEvent) {
+     event.preventDefault()
+     if (!academicYearId) return
++    const data = {
++      gradeLevelId: form.gradeLevelId,
++      firstName: form.firstName,
++      lastName: form.lastName,
++      sex: (form.sex || null) as 'MALE' | 'FEMALE' | null,
++      dateOfBirth: form.dateOfBirth || null,
++      guardianName: form.guardianName.trim() || null,
++      guardianPhone: form.guardianPhone.trim() || null,
++    }
+     const done = await writer.run(async () => {
+       expectData(
+-        await api.createApplicantAction({
+-          academicYearId,
+-          gradeLevelId: form.gradeLevelId,
+-          firstName: form.firstName,
+-          lastName: form.lastName,
+-          sex: (form.sex || null) as 'MALE' | 'FEMALE' | null,
+-          dateOfBirth: form.dateOfBirth || null,
+-          guardianName: form.guardianName.trim() || null,
+-          guardianPhone: form.guardianPhone.trim() || null,
+-        }),
++        editingId
++          ? await api.updateApplicantAction({ applicantId: editingId, data })
++          : await api.createApplicantAction({ academicYearId, ...data }),
+       )
+-    }, 'Candidature enregistrée')
++    }, editingId ? 'Candidature modifiée' : 'Candidature enregistrée')
+     if (done) {
+       setForm(emptyApplicant)
+       setCreateOpen(false)
+@@ -158,6 +161,7 @@ export function ApplicantsTab({
+           className={buttonClass}
+           disabled={!academicYearId || levelRows.length === 0}
+           onClick={() => {
++            setEditingId(null)
+             setForm({ ...emptyApplicant, gradeLevelId: levelRows[0]?.id ?? '' })
+             setCreateOpen(true)
+           }}
+@@ -214,6 +218,26 @@ export function ApplicantsTab({
+                       </button>
+                     {canDecide && (
+                       <>
++                        <button
++                          type="button"
++                          className={linkButtonClass}
++                          disabled={writer.busy}
++                          onClick={() => {
++                            setEditingId(a.id)
++                            setForm({
++                              gradeLevelId: a.gradeLevelId,
++                              lastName: a.lastName,
++                              firstName: a.firstName,
++                              sex: a.sex ?? '',
++                              dateOfBirth: a.dateOfBirth ? new Date(a.dateOfBirth).toISOString().slice(0, 10) : '',
++                              guardianName: a.guardianName ?? '',
++                              guardianPhone: a.guardianPhone ?? '',
++                            })
++                            setCreateOpen(true)
++                          }}
++                        >
++                          Modifier
++                        </button>
+                         <button
+                           type="button"
+                           className={linkButtonClass}
+@@ -266,7 +290,7 @@ export function ApplicantsTab({
+ 
+       <ReusableDialog
+         open={createOpen}
+-        title="Nouvelle candidature"
++        title={editingId ? 'Modifier la candidature' : 'Nouvelle candidature'}
+         onClose={() => !writer.busy && setCreateOpen(false)}
+         closeDisabled={writer.busy}
+       >
+@@ -303,7 +327,7 @@ export function ApplicantsTab({
+           <FormError message={writer.error} />
+           <div className="flex items-center gap-3">
+             <button className={buttonClass} disabled={writer.busy}>
+-              {writer.busy ? <Spinner size={14} /> : <Icon name="plus" />}
++              {writer.busy ? <Spinner size={14} /> : <Icon name={editingId ? 'check' : 'plus'} />}
+               Enregistrer
+             </button>
+             <button type="button" className={secondaryButtonClass} onClick={() => setCreateOpen(false)} disabled={writer.busy}>
+diff --git a/apps/web/prisma/migrations/20261222090000_document_title/migration.sql b/apps/web/prisma/migrations/20261222090000_document_title/migration.sql
+new file mode 100644
+index 0000000..e4c0c2a
+--- /dev/null
++++ b/apps/web/prisma/migrations/20261222090000_document_title/migration.sql
+@@ -0,0 +1,2 @@
++-- AlterTable
++ALTER TABLE "public"."Document" ADD COLUMN "title" TEXT;
+diff --git a/apps/web/prisma/schemas/tenant.prisma b/apps/web/prisma/schemas/tenant.prisma
+index fb0d2dd..4142a88 100644
+--- a/apps/web/prisma/schemas/tenant.prisma
++++ b/apps/web/prisma/schemas/tenant.prisma
+@@ -464,6 +464,7 @@ model Document {
+   resourceId   String       @db.Uuid
+   uploadedById String?      @db.Uuid
+   name         String // nom original affiché à l'utilisateur
++  title        String? // en-tête de regroupement, optionnel
+   path         String // chemin du fichier dans le storage
+   type         DocumentType @default(GENERAL)
+   mimeType     String // détecté d'après les octets, jamais d'après le client
+diff --git a/apps/web/src/lib/rpc/actions.ts b/apps/web/src/lib/rpc/actions.ts
+index 75e94b6..62b399a 100644
+--- a/apps/web/src/lib/rpc/actions.ts
++++ b/apps/web/src/lib/rpc/actions.ts
+@@ -17,7 +17,7 @@ import { createTeacherAction, updateTeacherAction, removeTeacherAction, getTeach
+ import { createTeacherSubjectAction, deleteTeacherSubjectAction, getTeacherSubjectsAction } from '@/services/teacher-subject/actions'
+ import { createGuardianAction, updateGuardianAction, getGuardiansAction, getGuardianAction } from '@/services/guardian/actions'
+ import { createGuardianStudentAction, updateGuardianStudentAction, deleteGuardianStudentAction, getGuardianStudentsAction } from '@/services/guardian-student/actions'
+-import { createApplicantAction, updateApplicantStatusAction, admitApplicantAction, getApplicantsAction, getApplicantAction } from '@/services/applicant/actions'
++import { createApplicantAction, updateApplicantAction, updateApplicantStatusAction, admitApplicantAction, getApplicantsAction, getApplicantAction } from '@/services/applicant/actions'
+ import { createStudentExitAction, getStudentExitsAction } from '@/services/student-exit/actions'
+ import { previewImportBatchAction, applyImportBatchAction, cancelImportBatchAction, getImportBatchesAction, getImportBatchAction } from '@/services/import-batch/actions'
+ import { getRecentLoginsAction, getAccountActivityAction, revokeUserSessionAction } from '@/services/user-session/actions'
+@@ -49,7 +49,7 @@ import { createAnnouncementAction, publishAnnouncementAction, getAnnouncementsAc
+ import { markAnnouncementDeliveryReadAction, getAnnouncementDeliveriesAction } from '@/services/announcement-delivery/actions'
+ import { openCashSessionAction, closeCashSessionAction, getCashSessionsAction, getOpenCashSessionAction } from '@/services/cash-session/actions'
+ import { createExpenseCategoryAction, updateExpenseCategoryAction, removeExpenseCategoryAction, getExpenseCategoriesAction } from '@/services/expense-category/actions'
+-import { getDocumentsAction, removeDocumentAction } from '@/services/document/actions'
++import { getDocumentsAction, updateDocumentTitleAction, removeDocumentAction } from '@/services/document/actions'
+ import { createExpenseAction, approveExpenseAction, rejectExpenseAction, markExpensePaidAction, removeExpenseAction, getExpensesAction, getTreasurySummaryAction } from '@/services/expense/actions'
+ import { createTermAction, updateTermAction, deleteTermAction, getTermsAction } from '@/services/term/actions'
+ 
+@@ -133,6 +133,7 @@ export const ACTIONS = {
+   getGuardianStudentsAction,
+   // applicant
+   createApplicantAction,
++  updateApplicantAction,
+   updateApplicantStatusAction,
+   admitApplicantAction,
+   getApplicantsAction,
+@@ -245,6 +246,7 @@ export const ACTIONS = {
+   getExpenseCategoriesAction,
+   // document (l'envoi est une route HTTP multipart : POST /api/documents)
+   getDocumentsAction,
++  updateDocumentTitleAction,
+   removeDocumentAction,
+   // expense & treasury
+   createExpenseAction,
+diff --git a/apps/web/src/modules/document/updateDocumentTitle.ts b/apps/web/src/modules/document/updateDocumentTitle.ts
+new file mode 100644
+index 0000000..b0fa17b
+--- /dev/null
++++ b/apps/web/src/modules/document/updateDocumentTitle.ts
+@@ -0,0 +1,25 @@
++import 'server-only'
++import { invalidateEvent } from '@/cache/server/graph'
++import { logAuditAsync } from '@/services/audit-log/server'
++import { canCreateDocument } from '@/services/document/policy'
++import { findDocument, setDocumentTitle } from '@/services/document/server'
++import { loadDocumentActor, type DocumentFailure, type DocumentRequester } from './documentActor'
++
++/** Classement d'une pièce : même droit que l'ajout (qui peut joindre un fichier peut le titrer). */
++export async function updateDocumentTitle(
++  requester: DocumentRequester,
++  documentId: string,
++  title: string | null,
++): Promise<{ data: { id: string; title: string | null } } | DocumentFailure> {
++  const document = await findDocument(documentId, requester.schoolId)
++  if (!document) return { error: 'Document introuvable', status: 404 }
++
++  const actor = await loadDocumentActor(requester)
++  if (!canCreateDocument(actor, document)) return { error: 'Accès refusé', status: 403 }
++
++  if (!(await setDocumentTitle(document.id, requester.schoolId, title))) return { error: 'Document introuvable', status: 404 }
++
++  await invalidateEvent('DOCUMENT_UPDATED', requester.schoolId, document.resourceId)
++  logAuditAsync({ userId: requester.userId, schoolId: requester.schoolId, action: 'UPDATE', resource: 'DOCUMENT', resourceId: document.id, details: { title } })
++  return { data: { id: document.id, title } }
++}
+diff --git a/apps/web/src/modules/sync/pullSyncChanges.ts b/apps/web/src/modules/sync/pullSyncChanges.ts
+index 51c9866..096baa5 100644
+--- a/apps/web/src/modules/sync/pullSyncChanges.ts
++++ b/apps/web/src/modules/sync/pullSyncChanges.ts
+@@ -401,6 +401,7 @@ async function projectEntitiesBatch(
+             resourceId: true,
+             uploadedById: true,
+             name: true,
++            title: true,
+             path: true,
+             type: true,
+             mimeType: true,
+diff --git a/apps/web/src/modules/sync/replicationRegistry.ts b/apps/web/src/modules/sync/replicationRegistry.ts
+index 4eff9ff..c93c3da 100644
+--- a/apps/web/src/modules/sync/replicationRegistry.ts
++++ b/apps/web/src/modules/sync/replicationRegistry.ts
+@@ -230,7 +230,7 @@ export const REPLICATION_ENTITY_REGISTRY = {
+     hasSchoolId: true,
+     deleteMode: 'soft',
+     parents: ['User'],
+-    columns: ['id', 'schoolId', 'resourceType', 'resourceId', 'uploadedById', 'name', 'path', 'type', 'mimeType', 'sizeBytes', 'contentSha256', 'createdAt', 'deletedAt'],
++    columns: ['id', 'schoolId', 'resourceType', 'resourceId', 'uploadedById', 'name', 'title', 'path', 'type', 'mimeType', 'sizeBytes', 'contentSha256', 'createdAt', 'deletedAt'],
+     dateColumns: ['createdAt', 'deletedAt'],
+   },
+ } as const satisfies Record<string, ReplicationEntitySpec>
+diff --git a/apps/web/src/services/applicant/CLAUDE.md b/apps/web/src/services/applicant/CLAUDE.md
+index 9763c2d..6bd2d66 100644
+--- a/apps/web/src/services/applicant/CLAUDE.md
++++ b/apps/web/src/services/applicant/CLAUDE.md
+@@ -7,3 +7,4 @@ Service du modèle `Applicant` (dossiers de candidature avant admission) — nor
+ - Transitions (`policy.ts`) : seuls `APPLIED` et `WAITLISTED` peuvent être admis, refusés ou retirés ; un candidat `ADMITTED` ne revient jamais en arrière.
+ - L'admission (`modules/admission/admitApplicant.ts`) crée en UNE transaction `User` + `Student` (matricule) + `Enrollment` (effectif max vérifié) + `StudentFee` (tarifs applicables) + lien `Applicant.studentId`.
+ - Droits : `APPLICANT` (`READ` / `CREATE` / `UPDATE` / `APPROVE`).
++- Les informations (`updateApplicantAction`) ne se modifient que pour une candidature `APPLIED` ou `WAITLISTED` ; l’année scolaire n’est pas modifiable.
+diff --git a/apps/web/src/services/applicant/actions/applicant.mutations.ts b/apps/web/src/services/applicant/actions/applicant.mutations.ts
+index cd01ffd..54359c5 100644
+--- a/apps/web/src/services/applicant/actions/applicant.mutations.ts
++++ b/apps/web/src/services/applicant/actions/applicant.mutations.ts
+@@ -5,13 +5,15 @@ import { authAccess } from '@/services/auth'
+ import { logAuditAsync } from '@/services/audit-log/server'
+ import { buildError } from '@/utils/server/error'
+ import { admitApplicant } from '@/modules/admission/admitApplicant'
+-import { createApplicant, updateApplicantStatus } from '../database'
++import { createApplicant, updateApplicant, updateApplicantStatus } from '../database'
+ import {
+   admitApplicantSchema,
+   createApplicantSchema,
++  updateApplicantSchema,
+   updateApplicantStatusSchema,
+   type AdmitApplicantInput,
+   type CreateApplicantInput,
++  type UpdateApplicantInput,
+   type UpdateApplicantStatusInput,
+ } from '../validation'
+ 
+@@ -29,6 +31,20 @@ export async function createApplicantAction(input: CreateApplicantInput) {
+   }
+ }
+ 
++export async function updateApplicantAction(input: UpdateApplicantInput) {
++  const auth = await authAccess({ permission: { resource: 'APPLICANT', action: 'UPDATE' } })
++  if (!auth.data) return { error: auth.error }
++
++  const parsed = v.safeParse(updateApplicantSchema, input)
++  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
++
++  try {
++    return { data: await updateApplicant(parsed.output.applicantId, auth.data.schoolId, parsed.output.data) }
++  } catch (error) {
++    return buildError(error)
++  }
++}
++
+ export async function updateApplicantStatusAction(input: UpdateApplicantStatusInput) {
+   const auth = await authAccess({ permission: { resource: 'APPLICANT', action: 'UPDATE' } })
+   if (!auth.data) return { error: auth.error }
+diff --git a/apps/web/src/services/applicant/database/applicant.mutations.ts b/apps/web/src/services/applicant/database/applicant.mutations.ts
+index f62e9b9..9ba7c9f 100644
+--- a/apps/web/src/services/applicant/database/applicant.mutations.ts
++++ b/apps/web/src/services/applicant/database/applicant.mutations.ts
+@@ -4,8 +4,8 @@ import type { Prisma } from '@/generated/prisma/client'
+ import { prisma } from '@/lib/prisma'
+ import { AppError } from '@/utils/server/error'
+ import { tryConstraint } from '@/utils/server/prisma'
+-import { canChangeApplicantStatus } from '../policy'
+-import type { CreateApplicantOutput, UpdateApplicantStatusDataOutput } from '../validation'
++import { canChangeApplicantStatus, canEditApplicant } from '../policy'
++import type { CreateApplicantOutput, UpdateApplicantDataOutput, UpdateApplicantStatusDataOutput } from '../validation'
+ import { findApplicantForDecision } from './applicant.queries'
+ 
+ const applicantMutationSelect = {
+@@ -25,6 +25,25 @@ export async function createApplicant(data: CreateApplicantOutput & { schoolId:
+   return applicant
+ }
+ 
++export async function updateApplicant(applicantId: string, schoolId: string, data: UpdateApplicantDataOutput) {
++  const current = await findApplicantForDecision(prisma, applicantId, schoolId)
++  if (!current) {
++    throw new AppError({ message: 'Candidat introuvable dans cette école', code: ERROR_CODES.NOT_FOUND, reason: 'APPLICANT_NOT_FOUND' })
++  }
++
++  const verdict = canEditApplicant(current.status)
++  if (!verdict.ok) {
++    throw new AppError({ message: verdict.reason, code: ERROR_CODES.CONFLICT })
++  }
++
++  const applicant = await tryConstraint(
++    prisma.applicant.update({ where: { id: applicantId, schoolId }, data, select: applicantMutationSelect }),
++  )
++
++  await invalidateEvent('APPLICANT_UPDATED', schoolId, applicantId)
++  return applicant
++}
++
+ export async function updateApplicantStatus(
+   applicantId: string,
+   schoolId: string,
+diff --git a/apps/web/src/services/applicant/policy.ts b/apps/web/src/services/applicant/policy.ts
+index 1941915..8d7f030 100644
+--- a/apps/web/src/services/applicant/policy.ts
++++ b/apps/web/src/services/applicant/policy.ts
+@@ -13,6 +13,13 @@ export function canAdmitApplicant(status: ApplicantStatusValue): { ok: true } |
+   return { ok: true }
+ }
+ 
++/** Les informations ne se corrigent que tant que la candidature est ouverte (admise : la fiche élève fait foi). */
++export function canEditApplicant(status: ApplicantStatusValue): { ok: true } | { ok: false; reason: string } {
++  if (status === 'ADMITTED') return { ok: false, reason: 'Candidat déjà admis : modifiez sa fiche élève.' }
++  if (!OPEN_STATUSES.has(status)) return { ok: false, reason: 'Cette candidature est clôturée.' }
++  return { ok: true }
++}
++
+ export function canChangeApplicantStatus(
+   current: ApplicantStatusValue,
+   next: MutableApplicantStatus,
+diff --git a/apps/web/src/services/applicant/validation.ts b/apps/web/src/services/applicant/validation.ts
+index e68bbd6..d699939 100644
+--- a/apps/web/src/services/applicant/validation.ts
++++ b/apps/web/src/services/applicant/validation.ts
+@@ -28,6 +28,16 @@ export const createApplicantSchema = v.object({
+ export type CreateApplicantInput = v.InferInput<typeof createApplicantSchema>
+ export type CreateApplicantOutput = v.InferOutput<typeof createApplicantSchema>
+ 
++export const updateApplicantDataSchema = v.partial(v.omit(createApplicantSchema, ['academicYearId']))
++
++export type UpdateApplicantDataInput = v.InferInput<typeof updateApplicantDataSchema>
++export type UpdateApplicantDataOutput = v.InferOutput<typeof updateApplicantDataSchema>
++
++export const updateApplicantSchema = validateWithId('applicantId', updateApplicantDataSchema)
++
++export type UpdateApplicantInput = v.InferInput<typeof updateApplicantSchema>
++export type UpdateApplicantOutput = v.InferOutput<typeof updateApplicantSchema>
++
+ export const updateApplicantStatusDataSchema = v.object({
+   status: v.picklist(['WAITLISTED', 'REJECTED', 'WITHDRAWN'] as const, 'Statut invalide'),
+   decisionNote: optionalText,
+diff --git a/apps/web/src/services/document/CLAUDE.md b/apps/web/src/services/document/CLAUDE.md
+index 1f8f5f9..62a14b9 100644
+--- a/apps/web/src/services/document/CLAUDE.md
++++ b/apps/web/src/services/document/CLAUDE.md
+@@ -12,7 +12,7 @@ Service du modèle `Document` : pièce jointe polymorphe (`resourceType` + `reso
+ | `purge.policy.ts` | Règles pures de purge (fichiers supprimés, orphelins) |
+ | `validation.ts` | Schémas Valibot (champs d'envoi, liste, suppression) |
+ | `cache.ts` | `DOCUMENT_GRAPH` ; les écritures invalident les listes par ressource |
+-| `actions/` | `getDocumentsAction`, `removeDocumentAction` (l'envoi passe par `POST /api/documents`) |
++| `actions/` | `getDocumentsAction`, `removeDocumentAction`, `updateDocumentTitleAction` (l'envoi passe par `POST /api/documents`) |
+ | `database/` | Requêtes et mutations Prisma (incrément conditionnel du stockage en SQL brut) |
+ | `server.ts` | Barrel server-only |
+ 
+@@ -22,3 +22,4 @@ Service du modèle `Document` : pièce jointe polymorphe (`resourceType` + `reso
+ - Le type annoncé par le client n'est jamais cru ; le nom affiché n'est jamais un nom de fichier sur disque.
+ - Orchestration dans `modules/document/` ; les routes `app/api/documents` ne font que du transport. Chaque service propriétaire expose son finder `find…ForDocument`.
+ - Suppression logique : le compteur est décrémenté tout de suite, le fichier physique part à 30 jours. Interdite pour un paiement ou une dépense approuvée/payée.
++- `title` (optionnel, 80 caractères) sert d’en-tête de regroupement ; le modifier exige le droit de création.
+diff --git a/apps/web/src/services/document/actions/document.mutations.ts b/apps/web/src/services/document/actions/document.mutations.ts
+index cd6737f..12dffe0 100644
+--- a/apps/web/src/services/document/actions/document.mutations.ts
++++ b/apps/web/src/services/document/actions/document.mutations.ts
+@@ -3,9 +3,10 @@
+ import * as v from 'valibot'
+ import { authAccess } from '@/services/auth'
+ import { removeDocument } from '@/modules/document/removeDocument'
++import { updateDocumentTitle } from '@/modules/document/updateDocumentTitle'
+ import { buildError } from '@/utils/server/error'
+ import { ERROR_CODES } from '@/config'
+-import { removeDocumentSchema, type RemoveDocumentInput } from '../validation'
++import { removeDocumentSchema, updateDocumentTitleSchema, type RemoveDocumentInput, type UpdateDocumentTitleInput } from '../validation'
+ 
+ // L'envoi passe par POST /api/documents (multipart) : une action RPC ne transporte pas d'octets.
+ export async function removeDocumentAction(input: RemoveDocumentInput) {
+@@ -23,3 +24,19 @@ export async function removeDocumentAction(input: RemoveDocumentInput) {
+     return buildError(error)
+   }
+ }
++
++export async function updateDocumentTitleAction(input: UpdateDocumentTitleInput) {
++  const auth = await authAccess({ permission: { resource: 'DOCUMENT', action: 'CREATE' } })
++  if (!auth.data) return { error: auth.error }
++
++  const parsed = v.safeParse(updateDocumentTitleSchema, input)
++  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
++
++  try {
++    const result = await updateDocumentTitle({ userId: auth.data.user.id, schoolId: auth.data.schoolId }, parsed.output.documentId, parsed.output.data.title)
++    if ('error' in result) return { error: result.error, code: result.status === 404 ? ERROR_CODES.NOT_FOUND : ERROR_CODES.FORBIDDEN }
++    return { data: result.data }
++  } catch (error) {
++    return buildError(error)
++  }
++}
+diff --git a/apps/web/src/services/document/cache.ts b/apps/web/src/services/document/cache.ts
+index a9f63a9..74ed60c 100644
+--- a/apps/web/src/services/document/cache.ts
++++ b/apps/web/src/services/document/cache.ts
+@@ -3,5 +3,6 @@ import { CACHE } from '@/cache/server/key'
+ // Les écritures invalident les listes par ressource ; la clé de détail (`resourceId`) cible une seule liste.
+ export const DOCUMENT_GRAPH = {
+   DOCUMENT_CREATED: (schoolId: string, resourceId?: string) => [CACHE.DOCUMENT(schoolId), ...(resourceId ? [CACHE.DOCUMENT(schoolId, resourceId)] : [])],
++  DOCUMENT_UPDATED: (schoolId: string, resourceId?: string) => [CACHE.DOCUMENT(schoolId), ...(resourceId ? [CACHE.DOCUMENT(schoolId, resourceId)] : [])],
+   DOCUMENT_REMOVED: (schoolId: string, resourceId?: string) => [CACHE.DOCUMENT(schoolId), ...(resourceId ? [CACHE.DOCUMENT(schoolId, resourceId)] : [])],
+ }
+diff --git a/apps/web/src/services/document/database/document.mutations.ts b/apps/web/src/services/document/database/document.mutations.ts
+index c96831a..7dc2563 100644
+--- a/apps/web/src/services/document/database/document.mutations.ts
++++ b/apps/web/src/services/document/database/document.mutations.ts
+@@ -1,4 +1,5 @@
+ import type { Prisma, Resource, DocumentType } from '@/generated/prisma/client'
++import { prisma } from '@/lib/prisma'
+ 
+ export type CreateDocumentData = {
+   id: string
+@@ -27,3 +28,8 @@ export async function softDeleteDocumentInTx(tx: Prisma.TransactionClient, docum
+   const result = await tx.document.updateMany({ where: { id: documentId, schoolId, deletedAt: null }, data: { deletedAt: new Date() } })
+   return result.count === 1
+ }
++
++export async function setDocumentTitle(documentId: string, schoolId: string, title: string | null) {
++  const result = await prisma.document.updateMany({ where: { id: documentId, schoolId, deletedAt: null }, data: { title } })
++  return result.count === 1
++}
+diff --git a/apps/web/src/services/document/database/document.queries.ts b/apps/web/src/services/document/database/document.queries.ts
+index 54fc61b..f9664ff 100644
+--- a/apps/web/src/services/document/database/document.queries.ts
++++ b/apps/web/src/services/document/database/document.queries.ts
+@@ -9,6 +9,7 @@ const listSelect = {
+   resourceType: true,
+   resourceId: true,
+   name: true,
++  title: true,
+   type: true,
+   mimeType: true,
+   sizeBytes: true,
+diff --git a/apps/web/src/services/document/validation.ts b/apps/web/src/services/document/validation.ts
+index 7f9f426..a3cb27a 100644
+--- a/apps/web/src/services/document/validation.ts
++++ b/apps/web/src/services/document/validation.ts
+@@ -1,5 +1,6 @@
+ import * as v from 'valibot'
+ import { ATTACHABLE_RESOURCE_TYPES } from '../../lib/storage/storageKeys'
++import { validateWithId } from '@/utils/server/validation'
+ import { DOCUMENT_TYPES } from './constants'
+ 
+ const id = v.pipe(v.string(), v.uuid('Identifiant invalide'))
+@@ -13,6 +14,13 @@ export type ListDocumentsInput = v.InferInput<typeof listDocumentsSchema>
+ export const removeDocumentSchema = v.object({ documentId: id })
+ export type RemoveDocumentInput = v.InferInput<typeof removeDocumentSchema>
+ 
++export const updateDocumentTitleDataSchema = v.object({
++  // Vide ou null : la pièce n'a plus de titre.
++  title: v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(80, '80 caractères au maximum'), v.transform((s) => s.replace(/\s+/g, ' ') || null))),
++})
++export const updateDocumentTitleSchema = validateWithId('documentId', updateDocumentTitleDataSchema)
++export type UpdateDocumentTitleInput = v.InferInput<typeof updateDocumentTitleSchema>
++
+ export const uploadDocumentFieldsSchema = v.object({
+   resourceType: v.picklist(ATTACHABLE_RESOURCE_TYPES, 'Type de ressource invalide'),
+   resourceId: id,
+diff --git a/apps/web/tests/t1dSuiteLot3Db.test.ts b/apps/web/tests/t1dSuiteLot3Db.test.ts
+index 5a82192..1225429 100644
+--- a/apps/web/tests/t1dSuiteLot3Db.test.ts
++++ b/apps/web/tests/t1dSuiteLot3Db.test.ts
+@@ -232,6 +232,7 @@ describe('T1d-suite Lot 3 — applicateur cloud, contraintes SQL, idempotence et
+             resourceId: studentId,
+             uploadedById: adminA,
+             name: 'acte.pdf',
++            title: null,
+             path: `schools/${schoolA}/resources/STUDENT/${studentId}/${docId}.pdf`,
+             type: 'GENERAL',
+             mimeType: 'application/pdf',

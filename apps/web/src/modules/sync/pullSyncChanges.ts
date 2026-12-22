@@ -401,6 +401,7 @@ async function projectEntitiesBatch(
             resourceId: true,
             uploadedById: true,
             name: true,
+            title: true,
             path: true,
             type: true,
             mimeType: true,

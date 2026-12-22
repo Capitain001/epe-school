@@ -5,13 +5,15 @@ import { authAccess } from '@/services/auth'
 import { logAuditAsync } from '@/services/audit-log/server'
 import { buildError } from '@/utils/server/error'
 import { admitApplicant } from '@/modules/admission/admitApplicant'
-import { createApplicant, updateApplicantStatus } from '../database'
+import { createApplicant, updateApplicant, updateApplicantStatus } from '../database'
 import {
   admitApplicantSchema,
   createApplicantSchema,
+  updateApplicantSchema,
   updateApplicantStatusSchema,
   type AdmitApplicantInput,
   type CreateApplicantInput,
+  type UpdateApplicantInput,
   type UpdateApplicantStatusInput,
 } from '../validation'
 
@@ -24,6 +26,20 @@ export async function createApplicantAction(input: CreateApplicantInput) {
 
   try {
     return { data: await createApplicant({ ...parsed.output, schoolId: auth.data.schoolId }) }
+  } catch (error) {
+    return buildError(error)
+  }
+}
+
+export async function updateApplicantAction(input: UpdateApplicantInput) {
+  const auth = await authAccess({ permission: { resource: 'APPLICANT', action: 'UPDATE' } })
+  if (!auth.data) return { error: auth.error }
+
+  const parsed = v.safeParse(updateApplicantSchema, input)
+  if (!parsed.success) return { error: parsed.issues[0]?.message ?? 'Données invalides' }
+
+  try {
+    return { data: await updateApplicant(parsed.output.applicantId, auth.data.schoolId, parsed.output.data) }
   } catch (error) {
     return buildError(error)
   }

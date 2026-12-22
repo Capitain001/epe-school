@@ -17,7 +17,7 @@ import { createTeacherAction, updateTeacherAction, removeTeacherAction, getTeach
 import { createTeacherSubjectAction, deleteTeacherSubjectAction, getTeacherSubjectsAction } from '@/services/teacher-subject/actions'
 import { createGuardianAction, updateGuardianAction, getGuardiansAction, getGuardianAction } from '@/services/guardian/actions'
 import { createGuardianStudentAction, updateGuardianStudentAction, deleteGuardianStudentAction, getGuardianStudentsAction } from '@/services/guardian-student/actions'
-import { createApplicantAction, updateApplicantStatusAction, admitApplicantAction, getApplicantsAction, getApplicantAction } from '@/services/applicant/actions'
+import { createApplicantAction, updateApplicantAction, updateApplicantStatusAction, admitApplicantAction, getApplicantsAction, getApplicantAction } from '@/services/applicant/actions'
 import { createStudentExitAction, getStudentExitsAction } from '@/services/student-exit/actions'
 import { previewImportBatchAction, applyImportBatchAction, cancelImportBatchAction, getImportBatchesAction, getImportBatchAction } from '@/services/import-batch/actions'
 import { getRecentLoginsAction, getAccountActivityAction, revokeUserSessionAction } from '@/services/user-session/actions'
@@ -49,7 +49,7 @@ import { createAnnouncementAction, publishAnnouncementAction, getAnnouncementsAc
 import { markAnnouncementDeliveryReadAction, getAnnouncementDeliveriesAction } from '@/services/announcement-delivery/actions'
 import { openCashSessionAction, closeCashSessionAction, getCashSessionsAction, getOpenCashSessionAction } from '@/services/cash-session/actions'
 import { createExpenseCategoryAction, updateExpenseCategoryAction, removeExpenseCategoryAction, getExpenseCategoriesAction } from '@/services/expense-category/actions'
-import { getDocumentsAction, removeDocumentAction } from '@/services/document/actions'
+import { getDocumentsAction, updateDocumentTitleAction, removeDocumentAction } from '@/services/document/actions'
 import { createExpenseAction, approveExpenseAction, rejectExpenseAction, markExpensePaidAction, removeExpenseAction, getExpensesAction, getTreasurySummaryAction } from '@/services/expense/actions'
 import { createTermAction, updateTermAction, deleteTermAction, getTermsAction } from '@/services/term/actions'
 
@@ -133,6 +133,7 @@ export const ACTIONS = {
   getGuardianStudentsAction,
   // applicant
   createApplicantAction,
+  updateApplicantAction,
   updateApplicantStatusAction,
   admitApplicantAction,
   getApplicantsAction,
@@ -245,6 +246,7 @@ export const ACTIONS = {
   getExpenseCategoriesAction,
   // document (l'envoi est une route HTTP multipart : POST /api/documents)
   getDocumentsAction,
+  updateDocumentTitleAction,
   removeDocumentAction,
   // expense & treasury
   createExpenseAction,

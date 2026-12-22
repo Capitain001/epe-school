@@ -230,7 +230,7 @@ export const REPLICATION_ENTITY_REGISTRY = {
     hasSchoolId: true,
     deleteMode: 'soft',
     parents: ['User'],
-    columns: ['id', 'schoolId', 'resourceType', 'resourceId', 'uploadedById', 'name', 'path', 'type', 'mimeType', 'sizeBytes', 'contentSha256', 'createdAt', 'deletedAt'],
+    columns: ['id', 'schoolId', 'resourceType', 'resourceId', 'uploadedById', 'name', 'title', 'path', 'type', 'mimeType', 'sizeBytes', 'contentSha256', 'createdAt', 'deletedAt'],
     dateColumns: ['createdAt', 'deletedAt'],
   },
 } as const satisfies Record<string, ReplicationEntitySpec>

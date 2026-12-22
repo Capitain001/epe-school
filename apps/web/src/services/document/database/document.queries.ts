@@ -9,6 +9,7 @@ const listSelect = {
   resourceType: true,
   resourceId: true,
   name: true,
+  title: true,
   type: true,
   mimeType: true,
   sizeBytes: true,

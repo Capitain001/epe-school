@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { Badge, ConfirmDialog, FormError, Icon, linkButtonClass, LoadingList, OfflineNotice, secondaryButtonClass, selectClass, Spinner } from '@epe/ui'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Badge, ConfirmDialog, FormError, Icon, inputClass, linkButtonClass, LoadingList, OfflineNotice, secondaryButtonClass, selectClass, Spinner } from '@epe/ui'
 import { DOCUMENT_TYPES, type AttachableResourceType, type DocumentType } from '@epe/types'
 import type { createApi } from '../../lib/api'
 import {
@@ -8,6 +8,7 @@ import {
   formatDocumentSize,
   getDocumentExtension,
   getDocumentKind,
+  groupDocumentsByTitle,
 } from '../../lib/documentAttachments'
 import { downloadDocument, openDocument, uploadDocument } from '../../lib/documents'
 import { formatDateTime } from '../../lib/format'
@@ -81,6 +82,90 @@ function DocumentFileIcon({ name }: { name: string }) {
   )
 }
 
+/** Bouton « + » au survol d'une pièce : popover pour lui donner (ou retirer) un titre. */
+function TitleButton({
+  row,
+  suggestions,
+  busy,
+  onSave,
+}: {
+  row: DocumentRow
+  suggestions: string[]
+  busy: boolean
+  onSave: (title: string) => Promise<boolean>
+}) {
+  const [open, setOpen] = useState(false)
+  const [value, setValue] = useState('')
+  const root = useRef<HTMLDivElement>(null)
+  const listId = `titres-${row.id}`
+
+  useEffect(() => {
+    if (!open) return
+    const onPointer = (event: MouseEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onPointer)
+    return () => document.removeEventListener('mousedown', onPointer)
+  }, [open])
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (await onSave(value)) setOpen(false)
+  }
+
+  return (
+    <div
+      ref={root}
+      className="relative shrink-0"
+      onKeyDown={(event) => {
+        if (!open || event.key !== 'Escape') return
+        event.stopPropagation() // Échap ferme le popover, pas la fenêtre qui le contient
+        setOpen(false)
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          setValue(row.title ?? '')
+          setOpen((current) => !current)
+        }}
+        disabled={busy}
+        aria-label={`Titre de ${row.name}`}
+        aria-expanded={open}
+        title="Titre"
+        className={`inline-flex h-7 w-7 items-center justify-center rounded-xs text-[var(--muted)] transition hover:bg-[var(--surface-hover)] focus-visible:opacity-100 group-hover:opacity-100 ${open ? 'opacity-100' : 'opacity-0'}`}
+      >
+        <Icon name="plus" size={14} />
+      </button>
+      {open && (
+        <form
+          onSubmit={submit}
+          className="absolute left-0 top-full z-40 mt-1 flex w-72 items-center gap-2 rounded-xs border border-[var(--border)] bg-[var(--background)] p-2 shadow-[var(--shadow-pop)]"
+        >
+          <input
+            className={`${inputClass} min-w-0 flex-1`}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="Titre (optionnel)"
+            aria-label="Titre"
+            maxLength={80}
+            list={listId}
+            autoFocus
+          />
+          <datalist id={listId}>
+            {suggestions.map((title) => (
+              <option key={title} value={title} />
+            ))}
+          </datalist>
+          <button type="submit" className={linkButtonClass} disabled={busy}>
+            Enregistrer
+          </button>
+        </form>
+      )}
+    </div>
+  )
+}
+
 /**
  * Pièces jointes d'un élément (fiche élève, candidature, dépense, conseil de classe…). Réutilisable : le serveur décide
  * du droit (DOCUMENT + lecture de l'élément) et de ce qui peut être supprimé ; le panneau n'affiche que ce qu'il reçoit.
@@ -109,6 +194,9 @@ export function DocumentAttachmentsPanel({
   const rows = dataOf(list.result)
   const refused = list.result && !rows ? (list.result as { error?: string }).error : null
 
+  const groups = groupDocumentsByTitle(rows ?? [])
+  const titles = groups.flatMap((group) => (group.title ? [group.title] : []))
+
   async function choose(file: File | undefined) {
     if (input.current) input.current.value = '' // permet de rechoisir le même fichier
     if (!file) return
@@ -123,6 +211,15 @@ export function DocumentAttachmentsPanel({
     } finally {
       setOpeningId(null)
     }
+  }
+
+  async function saveTitle(documentId: string, title: string) {
+    const done = await writer.run(
+      async () => expectData(await api.updateDocumentTitleAction({ documentId, data: { title } })),
+      'Titre enregistré',
+    )
+    if (done) list.reload()
+    return Boolean(done)
   }
 
   async function remove() {
@@ -173,60 +270,68 @@ export function DocumentAttachmentsPanel({
       ) : rows && rows.length === 0 ? (
         <p className="text-xs text-[var(--muted)]">Aucun fichier. PDF, JPEG, PNG ou Word, 10 Mo au maximum.</p>
       ) : (
-        <ul className="divide-y divide-[var(--border)] text-sm">
-          {rows?.map((row) => {
-            const isOpening = openingId === row.id
-            return (
-              <li key={row.id} className="flex items-center justify-between gap-4 rounded-xs py-2.5 transition hover:bg-[var(--surface-hover)]/50">
-                <button
-                  type="button"
-                  onClick={() => open(row)}
-                  disabled={writer.busy}
-                  title="Ouvrir dans l’application dédiée"
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-60"
-                >
-                  {isOpening ? (
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xs border border-[var(--border)]">
-                      <Spinner size={14} />
-                    </span>
-                  ) : (
-                    <DocumentFileIcon name={row.name} />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <p className="min-w-0 truncate font-medium">{row.name}</p>
-                      {row.type !== 'GENERAL' && <Badge>{DOCUMENT_TYPE_LABEL[row.type as DocumentType] ?? row.type}</Badge>}
+        <div className="space-y-4">
+          {groups.map((group) => (
+            <div key={group.key}>
+              {group.title && <h4 className="border-b border-[var(--border)] pb-1 pl-9 text-sm font-semibold">{group.title}</h4>}
+            <ul className="divide-y divide-[var(--border)] text-sm">
+              {group.rows.map((row) => {
+                const isOpening = openingId === row.id
+                return (
+                  <li key={row.id} className="group flex items-center justify-between gap-2 rounded-xs py-2.5 transition hover:bg-[var(--surface-hover)]/50">
+                    <TitleButton row={row} suggestions={titles} busy={writer.busy} onSave={(title) => saveTitle(row.id, title)} />
+                    <button
+                      type="button"
+                      onClick={() => open(row)}
+                      disabled={writer.busy}
+                      title="Ouvrir dans l’application dédiée"
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-60"
+                    >
+                      {isOpening ? (
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xs border border-[var(--border)]">
+                          <Spinner size={14} />
+                        </span>
+                      ) : (
+                        <DocumentFileIcon name={row.name} />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <p className="min-w-0 truncate font-medium">{row.name}</p>
+                          {row.type !== 'GENERAL' && <Badge>{DOCUMENT_TYPE_LABEL[row.type as DocumentType] ?? row.type}</Badge>}
+                        </div>
+                        <p className="truncate text-xs text-[var(--muted)]">
+                          {formatDocumentSize(row.sizeBytes)} · {formatDateTime(new Date(row.createdAt).toISOString())}
+                          {row.uploadedBy ? ` · ${row.uploadedBy.firstName} ${row.uploadedBy.lastName}` : ''}
+                        </p>
+                      </div>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        className={linkButtonClass}
+                        onClick={() => writer.run(() => downloadDocument(row.id, row.name))}
+                        disabled={writer.busy}
+                      >
+                        Enregistrer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRemoving(row)}
+                        disabled={writer.busy}
+                        aria-label={`Supprimer ${row.name}`}
+                        title="Supprimer"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-xs text-[var(--muted)] transition hover:bg-[var(--danger)]/10 hover:text-[var(--danger)] disabled:opacity-50"
+                      >
+                        <Icon name="x" size={15} />
+                      </button>
                     </div>
-                    <p className="truncate text-xs text-[var(--muted)]">
-                      {formatDocumentSize(row.sizeBytes)} · {formatDateTime(new Date(row.createdAt).toISOString())}
-                      {row.uploadedBy ? ` · ${row.uploadedBy.firstName} ${row.uploadedBy.lastName}` : ''}
-                    </p>
-                  </div>
-                </button>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    className={linkButtonClass}
-                    onClick={() => writer.run(() => downloadDocument(row.id, row.name))}
-                    disabled={writer.busy}
-                  >
-                    Enregistrer
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRemoving(row)}
-                    disabled={writer.busy}
-                    aria-label={`Supprimer ${row.name}`}
-                    title="Supprimer"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-xs text-[var(--muted)] transition hover:bg-[var(--danger)]/10 hover:text-[var(--danger)] disabled:opacity-50"
-                  >
-                    <Icon name="x" size={15} />
-                  </button>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
+                  </li>
+                )
+              })}
+            </ul>
+            </div>
+          ))}
+        </div>
       )}
 
       {removing && (
