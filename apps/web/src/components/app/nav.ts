@@ -1,11 +1,13 @@
 import {
   BookOpen,
+  Building2,
   CalendarDays,
   CalendarRange,
   DoorOpen,
   Layers,
   LayoutDashboard,
   School,
+  Server,
   UserCog,
   Users,
   type LucideIcon,
@@ -33,6 +35,10 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Administration',
     managersOnly: true,
-    items: [{ href: '/members', label: 'Membres', icon: UserCog }],
+    items: [
+      { href: '/members', label: 'Membres', icon: UserCog },
+      { href: '/hubs', label: 'Postes locaux', icon: Server },
+      { href: '/founder', label: 'Vue multi-sites', icon: Building2 },
+    ],
   },
 ]

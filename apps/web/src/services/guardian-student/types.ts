@@ -11,6 +11,8 @@ export type CreateGuardianStudentData = Pick<
   | 'isFinancialResponsible'
   | 'canPickUp'
   | 'hasLegalCustody'
+  | 'livesWith'
+  | 'emergencyOrder'
 >
 
 export type UpdateGuardianStudentData = Partial<

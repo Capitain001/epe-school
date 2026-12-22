@@ -32,3 +32,11 @@ export async function getTerm(termId: string, schoolId: string) {
     select: termSelect,
   })
 }
+
+/** Lecture non cachée d'une période (snapshot bulletin T3). */
+export async function findTermForReport(termId: string, schoolId: string) {
+  return prisma.term.findFirst({
+    where: { id: termId, schoolId },
+    select: termSelect,
+  })
+}

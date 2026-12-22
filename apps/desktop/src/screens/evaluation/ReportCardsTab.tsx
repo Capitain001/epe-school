@@ -18,6 +18,7 @@ import {
 } from '@epe/ui'
 import type { createApi } from '../../lib/api'
 import { formatIsoDate } from '../../lib/academicCalendar'
+import { openClassroomReportCardsBatchPdf, openReportCardPdf } from '../../lib/pdfFiles'
 import {
   COUNCIL_DISTINCTION_LABEL,
   REPORT_CARD_STATUS_LABEL,
@@ -73,6 +74,23 @@ export function ReportCardsTab({
 
   if (reportCards.offline) return <OfflineNotice onRetry={reportCards.reload} />
   if (!rows) return <LoadingList rows={4} />
+
+  const publishedCount = rows.filter((r) => r.status === 'PUBLISHED').length
+  const selectedClassroomName = classrooms.find((c) => c.id === classroomId)?.name ?? 'classe'
+
+  async function openSinglePdf(rc: ReportCardRow) {
+    await writer.run(async () => {
+      await openReportCardPdf(rc.id, `bulletin-${rc.enrollment.student.matricule}-v${rc.version}.pdf`)
+    })
+  }
+
+  async function openBatchPdf() {
+    if (!classroomId) return
+    const resolvedTermId = termId === 'ANNUAL' || !termId ? null : termId
+    await writer.run(async () => {
+      await openClassroomReportCardsBatchPdf(classroomId, resolvedTermId, `bulletins-${selectedClassroomName}.pdf`)
+    })
+  }
 
   async function publish(event: FormEvent) {
     event.preventDefault()
@@ -157,10 +175,22 @@ export function ReportCardsTab({
 
         {!revoking && <FormError message={writer.error} />}
 
-        <button className={buttonClass} disabled={writer.busy || !selectedEnrollmentId}>
-          {writer.busy ? <Spinner size={14} /> : <Icon name="check" />}
-          Publier le bulletin
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button className={buttonClass} disabled={writer.busy || !selectedEnrollmentId}>
+            {writer.busy ? <Spinner size={14} /> : <Icon name="check" />}
+            Publier le bulletin
+          </button>
+          {classroomId && publishedCount > 0 && (
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              disabled={writer.busy}
+              onClick={openBatchPdf}
+            >
+              Imprimer la classe (PDF · {publishedCount})
+            </button>
+          )}
+        </div>
       </form>
 
       {rows.length === 0 ? (
@@ -205,6 +235,14 @@ export function ReportCardsTab({
                     <button type="button" className={linkButtonClass} onClick={() => setViewing(rc)}>
                       Consulter
                     </button>
+                    <button
+                      type="button"
+                      className={linkButtonClass}
+                      disabled={writer.busy}
+                      onClick={() => openSinglePdf(rc)}
+                    >
+                      PDF
+                    </button>
                     {rc.status === 'PUBLISHED' && (
                       <button
                         type="button"
@@ -237,11 +275,21 @@ export function ReportCardsTab({
                   Matricule {snapshot.student.matricule} · {viewing.term ? viewing.term.name : 'Bulletin annuel'} · Barème /{snapshot.scale.maxScore}
                 </p>
               </div>
-              <div className="text-right">
-                <p className="text-lg font-semibold tabular-nums">
-                  {snapshot.generalAverage !== null ? `${snapshot.generalAverage} / ${snapshot.scale.maxScore}` : '—'}
-                </p>
-                {snapshot.honor && <Badge tone="success">{snapshot.honor}</Badge>}
+              <div className="flex items-center gap-3 text-right">
+                <div>
+                  <p className="text-lg font-semibold tabular-nums">
+                    {snapshot.generalAverage !== null ? `${snapshot.generalAverage} / ${snapshot.scale.maxScore}` : '—'}
+                  </p>
+                  {snapshot.honor && <Badge tone="success">{snapshot.honor}</Badge>}
+                </div>
+                <button
+                  type="button"
+                  className={secondaryButtonClass}
+                  disabled={writer.busy}
+                  onClick={() => openSinglePdf(viewing)}
+                >
+                  Ouvrir le PDF
+                </button>
               </div>
             </div>
 

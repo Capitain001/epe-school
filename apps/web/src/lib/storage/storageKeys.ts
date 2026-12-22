@@ -38,6 +38,10 @@ export function buildDocumentKey(input: { schoolId: string; resourceType: Attach
   return `schools/${input.schoolId}/resources/${input.resourceType}/${input.resourceId}/${input.documentId}.${input.extension}`
 }
 
+export function buildReportCardKey(input: { schoolId: string; reportCardId: string; version: number }) {
+  return `schools/${input.schoolId}/report-cards/${input.reportCardId}-v${input.version}.pdf`
+}
+
 /** Décompose une clé ; null si elle ne respecte pas strictement une famille connue (aucune traversée de dossier possible). */
 export function parseStoredFileKey(key: string): StoredFileKey | null {
   const resource = RESOURCE_KEY.exec(key)

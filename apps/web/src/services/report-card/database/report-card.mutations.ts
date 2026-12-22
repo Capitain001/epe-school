@@ -62,3 +62,11 @@ export async function revokeReportCard(reportCardId: string, schoolId: string, r
   await invalidateEvent('REPORT_CARD_REVOKED', schoolId, reportCardId)
   return record
 }
+
+/** Met à jour uniquement `pdfPath` après écriture disque atomique (autorisé par `50_evaluation.sql`). */
+export async function setReportCardPdfPath(reportCardId: string, schoolId: string, pdfPath: string) {
+  return prisma.reportCard.updateMany({
+    where: { id: reportCardId, schoolId },
+    data: { pdfPath },
+  })
+}

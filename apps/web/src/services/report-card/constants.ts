@@ -12,4 +12,4 @@ export const REPORT_CARD_STATUS_LABELS: Record<ReportCardStatus, string> = {
   REVOKED: 'Révoqué',
 }
 
-export const REPORT_CARD_SCHEMA_VERSION = 1 as const
+export const REPORT_CARD_SCHEMA_VERSION = 2 as const

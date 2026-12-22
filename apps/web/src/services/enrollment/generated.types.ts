@@ -2,7 +2,7 @@
 // Régénérer : bun run generate:types enrollment
 // Pour surcharger un type, définissez-le dans ./types.ts (jamais écrasé).
 
-import type { createEnrollment, changeEnrollmentClass, withdrawEnrollment, createEnrollmentInTx, closeActiveEnrollmentsInTx, getEnrollments, getEnrollment, getEnrollmentForAttendance, findEnrollmentForGradingInTx, findEnrollmentForReport, getActiveEnrollmentsByClassrooms } from './database'
+import type { createEnrollment, changeEnrollmentClass, withdrawEnrollment, createEnrollmentInTx, closeActiveEnrollmentsInTx, getEnrollments, getEnrollment, getEnrollmentForAttendance, findEnrollmentForGradingInTx, findEnrollmentForReport, getClassroomEnrollmentIdsForReport, getActiveEnrollmentsByClassrooms } from './database'
 
 export type CreateEnrollmentDto = Awaited<ReturnType<typeof createEnrollment>>
 export type ChangeEnrollmentClassDto = Awaited<ReturnType<typeof changeEnrollmentClass>>
@@ -14,4 +14,5 @@ export type GetEnrollmentDto = Awaited<ReturnType<typeof getEnrollment>>
 export type GetEnrollmentForAttendanceDto = Awaited<ReturnType<typeof getEnrollmentForAttendance>>
 export type FindEnrollmentForGradingInTxDto = Awaited<ReturnType<typeof findEnrollmentForGradingInTx>>
 export type FindEnrollmentForReportDto = Awaited<ReturnType<typeof findEnrollmentForReport>>
+export type GetClassroomEnrollmentIdsForReportDto = Awaited<ReturnType<typeof getClassroomEnrollmentIdsForReport>>
 export type GetActiveEnrollmentsByClassroomsDto = Awaited<ReturnType<typeof getActiveEnrollmentsByClassrooms>>

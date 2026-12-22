@@ -4,6 +4,9 @@ import { GUARDIAN_RELATIONSHIPS } from './constants'
 import type { CreateGuardianStudentData, UpdateGuardianStudentData } from './types'
 
 const id = v.pipe(v.string(), v.uuid('Identifiant invalide'))
+const emergencyOrder = v.optional(
+  v.nullable(v.pipe(v.number(), v.integer('Entier requis'), v.minValue(1, 'Minimum 1'), v.maxValue(20, 'Maximum 20'))),
+)
 
 export const createGuardianStudentSchema = v.object({
   guardianId: id,
@@ -13,6 +16,8 @@ export const createGuardianStudentSchema = v.object({
   isFinancialResponsible: v.optional(v.boolean()),
   canPickUp: v.optional(v.boolean()),
   hasLegalCustody: v.optional(v.boolean()),
+  livesWith: v.optional(v.boolean()),
+  emergencyOrder,
 } satisfies Record<keyof CreateGuardianStudentData, unknown>)
 
 export type CreateGuardianStudentInput = v.InferInput<typeof createGuardianStudentSchema>
@@ -24,6 +29,8 @@ export const updateGuardianStudentDataSchema = v.object({
   isFinancialResponsible: v.optional(v.boolean()),
   canPickUp: v.optional(v.boolean()),
   hasLegalCustody: v.optional(v.boolean()),
+  livesWith: v.optional(v.boolean()),
+  emergencyOrder,
 } satisfies Record<keyof UpdateGuardianStudentData, unknown>)
 
 export type UpdateGuardianStudentDataInput = v.InferInput<typeof updateGuardianStudentDataSchema>

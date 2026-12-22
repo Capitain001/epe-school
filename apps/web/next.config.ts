@@ -17,6 +17,8 @@ const nextConfig: NextConfig = {
     "/**": [
       "./prisma/migrations/**",
       "./prisma/post-migrate/*.sql",
+      // Polices TTF embarquées hors ligne pour la génération PDF (T3)
+      "./assets/fonts/*.ttf",
       // .wasm, .data et extensions (btree_gist…) lus dynamiquement par PGlite : non repérés par le traçage
       "../../node_modules/@electric-sql/pglite/dist/**/*",
       "./node_modules/@electric-sql/pglite/dist/**/*",

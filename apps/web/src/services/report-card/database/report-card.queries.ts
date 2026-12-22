@@ -61,3 +61,56 @@ export async function findExistingReportCardVersions(
     select: { id: true, version: true, status: true },
   })
 }
+
+/** Lecture non cachée d'un bulletin pour génération ou service PDF (T3). */
+export async function findReportCardForPdf(reportCardId: string, schoolId: string) {
+  return prisma.reportCard.findFirst({
+    where: { id: reportCardId, schoolId },
+    select: {
+      id: true,
+      schoolId: true,
+      enrollmentId: true,
+      termId: true,
+      version: true,
+      status: true,
+      data: true,
+      pdfPath: true,
+      publishedAt: true,
+      revokedAt: true,
+      revokeReason: true,
+    },
+  })
+}
+
+/** Bulletins PUBLISHED d'une classe × période, triés alphabétiquement par nom d'élève (impression en lot T3). */
+export async function getPublishedReportCardsForBatchPdf(
+  schoolId: string,
+  classroomId: string,
+  termId: string | null,
+  limit = 150,
+) {
+  return prisma.reportCard.findMany({
+    where: {
+      schoolId,
+      status: 'PUBLISHED',
+      termId,
+      enrollment: { classroomId, deletedAt: null },
+    },
+    select: {
+      id: true,
+      schoolId: true,
+      version: true,
+      status: true,
+      data: true,
+      pdfPath: true,
+      publishedAt: true,
+      revokedAt: true,
+      revokeReason: true,
+    },
+    orderBy: [
+      { enrollment: { student: { user: { lastName: 'asc' } } } },
+      { enrollment: { student: { user: { firstName: 'asc' } } } },
+    ],
+    take: limit,
+  })
+}

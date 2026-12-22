@@ -1,3 +1,3 @@
 import 'server-only'
 
-export { getTerms } from './database'
+export { findTermForReport, getTerms } from './database'

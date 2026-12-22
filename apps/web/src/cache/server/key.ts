@@ -53,6 +53,7 @@ export const CACHE = {
   TEACHER: key("teacher"),
   TEACHER_SUBJECT: key("teacher-subject"),
   STUDENT: key("student"),
+  STUDENT_INFO: key("student-info"),
   GUARDIAN: key("guardian"),
   GUARDIAN_STUDENT: key("guardian-student"),
   ENROLLMENT: key("enrollment"),

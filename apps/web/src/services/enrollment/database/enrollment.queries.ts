@@ -43,6 +43,37 @@ export async function getEnrollment(enrollmentId: string, schoolId: string) {
   return row ? { ...row, student: flattenStudentIdentity(row.student) } : null
 }
 
+/** Historique complet des inscriptions d'un élève (courante + passées), trié de la plus récente à la plus ancienne. */
+export async function getStudentEnrollments(schoolId: string, studentId: string) {
+  'use cache'
+  cacheTag(CACHE.ENROLLMENT(schoolId))
+  cacheTag(CACHE.STUDENT(schoolId, studentId))
+  cacheLife(CACHE.ENROLLMENT.life)
+
+  return prisma.enrollment.findMany({
+    where: { schoolId, studentId, deletedAt: null },
+    select: {
+      id: true,
+      status: true,
+      movementType: true,
+      isRepeater: true,
+      enrolledAt: true,
+      leftAt: true,
+      finalDecision: true,
+      classroom: {
+        select: {
+          id: true,
+          name: true,
+          academicYear: { select: { id: true, name: true, isCurrent: true } },
+          gradeLevel: { select: { id: true, name: true } },
+          series: { select: { name: true } },
+        },
+      },
+    },
+    orderBy: [{ enrolledAt: 'desc' }, { createdAt: 'desc' }],
+  })
+}
+
 // ── Lectures du moteur d'appel (inchangées) ──
 
 export async function getEnrollmentForAttendance(schoolId: string, enrollmentId: string) {
@@ -63,7 +94,7 @@ export async function findEnrollmentForGradingInTx(
   })
 }
 
-/** Lecture non cachée d'une inscription pour la génération d'un bulletin. */
+/** Lecture non cachée d'une inscription pour la génération d'un bulletin (T3 snapshot v2). */
 export async function findEnrollmentForReport(
   client: Prisma.TransactionClient | typeof prisma,
   enrollmentId: string,
@@ -78,7 +109,7 @@ export async function findEnrollmentForReport(
         select: {
           id: true,
           matricule: true,
-          user: { select: { firstName: true, lastName: true } },
+          user: { select: { firstName: true, lastName: true, sex: true, dateOfBirth: true, birthPlace: true } },
         },
       },
       classroom: {
@@ -86,7 +117,10 @@ export async function findEnrollmentForReport(
           id: true,
           name: true,
           academicYearId: true,
+          academicYear: { select: { id: true, name: true, startDate: true, endDate: true } },
           gradeLevel: { select: { id: true, name: true, cycleId: true } },
+          series: { select: { name: true } },
+          mainTeacher: { select: { user: { select: { firstName: true, lastName: true } } } },
           classSubjects: {
             select: { subjectId: true, coefficient: true, subject: { select: { id: true, name: true, code: true } } },
           },
@@ -94,6 +128,15 @@ export async function findEnrollmentForReport(
       },
     },
   })
+}
+
+/** Identifiants des inscriptions actives d'une classe (calcul du rang et des stats de classe, T3). */
+export async function getClassroomEnrollmentIdsForReport(schoolId: string, classroomId: string) {
+  const rows = await prisma.enrollment.findMany({
+    where: { schoolId, classroomId, ...CURRENT_ENROLLMENT },
+    select: { id: true },
+  })
+  return rows.map((row) => row.id)
 }
 
 export async function getActiveEnrollmentsByClassrooms(schoolId: string, classroomIds: string[]) {

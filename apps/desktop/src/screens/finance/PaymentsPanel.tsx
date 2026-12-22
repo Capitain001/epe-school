@@ -9,6 +9,7 @@ import {
   FormError,
   Icon,
   inputClass,
+  linkButtonClass,
   LoadingList,
   OfflineNotice,
   ReusableDialog,
@@ -20,6 +21,13 @@ import type { createApi } from '../../lib/api'
 import { formatIsoDate } from '../../lib/academicCalendar'
 import { downloadCsv } from '../../lib/exportTable'
 import { formatAmount, PAYMENT_METHOD_LABEL, type PaymentMethod } from '../../lib/financeLot6'
+import { openPaymentReceiptPdf } from '../../lib/pdfFiles'
+import {
+  readSavedReceiptFormat,
+  RECEIPT_PDF_FORMATS,
+  saveReceiptFormat,
+  type ReceiptPdfFormat,
+} from '../../lib/pdfPaths'
 import { dataOf, expectData, useActionRunner, useApiData, type DataOf } from '../../lib/useApiData'
 
 type Api = ReturnType<typeof createApi>
@@ -38,10 +46,12 @@ export function PaymentsPanel({ api }: { api: Api }) {
     reference: '',
   })
   const [lastReceipt, setLastReceipt] = useState<{
+    id: string
     receiptNumber: string
     amount: number
     cashOutOfSession: boolean
   } | null>(null)
+  const [receiptFormat, setReceiptFormat] = useState<ReceiptPdfFormat>(() => readSavedReceiptFormat())
   const [canceling, setCanceling] = useState<PaymentRow | null>(null)
   const [cancelReason, setCancelReason] = useState('')
 
@@ -51,10 +61,21 @@ export function PaymentsPanel({ api }: { api: Api }) {
   if (payments.offline) return <OfflineNotice onRetry={payments.reload} />
   if (!rows) return <LoadingList rows={5} />
 
+  function handleFormatChange(next: ReceiptPdfFormat) {
+    setReceiptFormat(next)
+    saveReceiptFormat(next)
+  }
+
+  async function openReceipt(paymentId: string, receiptNumber: string) {
+    await writer.run(async () => {
+      await openPaymentReceiptPdf(paymentId, receiptFormat, `recu-${receiptNumber}.pdf`)
+    })
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault()
     const amount = Number(form.amount)
-    let created: { receiptNumber: string; amount: number; cashOutOfSession: boolean } | null = null
+    let created: { id: string; receiptNumber: string; amount: number; cashOutOfSession: boolean } | null = null
     const done = await writer.run(async () => {
       const res = expectData(
         await api.recordPaymentAction({
@@ -65,6 +86,7 @@ export function PaymentsPanel({ api }: { api: Api }) {
         }),
       )
       created = {
+        id: res.id,
         receiptNumber: res.receiptNumber,
         amount: res.amount,
         cashOutOfSession: res.method === 'CASH' && !res.cashSessionId,
@@ -97,8 +119,20 @@ export function PaymentsPanel({ api }: { api: Api }) {
       {lastReceipt && (
         <div className="space-y-2">
           <Banner tone="success">
-            Reçu <span className="font-mono font-medium">{lastReceipt.receiptNumber}</span> émis pour{' '}
-            <span className="font-medium">{formatAmount(lastReceipt.amount)}</span>.
+            <span className="inline-flex flex-wrap items-center gap-3">
+              <span>
+                Reçu <span className="font-mono font-medium">{lastReceipt.receiptNumber}</span> émis pour{' '}
+                <span className="font-medium">{formatAmount(lastReceipt.amount)}</span>.
+              </span>
+              <button
+                type="button"
+                className={linkButtonClass}
+                disabled={writer.busy}
+                onClick={() => openReceipt(lastReceipt.id, lastReceipt.receiptNumber)}
+              >
+                Imprimer le reçu
+              </button>
+            </span>
           </Banner>
           {lastReceipt.cashOutOfSession && (
             <Banner tone="warning">
@@ -165,6 +199,19 @@ export function PaymentsPanel({ api }: { api: Api }) {
             {writer.busy ? <Spinner size={14} /> : <Icon name="plus" />}
             Encaisser et émettre le reçu
           </button>
+          <label className="ml-auto flex items-center gap-2 text-xs text-[var(--muted)]">
+            <span>Format reçu</span>
+            <select
+              aria-label="Format d’impression du reçu"
+              className={`${selectClass} w-auto py-1.5 text-xs`}
+              value={receiptFormat}
+              onChange={(e) => handleFormatChange(e.target.value as ReceiptPdfFormat)}
+            >
+              {RECEIPT_PDF_FORMATS.map((f) => (
+                <option key={f.value} value={f.value}>{f.label}</option>
+              ))}
+            </select>
+          </label>
           {rows.length > 0 && (
             <button
               type="button"
@@ -219,16 +266,26 @@ export function PaymentsPanel({ api }: { api: Api }) {
                 <td className="text-right tabular-nums font-medium">{formatAmount(p.amount)}</td>
                 <td>{p.canceledAt ? <Badge tone="danger">Annulé</Badge> : <Badge tone="success">Valide</Badge>}</td>
                 <td className="text-right">
-                  {!p.canceledAt && (
+                  <span className="inline-flex items-center gap-3">
                     <button
                       type="button"
-                      className={dangerLinkClass}
+                      className={linkButtonClass}
                       disabled={writer.busy}
-                      onClick={() => { setCanceling(p); setCancelReason('') }}
+                      onClick={() => openReceipt(p.id, p.receiptNumber)}
                     >
-                      Annuler
+                      Reçu PDF
                     </button>
-                  )}
+                    {!p.canceledAt && (
+                      <button
+                        type="button"
+                        className={dangerLinkClass}
+                        disabled={writer.busy}
+                        onClick={() => { setCanceling(p); setCancelReason('') }}
+                      >
+                        Annuler
+                      </button>
+                    )}
+                  </span>
                 </td>
               </tr>
             ))}

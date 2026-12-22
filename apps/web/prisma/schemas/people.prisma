@@ -103,6 +103,10 @@ model StudentInfo {
   // ici et non sur Student (noyau). NULL = non renseigné ; unique par école sinon
   // (les NULL ne se heurtent pas en Postgres).
   nationalId         String?
+  // Notes internes confidentielles (accès restreint par permission DISCIPLINE / ADMIN / DIRECTOR).
+  confidentialNotes  String?
+  // Suivi non bloquant des pièces à fournir (Phase 3 : fourni / à fournir, sans fichier).
+  documentChecklist  Json?
 
   school  School  @relation(fields: [schoolId], references: [id])
   student Student @relation(fields: [studentId, schoolId], references: [id, schoolId])
@@ -139,6 +143,8 @@ model GuardianStudent {
   isFinancialResponsible Boolean    @default(false) // destinataire des relances de paiement
   canPickUp              Boolean    @default(true) // autorisé à récupérer l'élève à la sortie
   hasLegalCustody        Boolean    @default(true) // garde légale (décisions, accès au dossier)
+  livesWith              Boolean    @default(false) // l'élève vit avec ce tuteur
+  emergencyOrder         Int? // ordre d'appel d'urgence (1, 2, 3… ; null = non désigné en urgence)
   createdAt    DateTime             @default(now())
 
   guardian Guardian @relation(fields: [guardianId], references: [id], onDelete: Cascade)

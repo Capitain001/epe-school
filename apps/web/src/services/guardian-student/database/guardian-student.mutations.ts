@@ -16,6 +16,8 @@ const guardianStudentSelect = {
   isFinancialResponsible: true,
   canPickUp: true,
   hasLegalCustody: true,
+  livesWith: true,
+  emergencyOrder: true,
 } as const
 
 /** Création transactionnelle (orchestrée par `modules/guardian`). L'appelant invalide le cache après commit. */

@@ -11,6 +11,7 @@ import { ROOM_GRAPH } from "@/services/room/cache";
 import { CLASSROOM_GRAPH } from "@/services/classroom/cache";
 import { CLASS_SUBJECT_GRAPH } from "@/services/class-subject/cache";
 import { STUDENT_GRAPH } from "@/services/student/cache";
+import { STUDENT_INFO_GRAPH } from "@/services/student-info/cache";
 import { ENROLLMENT_GRAPH } from "@/services/enrollment/cache";
 import { TEACHER_GRAPH } from "@/services/teacher/cache";
 import { TEACHER_SUBJECT_GRAPH } from "@/services/teacher-subject/cache";
@@ -61,6 +62,7 @@ export const CACHE_GRAPH = {
   ...CLASSROOM_GRAPH,
   ...CLASS_SUBJECT_GRAPH,
   ...STUDENT_GRAPH,
+  ...STUDENT_INFO_GRAPH,
   ...ENROLLMENT_GRAPH,
   ...TEACHER_GRAPH,
   ...TEACHER_SUBJECT_GRAPH,

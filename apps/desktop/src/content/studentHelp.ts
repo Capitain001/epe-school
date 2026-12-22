@@ -57,4 +57,16 @@ export const STUDENT_HELP = {
       'Frais de scolarité : désactivés par défaut à l’amorçage (les élèves ont parfois déjà payé). Cochez l’option à la rentrée pour créer automatiquement les frais applicables.',
     ],
   },
+  'student.privacy': {
+    title: 'Confidentialité : qui voit la santé et les notes ?',
+    short: 'La santé et les notes internes sont filtrées côté serveur selon les droits de chaque membre.',
+    paragraphs: [
+      'Les informations de santé (groupe sanguin, allergies, traitement, consigne d’urgence) ne sont visibles et modifiables que par la direction, l’administration et les personnes disposant du droit médical (DOCUMENT_MEDICAL).',
+      'Les notes confidentielles du dossier ne sont accessibles qu’à la direction, l’administration et aux personnes disposant du droit Discipline. Le dossier confidentiel appartient à l’établissement et n’est jamais remis automatiquement à la famille.',
+    ],
+    items: [
+      'Chaque modification des informations médicales ou confidentielles est enregistrée dans le journal d’audit.',
+      'Un utilisateur sans droit ne reçoit jamais ces données depuis le serveur.',
+    ],
+  },
 } as const satisfies HelpCatalog

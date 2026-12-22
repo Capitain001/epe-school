@@ -149,11 +149,14 @@ export function currentHubUrl() {
 }
 
 /** Requête HTTP vers le hub avec la session courante ; `NetworkError` si injoignable, session expirée signalée sur 401. */
-export async function hubFetch(url: string, init: { method?: string; body?: FormData } = {}) {
+export async function hubFetch(
+  url: string,
+  init: { method?: string; body?: FormData | string; headers?: Record<string, string> } = {},
+) {
   if (!config) throw new NetworkError()
   let response: Response
   try {
-    response = await httpFetch(url, { ...init, headers: authHeaders(config) })
+    response = await httpFetch(url, { ...init, headers: { ...init.headers, ...authHeaders(config) } })
   } catch {
     throw new NetworkError()
   }

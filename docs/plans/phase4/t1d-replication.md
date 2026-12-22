@@ -1,6 +1,6 @@
 # T1d-suite — Réplication des lignes hub → cloud (plan de cadrage)
 
-> Statut : **Implémenté et vérifié (Lots 1 à 5 livrés le 21 déc. 2026 ; reste éventuel : écran UI desktop/web pour la saisie du code d'enrôlement au-dessus de `/api/hub/cloud-link` et `/api/hub/enrollments`).**
+> Statut : **Implémenté et vérifié (Lots 1 à 5 + UI desktop et web livrés le 21 déc. 2026).**
 > **Contexte : développement pur** (comme `sync-v2.md` et `t2.md`) : pas de production, pas de rétrocompatibilité, pas de migration de données.
 > Base : `sync-v2.md` §6 (D16 à D20), `t2.md` §4 (T2b livré : octets, boucle, purge), `hubReplicator.ts` (squelette), `POST /api/sync/replicate` (reçoit mais n'applique rien), `lib/hub/identity.ts` (clé Ed25519 du hub, T1c), `modules/founder/founderOverview.ts` (vue fondateur existante).
 

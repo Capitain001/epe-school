@@ -67,3 +67,34 @@ export async function getEnrollmentGradesForReport(
     },
   })
 }
+
+/** Notes de toute une classe pour une période (calcul du rang et stats de classe, T3). */
+export async function getClassroomGradesForReport(
+  schoolId: string,
+  enrollmentIds: string[],
+  termId: string | null,
+) {
+  if (enrollmentIds.length === 0) return []
+  return prisma.grade.findMany({
+    where: {
+      schoolId,
+      enrollmentId: { in: enrollmentIds },
+      evaluation: {
+        deletedAt: null,
+        ...(termId ? { termId } : {}),
+      },
+    },
+    select: {
+      enrollmentId: true,
+      status: true,
+      score: true,
+      evaluation: {
+        select: {
+          subjectId: true,
+          maxScore: true,
+          coefficient: true,
+        },
+      },
+    },
+  })
+}

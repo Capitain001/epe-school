@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Icon, toast, type IconName } from '@epe/ui'
 import { setThemeMode, useThemeMode, type ThemeMode } from '@epe/ui/theme'
+import { CloudSyncSection } from './settings/CloudSyncSection'
 
 /** Une rubrique de réglages : libellé à gauche, contrôles à droite, séparée des autres par un trait. */
 function SettingsSection({ title, description, children }: { title: string; description: string; children: ReactNode }) {
@@ -79,6 +80,13 @@ export function SettingsScreen() {
             )
           })}
         </div>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Synchronisation cloud"
+        description="Relie le serveur local de l’école au portail cloud pour sauvegarder les données et alimenter la vue multi-sites."
+      >
+        <CloudSyncSection />
       </SettingsSection>
     </div>
   )
