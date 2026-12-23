@@ -360,16 +360,16 @@ export function AuthPage({
 
 /* ───────────────────────── Notifications ───────────────────────── */
 
-type ToastItem = { id: number; message: string; tone: 'success' | 'danger' | 'info' }
+type ToastItem = { id: number; message: string; tone: 'success' | 'danger' | 'info'; icon?: ReactNode; detail?: string }
 let toasts: ToastItem[] = []
 let nextToastId = 1
 const listeners = new Set<() => void>()
 const emit = () => listeners.forEach((listener) => listener())
 
 /** Affiche une notification brève (utilisable hors composant ; `<Toaster />` doit être monté une fois). */
-export function toast(message: string, tone: ToastItem['tone'] = 'success') {
+export function toast(message: string, tone: ToastItem['tone'] = 'success', extra?: { icon?: ReactNode; detail?: string }) {
   const id = nextToastId++
-  toasts = [...toasts.slice(-3), { id, message, tone }]
+  toasts = [...toasts.slice(-3), { id, message, tone, ...extra }]
   emit()
   setTimeout(() => dismissToast(id), tone === 'danger' ? 6500 : 3800)
 }
@@ -386,18 +386,38 @@ const subscribe = (listener: () => void) => {
 
 export function Toaster() {
   const items = useSyncExternalStore(subscribe, () => toasts)
+  const ref = useRef<HTMLDivElement>(null)
+
+  // Un <dialog> modal passe au-dessus de tout z-index : on (ré)ouvre le conteneur en popover pour rester visible.
+  useEffect(() => {
+    const element = ref.current
+    if (!element?.showPopover) return
+    if (element.matches(':popover-open')) element.hidePopover()
+    if (items.length) element.showPopover()
+  }, [items])
+
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-80 flex-col gap-2" aria-live="polite">
+    <div
+      ref={ref}
+      popover="manual"
+      className="pointer-events-none fixed inset-auto right-4 top-4 z-50 m-0 flex w-80 flex-col gap-2 overflow-visible border-0 bg-transparent p-0 text-[var(--foreground)]"
+      aria-live="polite"
+    >
       {items.map((item) => (
         <div
           key={item.id}
           className="epe-pop-in pointer-events-auto flex items-start gap-2.5 rounded-xs bg-[var(--background)] px-3 py-2.5 text-sm shadow-[var(--shadow-pop)]"
         >
-          <Icon
-            name={item.tone === 'danger' ? 'alert' : item.tone === 'info' ? 'info' : 'check'}
-            className={`mt-0.5 ${item.tone === 'danger' ? 'text-[var(--danger)]' : item.tone === 'info' ? 'text-[var(--accent)]' : 'text-[var(--success)]'}`}
-          />
-          <span className="flex-1">{item.message}</span>
+          {item.icon ?? (
+            <Icon
+              name={item.tone === 'danger' ? 'alert' : item.tone === 'info' ? 'info' : 'check'}
+              className={`mt-0.5 ${item.tone === 'danger' ? 'text-[var(--danger)]' : item.tone === 'info' ? 'text-[var(--accent)]' : 'text-[var(--success)]'}`}
+            />
+          )}
+          <span className="min-w-0 flex-1">
+            {item.message}
+            {item.detail && <span className="block truncate text-xs text-[var(--muted)]">{item.detail}</span>}
+          </span>
           <button className="text-[var(--muted)] hover:text-[var(--foreground)]" onClick={() => dismissToast(item.id)} aria-label="Fermer">
             <Icon name="x" size={14} />
           </button>
